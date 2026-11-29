@@ -6,6 +6,11 @@
 //! grammar, derives the policy doc via the shared [`policy_from_template`], and
 //! writes the `api_token` + `fuz_forge_api_token_policy` rows in one tx.
 
+#![expect(
+    clippy::empty_enums,
+    reason = "serde's derive for `TokenTemplateInput::Admin {}` emits an empty field-identifier enum"
+)]
+
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -604,7 +609,7 @@ mod tests {
             serde_json::json!({"kind": "files_write", "filenames": "*", "nope": 1}),
             serde_json::json!({"kind": "files_read_write", "filenames": "*", "nope": 1}),
         ] {
-            let params = serde_json::json!({"name": "probe", "template": template.clone()});
+            let params = serde_json::json!({"name": "probe", "template": template});
             assert_invalid_params(
                 &parse_strict_params::<super::TokenCreateInput>(params)
                     .err()

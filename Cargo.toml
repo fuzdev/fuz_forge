@@ -6,9 +6,6 @@ members = ["crates/fuz_forge", "crates/fuz_forge_server", "crates/fuz_forge_wire
 version = "0.0.1"
 edition = "2024"
 license = "0BSD"
-repository = "https://github.com/fuzdev/fuz_forge"
-homepage = "https://github.com/fuzdev/fuz_forge"
-publish = false
 
 [workspace.dependencies]
 # Local crates.
