@@ -151,7 +151,7 @@ Run each with `npm run <name>`. Arguments go after `--`
 The setup, status, and release scripts are Gro tasks in ./src/tasks/, so
 `gro task src/tasks/<name>.task.ts` runs one directly and `--help` describes
 it; each takes no arguments and refuses any. `apply*` / `deploy*` need `zap`
-on `PATH` and `ZAP_FGRO` naming the fgro build the configs' locks pin, and are
+on `PATH` and `ZAP_GRO` naming the gro build the configs' locks pin, and are
 dry runs until `--wetrun`; see ./docs/deploy.md.
 
 ## CLI

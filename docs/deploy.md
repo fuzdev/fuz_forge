@@ -6,14 +6,14 @@ through the standalone `zap` CLI (required on `PATH`); its resource types,
 with Zap.
 
 The configs import their recipes from `@fuzdev/zap`, which `npm install` fetches
-at the exact version `package.json` pins. The `zap` binary and `fgro` are built
+at the exact version `package.json` pins. The `zap` binary and `gro` are built
 from source ([install guide](https://zap.fuz.dev/docs/install)), and the
 binary must be the same 0.x minor as the package.
 
-Zap evaluates each config with `fgro`, Gro's runtime (Zap's `docs/install.md`
-§ Getting fgro), and only with the build whose blake3 the config's committed
+Zap evaluates each config with `gro` (Zap's `docs/install.md`
+§ Getting gro), and only with the build whose blake3 the config's committed
 lock pins (`zap.lock` for `zap.ts`, `zap.forge2.lock` for `zap.forge2.ts`).
-Set `ZAP_FGRO` to the absolute path of that build; unlike `zap`, it is never
+Set `ZAP_GRO` to the absolute path of that build; unlike `zap`, it is never
 looked up on `PATH`. After replacing that build, re-pin both configs and
 commit the locks:
 
