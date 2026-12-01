@@ -98,8 +98,10 @@ The frontend reads no env: the SPA reaches the backend on its own origin
 (`/api/rpc`, `/api/ws`), so one build serves every host.
 
 Generate `SECRET_FUZ_COOKIE_KEYS` with `openssl rand -hex 32`; rotate by
-joining keys with `__` (`new_key__old_key`). Re-applying with a changed key
-restarts `fuzfd` under it, invalidating existing browser sessions.
+joining keys with `__` (`new_key__old_key`). Re-applying with changed keys
+restarts `fuzfd` under them. Cookies signed by a key still listed keep
+verifying; drop the old key once the session lifetime (30 days) has passed, or
+at once if it leaked, which signs out every session it signed.
 
 ## apply → deploy
 
