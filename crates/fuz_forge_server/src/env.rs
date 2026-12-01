@@ -59,10 +59,8 @@ pub const DEFAULT_FILE_STORE_MAX_CONCURRENT_UPLOADS: usize = 4;
 /// The spine's base env, with the forge's trusted proxies under
 /// `FUZ_FORGE_TRUSTED_PROXIES`.
 ///
-/// Unset or empty, the list is the loopback nginx hop (`127.0.0.1` + `::1`,
-/// [`fuz_http::DEFAULT_TRUSTED_PROXIES`]), matching the TS twin's hardcoded
-/// `trusted_proxies` (`server.ts`); the zap recipe renders its IPv4 half,
-/// `127.0.0.1` — so
+/// Required, with no default: the zap recipe renders the loopback nginx hop
+/// (`127.0.0.1`; the TS twin hardcodes its `trusted_proxies` in `server.ts`) — so
 /// the forge reads the *real* client out of `X-Forwarded-For` behind its own
 /// nginx hop, and `api_token.last_used_ip`, `audit_log.ip`, and the per-IP
 /// login rate limiter see the caller rather than `127.0.0.1`. Only loopback is
@@ -91,7 +89,7 @@ const DEFAULT_FUZ_FORGE_HOME: &str = "~/.fuz_forge";
 pub struct FuzForgeEnv {
     /// The spine's base vars: `DATABASE_URL` (absent → boot-only mode),
     /// `SECRET_FUZ_COOKIE_KEYS`, `HOST` / `PORT`, `FUZ_ALLOWED_ORIGINS`
-    /// (required), `FUZ_FORGE_TRUSTED_PROXIES` ([`ENV_OPTIONS`]), and
+    /// and `FUZ_FORGE_TRUSTED_PROXIES` (both required; [`ENV_OPTIONS`]), and
     /// `FUZ_BOOTSTRAP_TOKEN_PATH`. `base.port` alone also feeds the git hooks'
     /// loopback callback base ([`crate::repo_storage::build_callback_url_base`]),
     /// which always targets `127.0.0.1` whatever the bind host.
@@ -348,6 +346,9 @@ mod tests {
         // about. Tests that set `FUZ_ALLOWED_ORIGINS` explicitly override this.
         map.entry("FUZ_ALLOWED_ORIGINS".to_string())
             .or_insert_with(|| "http://localhost".to_string());
+        // required too, and beside the point of most cases
+        map.entry("FUZ_FORGE_TRUSTED_PROXIES".to_string())
+            .or_insert_with(|| ",".to_string());
         FuzForgeEnv::from_vars(&|k| map.get(k).cloned()).expect("env should parse")
     }
 
@@ -596,18 +597,24 @@ mod tests {
     }
 
     #[test]
-    fn trusted_proxies_unset_defaults_to_loopback() {
-        // Unset / empty → the loopback default (127.0.0.1 + ::1), NOT an empty
-        // set — so a forge behind its own nginx resolves the real client out of
-        // `X-Forwarded-For` rather than attributing every request to the
-        // loopback hop. Matches the TS twin's hardcoded `trusted_proxies`
-        // (`server.ts`).
-        assert_eq!(
-            env_from(&[]).base.trusted_proxies.len(),
-            2,
-            "unset must default to loopback {{127.0.0.1, ::1}}, not an empty set",
-        );
-        // An explicit value overrides the default.
+    fn trusted_proxies_unset_or_empty_hard_fails() {
+        for value in [None, Some("")] {
+            let err = FuzForgeEnv::from_vars(&|k| match k {
+                "FUZ_ALLOWED_ORIGINS" => Some("http://localhost".to_string()),
+                "FUZ_FORGE_TRUSTED_PROXIES" => value.map(str::to_string),
+                _ => None,
+            })
+            .unwrap_err();
+            assert!(
+                err.to_string()
+                    .contains("FUZ_FORGE_TRUSTED_PROXIES: required"),
+                "{value:?}: {err}"
+            );
+        }
+    }
+
+    #[test]
+    fn trusted_proxies_read_as_stated() {
         let explicit = env_from(&[("FUZ_FORGE_TRUSTED_PROXIES", "10.0.0.0/8")]);
         assert_eq!(explicit.base.trusted_proxies.len(), 1);
         // A value that parses empty (`,`) is the explicit opt-out — back to no

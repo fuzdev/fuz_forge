@@ -274,6 +274,7 @@ mod tests {
     fn env_over(origins: &str, allow_origin_wildcards: bool) -> FuzForgeEnv {
         FuzForgeEnv::from_vars(&|k| match k {
             "FUZ_ALLOWED_ORIGINS" => Some(origins.to_owned()),
+            "FUZ_FORGE_TRUSTED_PROXIES" => Some(",".to_owned()),
             "FUZ_ALLOW_ORIGIN_WILDCARDS" => allow_origin_wildcards.then(|| "true".to_owned()),
             _ => None,
         })
@@ -375,8 +376,10 @@ mod gates {
     /// The forge's full router over an inert core, composed as `build_router`
     /// composes it, the limiters enforced.
     fn full_router() -> GatedRouter {
-        let env = FuzForgeEnv::from_vars(&|k| {
-            (k == "FUZ_ALLOWED_ORIGINS").then(|| ALLOWED_ORIGIN.to_owned())
+        let env = FuzForgeEnv::from_vars(&|k| match k {
+            "FUZ_ALLOWED_ORIGINS" => Some(ALLOWED_ORIGIN.to_owned()),
+            "FUZ_FORGE_TRUSTED_PROXIES" => Some(",".to_owned()),
+            _ => None,
         })
         .expect("the env parses");
         let backend = fuz_testing::inert_app_backend(&FUZ_FORGE_BACKEND_SPEC, ALLOWED_ORIGIN);

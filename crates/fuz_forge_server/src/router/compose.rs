@@ -527,8 +527,8 @@ mod tests {
 mod client_ip_posture {
     //! The empty-trusted-proxy posture [`super::compose_full_router`] relies on.
     //!
-    //! `FUZ_FORGE_TRUSTED_PROXIES` defaults to loopback, so the composed router
-    //! normally layers `client_ip_middleware` over a non-empty set — but an
+    //! `FUZ_FORGE_TRUSTED_PROXIES` normally names loopback, so the composed
+    //! router layers `client_ip_middleware` over a non-empty set — but an
     //! operator can opt out with a value that parses empty (`,`). These tests
     //! pin what the layer does over an *empty* set — record the real TCP peer,
     //! never believe a forged `X-Forwarded-For` — because it is the whole
