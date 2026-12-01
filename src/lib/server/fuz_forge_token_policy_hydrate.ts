@@ -32,6 +32,7 @@ import {
 } from '@fuzdev/fuz_app/auth/resolved_auth.ts';
 import type { TokenScope } from '@fuzdev/fuz_app/auth/token_scope.ts';
 import { is_db_checkout_error } from '@fuzdev/fuz_app/db/db_checkout_error.ts';
+import { pg_error_code } from '@fuzdev/fuz_app/db/pg_error.ts';
 import { REST_TOKEN_SCOPE_REQUIRED, rest_error } from '@fuzdev/fuz_app/http/error_schemas.ts';
 import { route_fail, type RouteFailOf } from '@fuzdev/fuz_app/http/route_result.ts';
 import { string } from '@fuzdev/fuz_schema/schema.ts';
@@ -60,7 +61,8 @@ export interface HydratePolicyDeps {
  * that exists but doesn't parse is `DENY_ALL_POLICY`, never `null`
  * (`query_token_policy_by_id`).
  *
- * A failed pool **checkout** (`DbCheckoutError`) is rethrown: the database is
+ * A failed pool **checkout** (`DbCheckoutError`) or a timed-out read (`57014`,
+ * `55P03`) is rethrown: the database is
  * unavailable, and the route pipeline answers the flat 503
  * `{error: 'service_unavailable'}` every other checkout site gives. Any other
  * read failure is logged and falls through unscoped; underlying role checks
@@ -80,7 +82,7 @@ export interface HydratePolicyDeps {
  * @param deps - query deps (pool-level db) and the logger for a failed read
  * @param credential - the credential the auth middleware resolved
  * @returns the policy, or `null` when unscoped
- * @throws DbCheckoutError when the lookup's pool checkout fails
+ * @throws Error when the lookup's pool checkout fails or its read times out
  */
 export const hydrate_policy = async (
 	deps: HydratePolicyDeps,
@@ -92,7 +94,9 @@ export const hydrate_policy = async (
 		const row = await query_token_policy_by_id({ ...deps.query_deps, log: deps.log }, api_token_id);
 		return row?.policy ?? null;
 	} catch (err) {
-		if (is_db_checkout_error(err)) throw err;
+		// TODO: `is_db_unavailable_error` at the fuz_app upgrade that has it
+		const code = pg_error_code(err);
+		if (is_db_checkout_error(err) || code === '57014' || code === '55P03') throw err;
 		deps.log.error('hydrate_policy: policy lookup failed', err);
 		return null;
 	}

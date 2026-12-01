@@ -171,8 +171,8 @@ impl FilesRouteState {
     /// the role-gate-only behavior. Mirrors the TS in-handler
     /// `load_request_authority`.
     ///
-    /// A failed pool checkout answers the spine's flat 503, as the TS
-    /// `hydrate_policy` rethrows its `DbCheckoutError`.
+    /// A failed pool checkout or a timed-out read answers the spine's flat 503,
+    /// as the TS `hydrate_policy` rethrows it.
     #[expect(
         clippy::result_large_err,
         reason = "Err is the ready-to-return axum Response — the crate-wide REST handler idiom"

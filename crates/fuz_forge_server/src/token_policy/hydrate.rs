@@ -3,14 +3,14 @@
 //!
 //! Twin of `src/lib/server/fuz_forge_token_policy_hydrate.ts`: both hand the
 //! document to the forge surfaces that gate on it, read in-handler. [`hydrate_policy`] hands back a failed pool
-//! checkout (the caller answers the spine's 503) and fails **soft** on any
+//! checkout or timed-out read (the caller answers the spine's 503) and fails **soft** on any
 //! other read failure — see it for why that is safe — while git smart-HTTP
 //! calls [`FuzForgeTokenRouteState::lookup`] itself and answers a failed read
 //! with a 500 (503 for a failed checkout), as its TS twin does; a row that
 //! parses to nothing usable fails **closed** through
 //! [`super::check::policy_from_stored`] either way.
 
-use deadpool_postgres::{Pool, PoolError};
+use deadpool_postgres::Pool;
 
 use crate::error::FuzForgeError;
 
@@ -101,11 +101,12 @@ impl FuzForgeTokenRouteState {
 /// row that exists but doesn't parse is [`super::DENY_ALL_POLICY`], not `None`
 /// (see [`FuzForgeTokenRouteState::lookup`]).
 ///
-/// A failed pool **checkout** is the `Err`: the database is unavailable, and
+/// A failed pool **checkout** or a timed-out read is the `Err`: the database is
+/// unavailable, and
 /// the caller answers the spine's flat 503
 /// ([`fuz_http::db_unavailable_response_with_source`]) as every other checkout
-/// site does — the TS twin's `hydrate_policy` rethrows its `DbCheckoutError` to
-/// the route pipeline, which answers the same body. Any other read failure (a
+/// site does — the TS twin's `hydrate_policy` rethrows the same to the
+/// route pipeline, which answers the same body. Any other read failure (a
 /// query error on a checked-out client) is logged and falls through
 /// unscoped, `Ok(None)`, mirroring `fuz_forge_token_policy_hydrate.ts`.
 ///
@@ -121,17 +122,17 @@ impl FuzForgeTokenRouteState {
 ///
 /// # Errors
 ///
-/// Returns the [`PoolError`] when the pool checkout fails.
+/// Returns the [`FuzForgeError`] when the pool checkout fails or the read times out.
 pub async fn hydrate_policy(
     state: &FuzForgeTokenRouteState,
     api_token_id: Option<&str>,
-) -> Result<Option<FuzForgeTokenPolicy>, PoolError> {
+) -> Result<Option<FuzForgeTokenPolicy>, FuzForgeError> {
     let Some(id) = api_token_id else {
         return Ok(None);
     };
     match state.lookup(id).await {
         Ok(policy) => Ok(policy),
-        Err(FuzForgeError::Pool(e)) => Err(e),
+        Err(e) if fuz_db::is_db_unavailable_in_chain(&e) => Err(e),
         Err(e) => {
             tracing::warn!(
                 api_token_id = id,
