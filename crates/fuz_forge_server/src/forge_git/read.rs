@@ -31,6 +31,11 @@ use super::parse::{
 };
 use crate::subprocess::{SpawnCollectOptions, spawn_collect};
 
+/// Wall-clock limit on one git read. A request runs a few in a row at most, so
+/// the whole of it answers inside nginx's default 60 s. Twin of
+/// `GIT_READ_TIMEOUT_MS` in `read.ts`.
+pub const GIT_READ_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+
 /// Cap on `git log` stdout bytes.
 const MAX_LOG_BYTES: usize = 1_000_000;
 /// Cap on `git show --no-patch` commit metadata.
@@ -92,7 +97,7 @@ pub fn git_env(git_path: &str) -> std::collections::HashMap<String, String> {
 }
 
 /// Run `git -C <repo_path> <sub_args...>` with the locked-down [`git_env`] and
-/// an output cap. The exact structural twin of `read.ts:git_collect`: both
+/// an output cap and a wall-clock limit. The exact structural twin of `read.ts:git_collect`: both
 /// factor only the argv prefix + spawn options shared by every git read. The
 /// error-mapping envelope is layered on top in [`git_run`].
 async fn git_collect(
@@ -100,6 +105,7 @@ async fn git_collect(
     repo_path: &std::path::Path,
     sub_args: impl IntoIterator<Item = String>,
     cap: usize,
+    timeout: std::time::Duration,
 ) -> Result<crate::subprocess::SpawnCollectResult, crate::error::FuzForgeError> {
     let mut args: Vec<String> = vec!["-C".into(), repo_path.display().to_string()];
     args.extend(sub_args);
@@ -110,13 +116,14 @@ async fn git_collect(
             env: git_env(git_path),
             cwd: None,
             max_output_bytes: Some(cap),
+            timeout,
         },
     )
     .await
 }
 
 /// The failure half of a [`git_run`] outcome — the twin of `read.ts:GitRun`'s
-/// three non-`ok` variants.
+/// non-`ok` variants.
 ///
 /// [`GitFail::TooLarge`] is split from [`GitFail::Thrown`] so a caller can
 /// degrade a cap overflow into a structured outcome (the commit diff's
@@ -129,6 +136,8 @@ enum GitFail {
     Thrown(String),
     /// Output exceeded the caller's byte cap; the subprocess was killed.
     TooLarge,
+    /// The run outlived its wall-clock limit; the subprocess was killed.
+    TimedOut(String),
     /// git ran and exited non-zero.
     Nonzero { stderr: String, code: i32 },
 }
@@ -143,13 +152,27 @@ async fn git_run(
     sub_args: impl IntoIterator<Item = String>,
     cap: usize,
 ) -> Result<Vec<u8>, GitFail> {
-    match git_collect(git_path, repo_path, sub_args, cap).await {
+    git_run_within(git_path, repo_path, sub_args, cap, GIT_READ_TIMEOUT).await
+}
+
+/// [`git_run`] under a limit of the caller's, for a read inside a larger budget.
+async fn git_run_within(
+    git_path: &str,
+    repo_path: &std::path::Path,
+    sub_args: impl IntoIterator<Item = String>,
+    cap: usize,
+    timeout: std::time::Duration,
+) -> Result<Vec<u8>, GitFail> {
+    match git_collect(git_path, repo_path, sub_args, cap, timeout).await {
         Ok(result) if result.success() => Ok(result.stdout),
         Ok(result) => Err(GitFail::Nonzero {
             stderr: String::from_utf8_lossy(&result.stderr).into_owned(),
             code: result.code,
         }),
         Err(crate::error::FuzForgeError::PayloadTooLarge) => Err(GitFail::TooLarge),
+        Err(e @ crate::error::FuzForgeError::SubprocessTimedOut(_)) => {
+            Err(GitFail::TimedOut(e.to_string()))
+        }
         Err(e) => Err(GitFail::Thrown(e.to_string())),
     }
 }
@@ -159,7 +182,7 @@ async fn git_run(
 /// Twin of `read.ts:fail_detail`.
 fn fail_detail(fail: &GitFail) -> String {
     match fail {
-        GitFail::Thrown(detail) => detail.clone(),
+        GitFail::Thrown(detail) | GitFail::TimedOut(detail) => detail.clone(),
         GitFail::TooLarge => "output too large".to_owned(),
         GitFail::Nonzero { stderr, code } => {
             if stderr.is_empty() {
@@ -172,7 +195,7 @@ fn fail_detail(fail: &GitFail) -> String {
 }
 
 /// Log a failed git read and build its 503. Every [`GitFail`] a caller doesn't
-/// map itself lands here — a spawn failure and a cap overflow included, so a
+/// map itself lands here — a spawn failure, a cap overflow and a timeout included, so a
 /// missing `git` binary answers `service_unavailable` like the TS twin's
 /// `subprocess_failed` / `output_too_large` rather than a `-32603` that reads
 /// as a server bug.
@@ -190,7 +213,7 @@ enum ResolveFail {
     /// git exited non-zero with its no-such-ref vocabulary
     /// ([`is_no_such_ref_stderr`]): absent branch, empty repo, GC'd rev.
     NoSuchRef,
-    /// A spawn failure, a cap overflow, or a non-zero exit whose stderr git's
+    /// A spawn failure, a cap overflow, a timeout, or a non-zero exit whose stderr git's
     /// no-such-ref vocabulary doesn't cover.
     ReadFailed(GitFail),
     /// `rev-parse` exited 0 but stdout wasn't a full SHA-1.
@@ -205,8 +228,9 @@ async fn resolve_sha(
     git_path: &str,
     repo_path: &std::path::Path,
     rev_args: Vec<String>,
+    timeout: std::time::Duration,
 ) -> Result<String, ResolveFail> {
-    let stdout = match git_run(git_path, repo_path, rev_args, 4096).await {
+    let stdout = match git_run_within(git_path, repo_path, rev_args, 4096, timeout).await {
         Ok(stdout) => stdout,
         Err(GitFail::Nonzero { ref stderr, .. }) if is_no_such_ref_stderr(stderr) => {
             return Err(ResolveFail::NoSuchRef);
@@ -347,7 +371,8 @@ pub async fn read_default_branch_tip(
     git_path: &str,
     repo_path: &std::path::Path,
     default_branch: &str,
-) -> Result<Option<String>, JsonrpcError> {
+    timeout: std::time::Duration,
+) -> Result<Option<String>, TipReadError> {
     if !is_safe_ref_name(default_branch) {
         return Ok(None);
     }
@@ -356,15 +381,33 @@ pub async fn read_default_branch_tip(
         "--verify".into(),
         format!("refs/heads/{default_branch}"),
     ];
-    match resolve_sha(git_path, repo_path, args).await {
+    let message = "failed to read default-branch tip";
+    match resolve_sha(git_path, repo_path, args, timeout).await {
         Ok(sha) => Ok(Some(sha)),
         Err(ResolveFail::NoSuchRef) => Ok(None),
-        Err(ResolveFail::ReadFailed(fail)) => Err(git_unavailable(
-            "read_default_branch_tip",
-            "failed to read default-branch tip",
-            &fail,
-        )),
-        Err(ResolveFail::NonSha) => Err(service_unavailable("failed to read default-branch tip")),
+        Err(ResolveFail::ReadFailed(fail)) => Err(TipReadError {
+            error: git_unavailable("read_default_branch_tip", message, &fail),
+            timed_out: matches!(fail, GitFail::TimedOut(_)),
+        }),
+        Err(ResolveFail::NonSha) => Err(TipReadError {
+            error: service_unavailable(message),
+            timed_out: false,
+        }),
+    }
+}
+
+/// A failed [`read_default_branch_tip`], logged where it failed.
+#[derive(Debug)]
+pub struct TipReadError {
+    /// The 503 a read answers.
+    pub error: JsonrpcError,
+    /// Whether the read outlived its limit, which a create answers differently.
+    pub timed_out: bool,
+}
+
+impl From<TipReadError> for JsonrpcError {
+    fn from(e: TipReadError) -> Self {
+        e.error
     }
 }
 
@@ -505,6 +548,7 @@ pub async fn read_tree(
         git_path,
         repo_path,
         vec!["rev-parse".into(), ref_.to_owned()],
+        GIT_READ_TIMEOUT,
     )
     .await
     {
@@ -595,8 +639,8 @@ pub async fn read_blob(
     let resolved = match git_run(git_path, repo_path, resolve_args, 4096).await {
         Ok(stdout) => stdout,
         // Only a non-zero exit disambiguates missing ref vs missing path (by
-        // re-resolving the ref alone); a spawn failure or cap overflow is a
-        // transient read failure, matching `read.ts:read_blob`.
+        // re-resolving the ref alone); a spawn failure, cap overflow or timeout
+        // is a transient read failure, matching `read.ts:read_blob`.
         Err(GitFail::Nonzero { .. }) => {
             return Err(blob_resolve_error(git_path, repo_path, ref_).await);
         }
@@ -680,9 +724,15 @@ async fn blob_resolve_error(
         format!("{ref_}^{{commit}}"),
     ];
     // The probe's own failure falls back to the conservative `ref` bucket —
-    // the caller maps both to 404 anyway (mirrors `read.ts:read_blob`).
+    // the caller maps both to 404 anyway (mirrors `read.ts:read_blob`) — except
+    // a timeout, which says nothing about the ref: the transient failure.
     match git_run(git_path, repo_path, args, 4096).await {
         Ok(_) => not_found("path", None),
+        Err(fail @ GitFail::TimedOut(_)) => git_unavailable(
+            "fuz_forge_repo_blob: resolve ref",
+            "failed to read blob",
+            &fail,
+        ),
         Err(_) => not_found("ref", None),
     }
 }

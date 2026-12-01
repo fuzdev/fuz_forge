@@ -1,10 +1,11 @@
 {
-	"function": "seed_clone_args",
+	"function": "seed_clone_args and the storage time budgets",
 	"source_ts": "src/lib/fuz_forge/repo/storage.ts",
 	"source_rust": "crates/fuz_forge_server/src/repo_storage.rs",
 	"counts": {
 		"config": 4,
-		"argv": 1
+		"argv": 1,
+		"timeouts_ms": 2
 	},
 	"tables": {
 		"config": [
@@ -39,6 +40,16 @@
 					"https://example.com/x.git",
 					"/store/x.git.tmp"
 				]
+			}
+		],
+		"timeouts_ms": [
+			{
+				"name": "REPO_ASSEMBLY_TIMEOUT_MS",
+				"value": 25000
+			},
+			{
+				"name": "HOOK_WRITE_TIMEOUT_MS",
+				"value": 10000
 			}
 		]
 	}

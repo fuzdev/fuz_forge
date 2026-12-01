@@ -46,6 +46,13 @@ fn read_layer_bounds_match_the_ts_twin() {
         };
         assert_eq!(row["value"], declared, "{}", field(&row, "name"));
     }
+    for row in parity_rows(READ_BOUNDS_FIXTURE, "timeouts_ms") {
+        assert_eq!(field(&row, "name"), "GIT_READ_TIMEOUT_MS");
+        assert_eq!(
+            row["value"].as_u64().map(std::time::Duration::from_millis),
+            Some(GIT_READ_TIMEOUT)
+        );
+    }
 }
 
 /// The env is a security surface — it keeps `/etc/gitconfig`, `~/.gitconfig`
@@ -247,7 +254,7 @@ async fn read_log_maps_a_no_such_ref_exit_to_the_empty_page() {
 #[tokio::test]
 async fn read_default_branch_tip_is_none_on_an_empty_repo() {
     let repo = ScratchBareRepo::create();
-    let tip = read_default_branch_tip(&test_git_path(), repo.path(), "main")
+    let tip = read_default_branch_tip(&test_git_path(), repo.path(), "main", GIT_READ_TIMEOUT)
         .await
         .expect("an absent default branch is `None`, never a 503");
     assert_eq!(tip, None);
@@ -335,4 +342,31 @@ async fn git_run_classifies_a_real_cap_overflow() {
         matches!(fail, GitFail::TooLarge),
         "expected TooLarge, got {fail:?}"
     );
+}
+
+/// A run past its limit classifies as `TimedOut`, whose log detail names the
+/// limit and whose wire answer is the 503 a spawn failure gets. The alias's
+/// shell is git's child, so this also crosses the real `git` process group.
+#[tokio::test]
+async fn git_run_classifies_a_timeout() {
+    let fail = git_run_within(
+        &test_git_path(),
+        std::path::Path::new("."),
+        vec![
+            "-c".to_owned(),
+            "alias.hang=!sleep 300".to_owned(),
+            "hang".to_owned(),
+        ],
+        1024,
+        std::time::Duration::from_millis(500),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        matches!(fail, GitFail::TimedOut(_)),
+        "expected TimedOut, got {fail:?}"
+    );
+    assert_eq!(fail_detail(&fail), "subprocess timed out after 500ms");
+    let error = git_unavailable("test", "failed to read repo history", &fail);
+    assert_eq!(error.code, JsonrpcErrorCode::ServiceUnavailable);
 }

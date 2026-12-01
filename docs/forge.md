@@ -63,7 +63,9 @@ same message on both:
 
 The clone runs with `http.followRedirects=false` and git's transports pinned to
 `http` and `https`, so a seed that redirects fails the create; give the final
-URL. A seeded create resolves the upstream's default-branch tip into
+URL. The create's whole on-disk assembly has 25 s; a seed that needs longer
+answers 503 and its partial clone is removed, so create the repo unseeded and push the
+mirror instead. A seeded create resolves the upstream's default-branch tip into
 `head_sha` before it answers, so a mirror browses immediately; an unseeded repo
 has `head_sha: null` until its first push. The rationale for each gate is the
 TSDoc of `src/lib/fuz_forge/repo/seed_from.ts`.

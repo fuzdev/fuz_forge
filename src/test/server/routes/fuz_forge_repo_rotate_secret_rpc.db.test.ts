@@ -36,6 +36,7 @@ import { rpc_call } from '@fuzdev/fuz_app/testing/rpc_helpers.ts';
 import type { TestApp, TestAccount } from '@fuzdev/fuz_app/testing/test_app.ts';
 import { Logger } from '@fuzdev/fuz_util/log.ts';
 
+import { HOOK_WRITE_TIMEOUT_MS } from '#lib/fuz_forge/repo/storage.ts';
 import { repo_cell_path, type RepoCellData } from '#lib/fuz_forge/repo/plan_repo.ts';
 import { query_cell_create, query_cell_get } from '@fuzdev/fuz_app/db/cell_queries.ts';
 import type { Uuid } from '@fuzdev/fuz_app/primitive_schemas.ts';
@@ -111,7 +112,7 @@ describe_db('fuz_forge_repo_rotate_secret', (get_db) => {
 	 */
 	let inject_write_fault: ((path: string, content: string, n: number) => string | null) | null;
 	/** Subprocess calls the storage layer makes (`chmod 0700` per hook script). */
-	const spawn_calls: Array<{ cmd: string; args: Array<string> }> = [];
+	const spawn_calls: Array<{ cmd: string; args: Array<string>; timeout_ms: number }> = [];
 
 	beforeEach(async () => {
 		runtime = create_mock_runtime();
@@ -139,8 +140,10 @@ describe_db('fuz_forge_repo_rotate_secret', (get_db) => {
 						// `install_hooks`' `chmod 0700` goes through the forge's own
 						// `SpawnCollect` (explicit env, no stdin), so the fake records
 						// the calls here.
-						spawn_collect: async (cmd, args) => {
-							spawn_calls.push({ cmd, args: [...args] });
+						spawn_collect: async (cmd, args, options) => {
+							spawn_calls.push({ cmd, args: [...args], timeout_ms: options.timeout_ms });
+							// Long enough that a shared budget visibly shrinks.
+							await new Promise((resolve) => setTimeout(resolve, 5));
 							return {
 								success: true,
 								code: 0,
@@ -205,6 +208,9 @@ describe_db('fuz_forge_repo_rotate_secret', (get_db) => {
 		// after each write).
 		const chmod_calls = spawn_calls.filter((c) => c.cmd === 'chmod');
 		assert.strictEqual(chmod_calls.length, 2);
+		// Both ran under the one budget the rewrite gets.
+		assert.isAtMost(chmod_calls[0]!.timeout_ms, HOOK_WRITE_TIMEOUT_MS);
+		assert.isBelow(chmod_calls[1]!.timeout_ms, chmod_calls[0]!.timeout_ms);
 	});
 
 	test('drops a legacy plaintext hook_secret while writing the new digest', async () => {
@@ -338,6 +344,11 @@ describe_db('fuz_forge_repo_rotate_secret', (get_db) => {
 		// Disk lands consistent: both hooks restored byte for byte.
 		assert.strictEqual(runtime.mock_fs.get(hook_path(id, 'pre-receive')), old_pre);
 		assert.strictEqual(runtime.mock_fs.get(hook_path(id, 'post-receive')), old_post);
+
+		// The restore runs under one budget of its own.
+		const restore_calls = spawn_calls.slice(-2);
+		assert.isAtMost(restore_calls[0]!.timeout_ms, HOOK_WRITE_TIMEOUT_MS);
+		assert.isBelow(restore_calls[1]!.timeout_ms, restore_calls[0]!.timeout_ms);
 	});
 
 	test('recovery removes a hook that was absent before the rotation', async () => {

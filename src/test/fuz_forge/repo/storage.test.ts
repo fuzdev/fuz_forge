@@ -13,6 +13,7 @@
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, readdir, rm, stat as fs_stat } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
+import { createServer as create_tcp_server, type AddressInfo, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -20,7 +21,11 @@ import { assert, test, describe, beforeAll, afterAll, beforeEach } from 'vitest'
 import { assert_rejects } from '@fuzdev/fuz_util/testing.ts';
 import { create_node_runtime } from '@fuzdev/fuz_app/runtime/node.ts';
 
-import { spawn_collect } from '#lib/server/subprocess.ts';
+import {
+	spawn_collect,
+	spawn_collect_within,
+	type SpawnCollectOptions
+} from '#lib/server/subprocess.ts';
 import {
 	create_redirect_server,
 	create_upstream_git_server,
@@ -31,6 +36,9 @@ import { load_parity_fixture, parity_rows, parity_string } from '../../fixtures/
 
 import {
 	HOOK_NAMES,
+	HOOK_WRITE_TIMEOUT_MS,
+	REPO_ASSEMBLY_TIMEOUT_MS,
+	RepoStorageTimeoutError,
 	clone_bare_repo,
 	init_bare_repo,
 	install_hooks,
@@ -182,6 +190,15 @@ describe('seed_clone_args', () => {
 		);
 	});
 
+	// The budgets bound how long a create or a rotation idles its transaction.
+	const timeouts: Record<string, unknown> = { REPO_ASSEMBLY_TIMEOUT_MS, HOOK_WRITE_TIMEOUT_MS };
+	for (const row of parity_rows(fixture, 'timeouts_ms')) {
+		const name = parity_string(row, 'name');
+		test(`the shared budget ${name}`, () => {
+			assert.strictEqual(timeouts[name], row.value);
+		});
+	}
+
 	test('the shared argv', () => {
 		for (const row of parity_rows(fixture, 'argv')) {
 			assert.deepEqual(
@@ -314,11 +331,7 @@ describe('init / clone / install_hooks (filesystem)', () => {
 		const envs: Array<Record<string, string>> = [];
 		const recording_deps = {
 			...base,
-			spawn_collect: (
-				cmd: string,
-				args: ReadonlyArray<string>,
-				options: { env: Record<string, string> }
-			) => {
+			spawn_collect: (cmd: string, args: ReadonlyArray<string>, options: SpawnCollectOptions) => {
 				envs.push(options.env);
 				return spawn_collect(cmd, args, options);
 			}
@@ -361,6 +374,35 @@ describe('init / clone / install_hooks (filesystem)', () => {
 		const tmp_residue = entries.filter((e) => e.includes('.tmp'));
 		assert.strictEqual(tmp_residue.length, 0, `unexpected tmp residue: ${tmp_residue.join(',')}`);
 		assert.notInclude(entries, `${id}.git`);
+	});
+
+	test('a stalled seed clone times out and leaves no residue', async () => {
+		// Accepts the connection and never answers. Twin of the Rust suite's
+		// `a_stalled_seed_clone_times_out_and_leaves_no_residue`.
+		const sockets: Array<Socket> = [];
+		const server = create_tcp_server((socket) => {
+			sockets.push(socket);
+			socket.on('error', () => {});
+			socket.resume();
+		});
+		await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+		const { port } = server.address() as AddressInfo;
+		try {
+			const deps = make_runtime_with_store(scoped_store);
+			const err = await assert_rejects(() =>
+				clone_bare_repo(
+					{ ...deps, spawn_collect: spawn_collect_within(spawn_collect, 2000) },
+					fresh_id('stalled'),
+					`http://127.0.0.1:${port}/x.git`
+				)
+			);
+			assert.instanceOf(err, RepoStorageTimeoutError);
+			assert.isAbove(sockets.length, 0, 'the clone dialed the upstream');
+			assert.deepEqual(await readdir(scoped_store), []);
+		} finally {
+			for (const socket of sockets) socket.destroy();
+			server.close();
+		}
 	});
 
 	test('clone_bare_repo from a seed yields a bare repo with the seed refs', async () => {

@@ -27,7 +27,7 @@
  * @module
  */
 
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 import { Readable, Writable } from 'node:stream';
 
 import { concat_uint8 } from '../runtime/bytes.ts';
@@ -94,6 +94,12 @@ export interface SpawnCollectOptions {
 	cwd?: string;
 	/** Optional cap on stdout/stderr bytes. Excess output kills the subprocess and rejects. */
 	max_output_bytes?: number;
+	/**
+	 * Wall-clock limit on the run, from the spawn to the exit. Past it the
+	 * subprocess and everything it started are killed and the run rejects with
+	 * `SpawnTimeoutError`.
+	 */
+	timeout_ms: number;
 }
 
 /**
@@ -101,17 +107,6 @@ export interface SpawnCollectOptions {
  * stdout + stderr to memory, and resolves with the captured bytes and
  * exit code. No stdin — callers that need to pipe input use
  * `SpawnStreaming` instead.
- *
- * TODO: no **wall-clock** timeout. `max_output_bytes` bounds how much a child
- * can produce, and nothing bounds how long it may take to produce it — a
- * `git clone --bare` against a hostile or hanging upstream, or a `git log` on
- * a pathological repo, stalls its request until the client gives up while
- * holding a subprocess slot. Both backends have the same hole (Rust
- * `subprocess.rs`'s `spawn_collect`), so closing it is a paired change: a
- * deadline option on the primitive, an `AbortSignal` / `tokio::time::timeout`
- * around the drain, SIGKILL on expiry, and a typed timeout outcome the
- * classifiers can map — the shape `SpawnOutputTooLargeError` /
- * `PayloadTooLarge` already set for the byte cap.
  *
  * `spawn_collect` implements it.
  */
@@ -139,14 +134,57 @@ export const is_output_too_large = (err: unknown): boolean =>
 	err instanceof SpawnOutputTooLargeError;
 
 /**
+ * Thrown by a `SpawnCollect` implementation when a subprocess outlives its
+ * `timeout_ms` (the process is SIGKILL'd). A discriminant type, as
+ * `SpawnOutputTooLargeError` is; the Rust backend models the same case as a
+ * typed `SubprocessTimedOut`.
+ */
+export class SpawnTimeoutError extends Error {
+	constructor(timeout_ms: number) {
+		super(`subprocess timed out after ${timeout_ms}ms`);
+		this.name = 'SpawnTimeoutError';
+	}
+}
+
+/** True when `err` is a `SpawnTimeoutError` (a subprocess wall-clock limit hit). */
+export const is_spawn_timeout = (err: unknown): boolean => err instanceof SpawnTimeoutError;
+
+/**
+ * How long `spawn_collect` waits for a subprocess it has killed to be gone. A
+ * killed process exits at once unless it is stuck in the kernel, which no signal
+ * reaches, so the wait is bounded rather than trusted. Twin of `KILL_GRACE` in
+ * `subprocess.rs`.
+ */
+const KILL_GRACE_MS = 1000;
+
+/**
+ * `SIGKILL` the process group `proc` leads (it is spawned `detached`), best
+ * effort: one already gone is not an error. A live member keeps the group's id
+ * from being reused; the Rust twin also holds the leader unreaped, which Node
+ * doesn't let this do, so a run that outlives its whole group (its pipes held
+ * by a process that left the group) is signalled by an id that could in
+ * principle be another's.
+ */
+const kill_process_group = (proc: ChildProcess): void => {
+	// `kill(2)` reads `-1` as every process it may signal.
+	if (proc.pid === undefined || proc.pid <= 1) return;
+	try {
+		process.kill(-proc.pid, 'SIGKILL');
+	} catch {
+		// already gone
+	}
+};
+
+/**
  * `SpawnCollect` over `node:child_process`. Buffers stdout/stderr to memory
  * until exit. No stdin — closed immediately so the subprocess doesn't block
  * waiting for input.
  *
- * `max_output_bytes` is enforced across each of stdout / stderr
- * independently — exceeding either kills the subprocess and rejects.
- * The cap is the only resource bound on this primitive, so callers
- * with adversarial-or-buggy subprocesses MUST set one.
+ * `max_output_bytes` is enforced across each of stdout / stderr independently,
+ * and `timeout_ms` over the whole run; exceeding any kills the subprocess and
+ * rejects. The subprocess leads a process group of its own, and a kill takes the
+ * whole group: `git clone` fetches through a `git-remote-https` child that would
+ * otherwise outlive it.
  *
  * `env` is passed explicitly — `spawn` would otherwise inherit `process.env`,
  * which leaks server secrets.
@@ -156,7 +194,8 @@ export const spawn_collect: SpawnCollect = (cmd, args, options) =>
 		const proc = spawn(cmd, [...args], {
 			cwd: options.cwd,
 			env: options.env,
-			stdio: ['ignore', 'pipe', 'pipe']
+			stdio: ['ignore', 'pipe', 'pipe'],
+			detached: true
 		});
 
 		const cap = options.max_output_bytes;
@@ -164,7 +203,42 @@ export const spawn_collect: SpawnCollect = (cmd, args, options) =>
 		const stderr_chunks: Array<Uint8Array> = [];
 		let stdout_bytes = 0;
 		let stderr_bytes = 0;
-		let killed = false;
+		let failure: Error | undefined;
+		const timers: Array<ReturnType<typeof setTimeout>> = [];
+
+		const clear_timers = (): void => {
+			for (const timer of timers) clearTimeout(timer);
+		};
+
+		proc.on('error', (err) => {
+			clear_timers();
+			reject(failure ?? err);
+		});
+
+		// Out of file descriptors, node leaves the streams unset and emits `error`.
+		if (!(proc.stdout as typeof proc.stdout | undefined) || !proc.stderr) return;
+
+		// The rejection waits for `close`, so the caller can clean up what the
+		// group was writing: the pipes close once the last process holding one
+		// exits. A process that left the group can hold one past the kill, which
+		// is the other thing the grace bounds.
+		const fail = (err: Error): void => {
+			if (failure) return;
+			failure = err;
+			kill_process_group(proc);
+			timers.push(
+				setTimeout(() => {
+					proc.stdout.destroy();
+					proc.stderr.destroy();
+					proc.unref();
+					reject(err);
+				}, KILL_GRACE_MS)
+			);
+		};
+
+		timers.push(
+			setTimeout(() => fail(new SpawnTimeoutError(options.timeout_ms)), options.timeout_ms)
+		);
 
 		const collect =
 			(
@@ -174,13 +248,11 @@ export const spawn_collect: SpawnCollect = (cmd, args, options) =>
 				label: string
 			) =>
 			(chunk: Uint8Array) => {
-				if (killed) return;
+				if (failure) return;
 				add_bytes(chunk.length);
 				chunks.push(chunk);
 				if (cap !== undefined && get_bytes() > cap) {
-					killed = true;
-					proc.kill('SIGKILL');
-					reject(new SpawnOutputTooLargeError(label, cap));
+					fail(new SpawnOutputTooLargeError(label, cap));
 				}
 			};
 
@@ -207,14 +279,12 @@ export const spawn_collect: SpawnCollect = (cmd, args, options) =>
 			)
 		);
 
-		proc.on('error', (err) => {
-			if (killed) return;
-			killed = true;
-			reject(err);
-		});
-
 		proc.on('close', (code, signal) => {
-			if (killed) return;
+			clear_timers();
+			if (failure) {
+				reject(failure);
+				return;
+			}
 			const resolved_code = code ?? (signal ? 128 : 1);
 			resolve({
 				stdout: concat_uint8(stdout_chunks),
@@ -224,6 +294,23 @@ export const spawn_collect: SpawnCollect = (cmd, args, options) =>
 			});
 		});
 	});
+
+/**
+ * Wrap `spawn_collect` so every run it starts ends within `budget_ms` of this
+ * call: each run's `timeout_ms` is cut to what is left. The Rust twin passes a
+ * `deadline` down instead, its subprocess functions not being injected.
+ */
+export const spawn_collect_within = (
+	spawn_collect: SpawnCollect,
+	budget_ms: number
+): SpawnCollect => {
+	const deadline = performance.now() + budget_ms;
+	return (cmd, args, options) =>
+		spawn_collect(cmd, args, {
+			...options,
+			timeout_ms: Math.max(0, Math.min(options.timeout_ms, Math.ceil(deadline - performance.now())))
+		});
+};
 
 /**
  * `SpawnStreaming` over `node:child_process`. `spawn` returns Node-shaped

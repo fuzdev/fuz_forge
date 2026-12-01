@@ -14,19 +14,54 @@
 //! [`crate::internal_routes`], mounted by [`crate::router`]).
 #![expect(
     clippy::missing_errors_doc,
-    reason = "the storage fns fail with a `String` naming the failed git or filesystem step, which their summaries don't enumerate"
+    reason = "the storage fns fail with a `StorageError` naming the git or filesystem step, which their summaries don't enumerate"
 )]
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
+use tokio::time::Instant;
 use uuid::Uuid;
 
+use crate::error::FuzForgeError;
 use crate::forge_git::read::git_env;
 use crate::subprocess::{SpawnCollectOptions, spawn_collect};
 
 /// Cap on stdout/stderr collected from storage subprocesses (git/chmod).
 const MAX_CMD_OUTPUT: usize = 1_000_000;
+
+/// Wall-clock budget for a repo create's whole on-disk assembly: the init or
+/// seed clone, the config, the `chmod`s, the hooks, and the seeded-tip read.
+///
+/// One budget over the steps rather than a limit per step, because the create
+/// holds its transaction open across all of them without a statement: it bounds
+/// what that transaction idles. A seed slower than this fails the create; push
+/// the mirror instead. Twin of `REPO_ASSEMBLY_TIMEOUT_MS` in `storage.ts`.
+pub const REPO_ASSEMBLY_TIMEOUT: Duration = Duration::from_secs(25);
+
+/// Wall-clock budget for one pass over a repo's hook scripts: the rewrite, and
+/// separately the restore after a failed one, which run in one transaction.
+/// Twin of `HOOK_WRITE_TIMEOUT_MS` in `storage.ts`.
+pub const HOOK_WRITE_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// A failed storage step. The text is operator-only: callers log it and answer
+/// a fixed message.
+#[derive(Debug, thiserror::Error)]
+pub enum StorageError {
+    /// A subprocess outlived the budget and was killed.
+    #[error("{0}")]
+    TimedOut(String),
+    /// Anything else, naming the failed git or filesystem step.
+    #[error("{0}")]
+    Failed(String),
+}
+
+impl From<String> for StorageError {
+    fn from(detail: String) -> Self {
+        Self::Failed(detail)
+    }
+}
 
 /// Derive the on-disk bare-repo path for a cell id under `store_root`.
 #[must_use]
@@ -111,15 +146,29 @@ pub(crate) fn seed_clone_args(url: &str, dest: &str) -> Vec<String> {
 /// (`<label>: spawn failed: <detail>` and `<label> failed: <detail>`) and the
 /// label strings the callers pass. The detail is log-only — every caller's
 /// failure surfaces to clients as the route's own generic message.
-async fn run_ok(git_path: &str, cmd: &str, args: Vec<String>, label: &str) -> Result<(), String> {
+///
+/// `deadline` is the end of the caller's budget. A subprocess still running
+/// then is killed, and the failure is [`StorageError::TimedOut`].
+async fn run_ok(
+    git_path: &str,
+    cmd: &str,
+    args: Vec<String>,
+    label: &str,
+    deadline: Instant,
+) -> Result<(), StorageError> {
     let opts = SpawnCollectOptions {
         env: git_env(git_path),
         cwd: None,
         max_output_bytes: Some(MAX_CMD_OUTPUT),
+        timeout: deadline.saturating_duration_since(Instant::now()),
     };
-    let res = spawn_collect(cmd, args, &opts)
-        .await
-        .map_err(|e| format!("{label}: spawn failed: {e}"))?;
+    let res = match spawn_collect(cmd, args, &opts).await {
+        Ok(res) => res,
+        Err(e @ FuzForgeError::SubprocessTimedOut(_)) => {
+            return Err(StorageError::TimedOut(format!("{label}: {e}")));
+        }
+        Err(e) => return Err(StorageError::Failed(format!("{label}: spawn failed: {e}"))),
+    };
     if res.success() {
         return Ok(());
     }
@@ -130,7 +179,7 @@ async fn run_ok(git_path: &str, cmd: &str, args: Vec<String>, label: &str) -> Re
     } else {
         stderr.to_owned()
     };
-    Err(format!("{label} failed: {detail}"))
+    Err(StorageError::Failed(format!("{label} failed: {detail}")))
 }
 
 async fn path_exists(path: &Path) -> bool {
@@ -147,7 +196,11 @@ fn tmp_path_for(final_path: &Path) -> PathBuf {
 /// `git-daemon-export-ok` marker + `http.{receivepack,uploadpack}=true` so
 /// `git http-backend` serves this repo (per-repo opt-in; `GIT_HTTP_EXPORT_ALL`
 /// is intentionally never set on the CGI subprocess).
-async fn configure_http_export(git_path: &str, repo_dir: &Path) -> Result<(), String> {
+async fn configure_http_export(
+    git_path: &str,
+    repo_dir: &Path,
+    deadline: Instant,
+) -> Result<(), StorageError> {
     tokio::fs::write(repo_dir.join("git-daemon-export-ok"), b"")
         .await
         .map_err(|e| format!("write git-daemon-export-ok failed: {e}"))?;
@@ -163,6 +216,7 @@ async fn configure_http_export(git_path: &str, repo_dir: &Path) -> Result<(), St
                 value.into(),
             ],
             &format!("git config {key}={value}"),
+            deadline,
         )
         .await?;
     }
@@ -173,12 +227,17 @@ async fn configure_http_export(git_path: &str, repo_dir: &Path) -> Result<(), St
 /// embed the per-repo callback secret in plaintext, so the whole tree gets the
 /// locked-down posture. `go-rwx` (not a literal `0700`) keeps git's owner bits
 /// intact so `git fsck` stays happy.
-async fn restrict_repo_perms(git_path: &str, repo_dir: &Path) -> Result<(), String> {
+async fn restrict_repo_perms(
+    git_path: &str,
+    repo_dir: &Path,
+    deadline: Instant,
+) -> Result<(), StorageError> {
     run_ok(
         git_path,
         "chmod",
         vec!["-R".into(), "go-rwx".into(), repo_dir.display().to_string()],
         "chmod -R go-rwx",
+        deadline,
     )
     .await
 }
@@ -191,8 +250,9 @@ pub async fn init_bare_repo(
     git_path: &str,
     store_root: &Path,
     id: Uuid,
-) -> Result<PathBuf, String> {
-    assemble_bare_repo(git_path, store_root, id, None).await
+    deadline: Instant,
+) -> Result<PathBuf, StorageError> {
+    assemble_bare_repo(git_path, store_root, id, None, deadline).await
 }
 
 /// Clone a bare repo into `<store>/<id>.git/` from `seed_from_url`
@@ -202,8 +262,9 @@ pub async fn clone_bare_repo(
     store_root: &Path,
     id: Uuid,
     seed_from_url: &str,
-) -> Result<PathBuf, String> {
-    assemble_bare_repo(git_path, store_root, id, Some(seed_from_url)).await
+    deadline: Instant,
+) -> Result<PathBuf, StorageError> {
+    assemble_bare_repo(git_path, store_root, id, Some(seed_from_url), deadline).await
 }
 
 /// Shared atomic-assembly body for init (`seed_from = None`) and clone.
@@ -212,16 +273,17 @@ async fn assemble_bare_repo(
     store_root: &Path,
     id: Uuid,
     seed_from: Option<&str>,
-) -> Result<PathBuf, String> {
+    deadline: Instant,
+) -> Result<PathBuf, StorageError> {
     tokio::fs::create_dir_all(store_root)
         .await
         .map_err(|e| format!("mkdir repo store failed: {e}"))?;
     let final_path = repo_dir(store_root, id);
     if path_exists(&final_path).await {
-        return Err(format!(
+        return Err(StorageError::Failed(format!(
             "repo path already exists: {}",
             final_path.display()
-        ));
+        )));
     }
     let tmp = tmp_path_for(&final_path);
     let build = async {
@@ -231,11 +293,9 @@ async fn assemble_bare_repo(
             // literal through its own `run_ok`
             // (`src/lib/fuz_forge/repo/storage.ts`).
             //
-            // TODO: neither backend puts a **wall-clock** timeout on the clone,
-            // so an upstream that accepts the connection and then trickles (or
-            // stalls) holds this task — and, on the create path, the open
-            // transaction — for as long as it likes. See the TODO on
-            // `crate::subprocess::spawn_collect`.
+            // `deadline` bounds it in time, so an upstream that accepts the
+            // connection and then trickles (or stalls) holds this task and the
+            // create's open transaction no longer than the budget.
             //
             // `seed_from` is grammar-checked, host-checked and canonicalized at
             // the RPC input boundary
@@ -249,6 +309,7 @@ async fn assemble_bare_repo(
                 "git",
                 seed_clone_args(url, &tmp.display().to_string()),
                 "git clone --bare",
+                deadline,
             )
             .await?;
         } else {
@@ -257,15 +318,16 @@ async fn assemble_bare_repo(
                 "git",
                 vec!["init".into(), "--bare".into(), tmp.display().to_string()],
                 "git init --bare",
+                deadline,
             )
             .await?;
         }
-        configure_http_export(git_path, &tmp).await?;
-        restrict_repo_perms(git_path, &tmp).await?;
+        configure_http_export(git_path, &tmp, deadline).await?;
+        restrict_repo_perms(git_path, &tmp, deadline).await?;
         tokio::fs::rename(&tmp, &final_path)
             .await
             .map_err(|e| format!("rename into place failed: {e}"))?;
-        Ok::<(), String>(())
+        Ok::<(), StorageError>(())
     }
     .await;
     if let Err(e) = build {
@@ -285,7 +347,8 @@ pub async fn set_default_head(
     store_root: &Path,
     id: Uuid,
     default_branch: &str,
-) -> Result<(), String> {
+    deadline: Instant,
+) -> Result<(), StorageError> {
     let repo = repo_dir(store_root, id);
     run_ok(
         git_path,
@@ -298,6 +361,7 @@ pub async fn set_default_head(
             format!("refs/heads/{default_branch}"),
         ],
         "git symbolic-ref HEAD",
+        deadline,
     )
     .await
 }
@@ -317,7 +381,8 @@ pub async fn install_hooks(
     id: Uuid,
     hook_secret: &str,
     callback_url_base: &str,
-) -> Result<(), String> {
+    deadline: Instant,
+) -> Result<(), StorageError> {
     let hooks_dir = repo_dir(store_root, id).join("hooks");
     tokio::fs::create_dir_all(&hooks_dir)
         .await
@@ -342,6 +407,7 @@ pub async fn install_hooks(
             "chmod",
             vec!["0700".into(), path.display().to_string()],
             &format!("chmod 0700 {name}"),
+            deadline,
         )
         .await?;
     }
@@ -374,14 +440,18 @@ impl std::fmt::Debug for HookSnapshot {
 /// Read a repo's installed hook scripts into a [`HookSnapshot`]. A missing
 /// script is recorded as absent; any other read failure is an error, raised
 /// before the caller has written anything.
-pub async fn snapshot_hooks(store_root: &Path, id: Uuid) -> Result<HookSnapshot, String> {
+pub async fn snapshot_hooks(store_root: &Path, id: Uuid) -> Result<HookSnapshot, StorageError> {
     let hooks_dir = repo_dir(store_root, id).join("hooks");
     let mut scripts = Vec::with_capacity(HOOK_NAMES.len());
     for name in HOOK_NAMES {
         let bytes = match tokio::fs::read(hooks_dir.join(name)).await {
             Ok(bytes) => Some(bytes),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-            Err(e) => return Err(format!("read hook {name} failed: {e}")),
+            Err(e) => {
+                return Err(StorageError::Failed(format!(
+                    "read hook {name} failed: {e}"
+                )));
+            }
         };
         scripts.push((name, bytes));
     }
@@ -396,7 +466,8 @@ pub async fn restore_hooks(
     store_root: &Path,
     id: Uuid,
     snapshot: &HookSnapshot,
-) -> Result<(), String> {
+    deadline: Instant,
+) -> Result<(), StorageError> {
     let hooks_dir = repo_dir(store_root, id).join("hooks");
     for (name, bytes) in &snapshot.scripts {
         let path = hooks_dir.join(name);
@@ -410,13 +481,18 @@ pub async fn restore_hooks(
                     "chmod",
                     vec!["0700".into(), path.display().to_string()],
                     &format!("chmod 0700 {name}"),
+                    deadline,
                 )
                 .await?;
             }
             None => match tokio::fs::remove_file(&path).await {
                 Ok(()) => {}
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-                Err(e) => return Err(format!("remove hook {name} failed: {e}")),
+                Err(e) => {
+                    return Err(StorageError::Failed(format!(
+                        "remove hook {name} failed: {e}"
+                    )));
+                }
             },
         }
     }
@@ -644,6 +720,11 @@ mod tests {
         }
     }
 
+    /// A budget no test here should reach.
+    fn test_deadline() -> Instant {
+        Instant::now() + Duration::from_secs(30)
+    }
+
     fn test_git_path() -> String {
         std::env::var("PATH").unwrap_or_else(|_| DEFAULT_GIT_PATH.to_owned())
     }
@@ -699,6 +780,7 @@ mod tests {
             &store.0,
             Uuid::new_v4(),
             &format!("http://127.0.0.1:{origin_port}/x.git"),
+            test_deadline(),
         )
         .await;
         assert!(result.is_err(), "a redirecting seed must fail the clone");
@@ -711,6 +793,73 @@ mod tests {
             0,
             "the clone must not dial the redirect target"
         );
+    }
+
+    /// The budgets are hand-written twice and bound how long a create or a
+    /// rotation idles its transaction, so both halves are asserted against the
+    /// shared fixture.
+    #[test]
+    fn storage_timeouts_match_the_ts_twin() {
+        for row in parity_rows(SEED_CLONE_FIXTURE, "timeouts_ms") {
+            let declared = match field(&row, "name") {
+                "REPO_ASSEMBLY_TIMEOUT_MS" => REPO_ASSEMBLY_TIMEOUT,
+                "HOOK_WRITE_TIMEOUT_MS" => HOOK_WRITE_TIMEOUT,
+                other => panic!("no such storage timeout: {other}"),
+            };
+            assert_eq!(
+                row["value"].as_u64().map(Duration::from_millis),
+                Some(declared),
+                "{}",
+                field(&row, "name")
+            );
+        }
+    }
+
+    /// An upstream that accepts the connection and never answers is cut off at
+    /// the deadline, with nothing left in the store. Twin of the TS storage
+    /// suite's stalled-upstream case.
+    #[tokio::test]
+    async fn a_stalled_seed_clone_times_out_and_leaves_no_residue() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let port = listener.local_addr().expect("local addr").port();
+        let hits = Arc::new(AtomicUsize::new(0));
+        let counter = Arc::clone(&hits);
+        tokio::spawn(async move {
+            while let Ok((mut socket, _)) = listener.accept().await {
+                counter.fetch_add(1, Ordering::SeqCst);
+                // Read until the client goes away, answering nothing.
+                tokio::spawn(async move {
+                    let mut buf = vec![0_u8; 8192];
+                    while matches!(socket.read(&mut buf).await, Ok(n) if n > 0) {}
+                });
+            }
+        });
+        let store = ScratchDir::create("stalled");
+        let started = Instant::now();
+        let err = clone_bare_repo(
+            &test_git_path(),
+            &store.0,
+            Uuid::new_v4(),
+            &format!("http://127.0.0.1:{port}/x.git"),
+            Instant::now() + Duration::from_secs(2),
+        )
+        .await
+        .expect_err("a stalled seed must fail the clone");
+        assert!(
+            started.elapsed() < Duration::from_secs(7),
+            "the deadline bounds the clone: {:?}",
+            started.elapsed()
+        );
+        assert!(matches!(err, StorageError::TimedOut(_)), "{err:?}");
+        assert!(
+            hits.load(Ordering::SeqCst) > 0,
+            "the clone dialed the upstream"
+        );
+        let left: Vec<_> = std::fs::read_dir(&store.0)
+            .expect("read store")
+            .map(|entry| entry.expect("store entry").file_name())
+            .collect();
+        assert!(left.is_empty(), "left in the store: {left:?}");
     }
 
     /// The transport pin holds independently of the `seed_from` grammar: a
@@ -730,9 +879,11 @@ mod tests {
             &scratch.0.join("store"),
             Uuid::new_v4(),
             &upstream.display().to_string(),
+            test_deadline(),
         )
         .await;
         let err = result.expect_err("a local-path seed must be refused by the transport pin");
+        let err = err.to_string();
         assert!(err.contains("transport 'file' not allowed"), "{err}");
     }
 
@@ -753,7 +904,7 @@ mod tests {
         std::fs::write(&pre, b"new pre\n").expect("overwrite pre-receive");
         std::fs::write(&post, b"new post\n").expect("write post-receive");
 
-        restore_hooks(&test_git_path(), &store.0, id, &snapshot)
+        restore_hooks(&test_git_path(), &store.0, id, &snapshot, test_deadline())
             .await
             .expect("restore");
         assert_eq!(std::fs::read(&pre).expect("read pre-receive"), b"old pre\n");
@@ -771,6 +922,7 @@ mod tests {
         let err = snapshot_hooks(&store.0, id)
             .await
             .expect_err("an unreadable hook refuses the snapshot");
+        let err = err.to_string();
         assert!(err.contains("read hook pre-receive failed"), "{err}");
     }
 

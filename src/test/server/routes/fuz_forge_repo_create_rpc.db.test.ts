@@ -58,9 +58,14 @@ import { Logger } from '@fuzdev/fuz_util/log.ts';
 import { repo_cell_path, type RepoCellData } from '#lib/fuz_forge/repo/plan_repo.ts';
 import { build_rpc_endpoint_specs } from '#lib/server/routes/fuz_forge_route_specs.ts';
 import { hash_hook_secret } from '#lib/server/routes/fuz_forge_repo_cell.ts';
-import { REPO_CREATE_SEED_FAILED_MESSAGE } from '#lib/server/routes/fuz_forge_repo_write.ts';
+import {
+	REPO_CREATE_ASSEMBLY_TIMED_OUT_MESSAGE,
+	REPO_CREATE_SEED_FAILED_MESSAGE,
+	REPO_CREATE_SEED_TIMED_OUT_MESSAGE
+} from '#lib/server/routes/fuz_forge_repo_write.ts';
+import { REPO_ASSEMBLY_TIMEOUT_MS } from '#lib/fuz_forge/repo/storage.ts';
 import { SEED_FROM_HOST_MESSAGE } from '#lib/fuz_forge/repo/seed_from.ts';
-import { spawn_collect } from '#lib/server/subprocess.ts';
+import { spawn_collect, SpawnTimeoutError } from '#lib/server/subprocess.ts';
 import { ISO8601_SECONDS } from '#lib/server/timestamp.ts';
 
 import { git } from '../../cross_backend/git_helpers.ts';
@@ -372,6 +377,123 @@ describe_db('fuz_forge_repo_create', (get_db) => {
 			before,
 			'a failed clone must leave no directory in the store'
 		);
+	});
+});
+
+/**
+ * A storage subprocess past the create's time budget. The spawn is injected, so
+ * no test waits the budget out; `subprocess.test.ts` and the storage suite drive
+ * real timeouts. The Rust twin is `assembly_failures_map_by_kind_and_seed`
+ * (`handlers/repo_write.rs`).
+ */
+describe_db('fuz_forge_repo_create time budget', (get_db) => {
+	let test_app: TestApp;
+	let admin: TestAccount;
+	let store_root: string;
+	/** The git subcommand whose run times out; every other run is real. */
+	let stuck: string;
+	/** The `timeout_ms` of every run, in order. */
+	let timeouts: Array<number>;
+	const runtime = create_node_runtime([]);
+
+	beforeAll(async () => {
+		store_root = join(tmpdir(), `fuz_forge-create-budget-${randomBytes(16).toString('hex')}`);
+		await mkdir(store_root, { recursive: true });
+	});
+
+	beforeEach(async () => {
+		timeouts = [];
+		const scoped_runtime = {
+			...runtime,
+			env_get: (name: string) =>
+				name === 'FUZ_FORGE_REPO_STORE_PATH' ? store_root : runtime.env_get(name)
+		};
+		test_app = await create_fuz_forge_test_app(get_db, {
+			rpc_endpoints: (ctx) =>
+				build_rpc_endpoint_specs(ctx, {
+					fuz_forge_deps: {
+						runtime: scoped_runtime,
+						query_deps: { db: ctx.deps.db },
+						spawn_collect: (cmd, args, options) => {
+							timeouts.push(options.timeout_ms);
+							return args.includes(stuck)
+								? Promise.reject(new SpawnTimeoutError(options.timeout_ms))
+								: spawn_collect(cmd, args, options);
+						},
+						seed_from_allow_private_hosts: true,
+						log: new Logger('test', { level: 'off' })
+					},
+					extra_actions: [],
+					final_actions_factory: null
+				})
+		});
+		admin = await test_app.create_account({ roles: [ROLE_ADMIN] });
+	});
+
+	afterAll(async () => {
+		if (store_root) await rm(store_root, { recursive: true, force: true });
+	});
+
+	const assert_timed_out = async (
+		params: { slug: string; seed_from?: string },
+		message: string
+	): Promise<void> => {
+		const res = await rpc_call({
+			app: test_app.app,
+			path: '/api/rpc',
+			method: 'fuz_forge_repo_create',
+			params,
+			headers: admin.create_session_headers()
+		});
+		assert.isFalse(res.ok, JSON.stringify(res));
+		assert.strictEqual(res.error.code, -32007, res.error.message);
+		assert.strictEqual(res.error.message, message);
+		const cell = await query_cell_get_by_path({ db: get_db() }, repo_cell_path(params.slug));
+		assert.isNull(cell, 'a timed-out create must roll the cell back');
+		assert.deepStrictEqual(await readdir(store_root), [], 'nothing is left in the store');
+	};
+
+	test('a timed-out seed clone answers the seeded 503 and unwinds', async () => {
+		expect_logged_error(
+			'[fuz_forge_repo_create] failed for slug=fuzdev/stuck_seed: git clone --bare: subprocess timed out'
+		);
+		stuck = 'clone';
+		await assert_timed_out(
+			{ slug: 'fuzdev/stuck_seed', seed_from: 'http://127.0.0.1:1/x.git' },
+			REPO_CREATE_SEED_TIMED_OUT_MESSAGE
+		);
+	});
+
+	// The clone's own run is real; only the read of the tip it fetched is stuck.
+	test('a timed-out seeded-tip read answers the seeded 503 and unwinds', async () => {
+		const upstream = await create_upstream_git_server('create_budget');
+		try {
+			expect_logged_error(
+				'[fuz_forge_repo_create] failed for slug=fuzdev/stuck_tip: failed to read seeded default-branch tip: subprocess timed out'
+			);
+			stuck = 'rev-parse';
+			await assert_timed_out(
+				{ slug: 'fuzdev/stuck_tip', seed_from: upstream.url },
+				REPO_CREATE_SEED_TIMED_OUT_MESSAGE
+			);
+		} finally {
+			await upstream.close();
+		}
+	});
+
+	// Past the init, so `<uuid>.git` is in place and only the unwind removes it.
+	test('a timed-out later step answers the unseeded 503 and unwinds', async () => {
+		expect_logged_error(
+			'[fuz_forge_repo_create] failed for slug=fuzdev/stuck_init: git symbolic-ref HEAD: subprocess timed out'
+		);
+		stuck = 'symbolic-ref';
+		await assert_timed_out({ slug: 'fuzdev/stuck_init' }, REPO_CREATE_ASSEMBLY_TIMED_OUT_MESSAGE);
+		// One budget across the steps: no run gets more than the run before it
+		// left, and the first gets no more than the whole.
+		assert.isAbove(timeouts.length, 1);
+		assert.isAtMost(timeouts[0]!, REPO_ASSEMBLY_TIMEOUT_MS);
+		for (let i = 1; i < timeouts.length; i++) assert.isAtMost(timeouts[i]!, timeouts[i - 1]!);
+		assert.isBelow(timeouts.at(-1)!, timeouts[0]!);
 	});
 });
 

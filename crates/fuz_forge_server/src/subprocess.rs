@@ -18,7 +18,9 @@ use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::path::PathBuf;
 use std::process::Stdio;
+use std::time::Duration;
 
+use fuz_sys::{Signal, send_signal};
 use tokio::io::AsyncReadExt;
 use tokio::process::{Child, ChildStderr, ChildStdin, ChildStdout, Command};
 
@@ -32,8 +34,14 @@ pub struct SpawnStreamingOptions {
     pub cwd: Option<PathBuf>,
 }
 
+/// How long [`spawn_collect`] waits for a subprocess it has killed to be gone.
+/// A killed process exits at once unless it is stuck in the kernel, which no
+/// signal reaches, so the wait is bounded rather than trusted. Twin of
+/// `KILL_GRACE_MS` in `subprocess.ts`.
+const KILL_GRACE: Duration = Duration::from_secs(1);
+
 /// Options for [`spawn_collect`].
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct SpawnCollectOptions {
     /// Explicit subprocess env. Parent env is **never** inherited.
     pub env: HashMap<String, String>,
@@ -41,6 +49,10 @@ pub struct SpawnCollectOptions {
     /// Optional cap on stdout/stderr bytes. Excess output kills the
     /// subprocess and returns [`FuzForgeError::PayloadTooLarge`].
     pub max_output_bytes: Option<usize>,
+    /// Wall-clock limit on the run, from the spawn to the exit. Past it the
+    /// subprocess and everything it started are killed and the run returns
+    /// [`FuzForgeError::SubprocessTimedOut`].
+    pub timeout: Duration,
 }
 
 /// Streaming subprocess handle — exposes child stdio + status.
@@ -133,23 +145,18 @@ impl SpawnCollectResult {
 ///
 /// No stdin (closes immediately). Honors `max_output_bytes` per stream
 /// — exceeding it kills the subprocess and returns
-/// [`FuzForgeError::PayloadTooLarge`].
+/// [`FuzForgeError::PayloadTooLarge`] — and `timeout` over the whole run, which
+/// kills it and returns [`FuzForgeError::SubprocessTimedOut`].
 ///
-/// TODO: no **wall-clock** timeout. `max_output_bytes` bounds how much a child
-/// can produce, and nothing bounds how long it may take to produce it — a
-/// `git clone --bare` against a hostile or hanging upstream, or a `git log` on
-/// a pathological repo, stalls its request until the client gives up while
-/// holding a subprocess slot. Both backends have the same hole (the TS
-/// `SpawnCollect` in `src/lib/server/subprocess.ts`), so closing it is a paired
-/// change: a deadline field on [`SpawnCollectOptions`], a
-/// `tokio::time::timeout` around the drain, kill on expiry, and a typed
-/// timeout variant the classifiers can map — the shape
-/// [`FuzForgeError::PayloadTooLarge`] already set for the byte cap.
+/// The subprocess leads a process group of its own, and a kill takes the whole
+/// group: `git clone` fetches through a `git-remote-https` child that would
+/// otherwise outlive it. Dropping the future mid-run kills the group too.
 ///
 /// # Errors
 ///
 /// Returns [`FuzForgeError::Subprocess`] on spawn/io failure;
-/// [`FuzForgeError::PayloadTooLarge`] when the cap trips.
+/// [`FuzForgeError::PayloadTooLarge`] when the cap trips;
+/// [`FuzForgeError::SubprocessTimedOut`] when the limit passes.
 pub async fn spawn_collect<I, S>(
     cmd: &str,
     args: I,
@@ -166,13 +173,16 @@ where
         .envs(&options.env)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+        .stderr(Stdio::piped())
+        .process_group(0);
     if let Some(cwd) = options.cwd.as_ref() {
         command.current_dir(cwd);
     }
     let mut child = command
         .spawn()
         .map_err(|e| FuzForgeError::Subprocess(format!("spawn {cmd}: {e}")))?;
+
+    let mut group = ProcessGroup::of(&child);
 
     let mut stdout_pipe = child
         .stdout
@@ -198,24 +208,85 @@ where
     let drain_stdout = async { drain_capped(&mut stdout_pipe, &mut stdout, cap).await };
     let drain_stderr = async { drain_capped(&mut stderr_pipe, &mut stderr, cap).await };
 
-    if let Err(e) = tokio::try_join!(drain_stdout, drain_stderr) {
-        // `kill()` sends SIGKILL *and* reaps, so neither the cap path nor the
-        // io-error path can leave a zombie behind.
-        let _ = child.kill().await;
-        return Err(e.into_fuz_forge());
+    let outcome = tokio::time::timeout(options.timeout, async {
+        tokio::try_join!(drain_stdout, drain_stderr).map_err(DrainError::into_fuz_forge)?;
+        child
+            .wait()
+            .await
+            .map_err(|e| FuzForgeError::Subprocess(format!("wait: {e}")))
+    })
+    .await;
+
+    let failure = match outcome {
+        Ok(Ok(status)) => {
+            group.disarm();
+            return Ok(SpawnCollectResult {
+                stdout,
+                stderr,
+                code: status.code().unwrap_or(-1),
+            });
+        }
+        Ok(Err(e)) => e,
+        Err(_elapsed) => FuzForgeError::SubprocessTimedOut(options.timeout),
+    };
+
+    group.kill();
+    // Wait for the group to be gone, so the caller can clean up what it was
+    // writing: the pipes reach EOF once the last process holding one exits.
+    // A process that left the group can hold one past the kill, which is the
+    // other thing the grace bounds. Reaping the leader also leaves no zombie.
+    let reaped = tokio::time::timeout(KILL_GRACE, async {
+        tokio::join!(discard(&mut stdout_pipe), discard(&mut stderr_pipe));
+        child.wait().await
+    })
+    .await;
+    if matches!(reaped, Ok(Ok(_))) {
+        group.disarm();
+    }
+    Err(failure)
+}
+
+/// The process group a child leads, killed on [`ProcessGroup::kill`] and, while
+/// armed, on drop. Signalled only while the leader is unreaped, so its id can't
+/// have been reused.
+struct ProcessGroup(Option<i32>);
+
+impl ProcessGroup {
+    /// The group `child` leads (spawned with `process_group(0)`), armed.
+    fn of(child: &Child) -> Self {
+        Self(
+            child
+                .id()
+                .and_then(|id| i32::try_from(id).ok())
+                // `kill(2)` reads `-1` as every process it may signal.
+                .filter(|&id| id > 1),
+        )
     }
 
-    let status = child
-        .wait()
-        .await
-        .map_err(|e| FuzForgeError::Subprocess(format!("wait: {e}")))?;
-    let code = status.code().unwrap_or(-1);
+    /// `SIGKILL` the group, best effort: one already gone is not an error.
+    fn kill(&self) {
+        if let Some(id) = self.0 {
+            // A negative pid names a process group.
+            let _ = send_signal(-id, Signal::SIGKILL);
+        }
+    }
 
-    Ok(SpawnCollectResult {
-        stdout,
-        stderr,
-        code,
-    })
+    /// Stop killing the group on drop: the leader is reaped.
+    const fn disarm(&mut self) {
+        self.0 = None;
+    }
+}
+
+impl Drop for ProcessGroup {
+    fn drop(&mut self) {
+        self.kill();
+    }
+}
+
+/// Read `reader` to EOF, keeping nothing.
+async fn discard<R: AsyncReadExt + Unpin>(reader: &mut R) {
+    let mut chunk = vec![0u8; 4096];
+    while matches!(reader.read(&mut chunk).await, Ok(n) if n > 0) {}
 }
 
 #[derive(Debug)]
@@ -238,7 +309,7 @@ async fn drain_capped<R: AsyncReadExt + Unpin>(
     buf: &mut Vec<u8>,
     cap: Option<usize>,
 ) -> Result<(), DrainError> {
-    let mut chunk = [0u8; 4096];
+    let mut chunk = vec![0u8; 4096];
     loop {
         match reader.read(&mut chunk).await {
             Ok(0) => return Ok(()),
@@ -257,7 +328,7 @@ async fn drain_capped<R: AsyncReadExt + Unpin>(
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
+    use std::time::Instant;
 
     use super::*;
 
@@ -282,6 +353,7 @@ mod tests {
             )]),
             cwd: None,
             max_output_bytes: Some(1024),
+            timeout: Duration::from_secs(30),
         };
         let result = tokio::time::timeout(
             Duration::from_secs(5),
@@ -307,6 +379,7 @@ mod tests {
             )]),
             cwd: None,
             max_output_bytes: Some(1024),
+            timeout: Duration::from_secs(30),
         };
         let result = spawn_collect("sh", ["-c", "printf out; printf err >&2; exit 3"], &options)
             .await
@@ -315,5 +388,121 @@ mod tests {
         assert_eq!(result.stderr, b"err");
         assert_eq!(result.code, 3);
         assert!(!result.success());
+    }
+
+    fn options(timeout: Duration) -> SpawnCollectOptions {
+        SpawnCollectOptions {
+            env: HashMap::from([(
+                "PATH".to_owned(),
+                "/usr/local/bin:/usr/local/sbin:/usr/bin:/usr/sbin:/bin:/sbin".to_owned(),
+            )]),
+            cwd: None,
+            max_output_bytes: Some(1024),
+            timeout,
+        }
+    }
+
+    /// A scratch path for a shell to write a pid to, unique to the test run.
+    fn pid_file(label: &str) -> PathBuf {
+        std::env::temp_dir().join(format!(
+            "fuz_forge_subprocess_{label}_{}",
+            fuz_sys::rand::random_hex_suffix()
+        ))
+    }
+
+    /// A shell that forks a long sleeper holding the pipes, records the
+    /// sleeper's pid, and waits on it.
+    fn forking_script(pids: &std::path::Path) -> String {
+        format!(
+            "sleep 300 & echo $! > '{0}.tmp'; mv '{0}.tmp' '{0}'; wait",
+            pids.display()
+        )
+    }
+
+    /// The pid `path` holds, waiting for the shell to write it.
+    async fn read_pid(path: &std::path::Path) -> i32 {
+        for _ in 0..500 {
+            if let Ok(text) = std::fs::read_to_string(path) {
+                return text.trim().parse().expect("a pid");
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        panic!("the shell never wrote its pid");
+    }
+
+    /// Whether `pid` is gone (or a zombie awaiting its new parent) within a few
+    /// seconds.
+    async fn gone(pid: i32) -> bool {
+        for _ in 0..300 {
+            let state = std::fs::read_to_string(format!("/proc/{pid}/stat"));
+            let running = state.is_ok_and(|s| {
+                !s.rsplit(") ")
+                    .next()
+                    .is_some_and(|rest| rest.starts_with(['Z', 'X']))
+            });
+            if !running {
+                return true;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        false
+    }
+
+    /// A run past its limit is the typed timeout, and the kill reaches what the
+    /// subprocess started: the sleeper holds the pipes, so killing only the
+    /// shell would leave it running.
+    #[tokio::test]
+    async fn spawn_collect_timeout_kills_the_process_group() {
+        let pids = pid_file("timeout");
+        let limit = Duration::from_millis(500);
+        let started = Instant::now();
+        let result = spawn_collect("sh", ["-c", &forking_script(&pids)], &options(limit)).await;
+        let elapsed = started.elapsed();
+        assert!(
+            matches!(result, Err(FuzForgeError::SubprocessTimedOut(t)) if t == limit),
+            "{result:?}"
+        );
+        assert!(elapsed >= limit, "answered early: {elapsed:?}");
+        let sleeper = read_pid(&pids).await;
+        let _ = std::fs::remove_file(&pids);
+        assert!(gone(sleeper).await, "the sleeper outlived its group");
+    }
+
+    /// The limit covers the exit too: a child that closes both streams and
+    /// keeps running is not collected, and is not waited for.
+    #[tokio::test]
+    async fn spawn_collect_timeout_covers_a_child_with_closed_pipes() {
+        let result = tokio::time::timeout(
+            Duration::from_secs(20),
+            spawn_collect(
+                "sh",
+                ["-c", "exec >/dev/null 2>&1; sleep 300"],
+                &options(Duration::from_millis(300)),
+            ),
+        )
+        .await
+        .expect("spawn_collect must return at its limit");
+        assert!(
+            matches!(result, Err(FuzForgeError::SubprocessTimedOut(_))),
+            "{result:?}"
+        );
+    }
+
+    /// Dropping the run (a request whose client went away) kills the group.
+    #[tokio::test]
+    async fn dropping_spawn_collect_kills_the_process_group() {
+        let pids = pid_file("drop");
+        let script = forking_script(&pids);
+        let options = options(Duration::from_secs(300));
+        let args = ["-c", script.as_str()];
+        let sleeper = {
+            let run = spawn_collect("sh", args, &options);
+            tokio::select! {
+                result = run => panic!("the run must not finish: {result:?}"),
+                pid = read_pid(&pids) => pid,
+            }
+        };
+        let _ = std::fs::remove_file(&pids);
+        assert!(gone(sleeper).await, "the sleeper outlived the dropped run");
     }
 }

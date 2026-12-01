@@ -32,7 +32,7 @@ import type {
 import { to_error_message } from '@fuzdev/fuz_util/error.ts';
 
 import { fuz_forge_home, resolve_tilde } from '../../runtime/path.ts';
-import type { SpawnCollect } from '../../server/subprocess.ts';
+import { is_spawn_timeout, type SpawnCollect } from '../../server/subprocess.ts';
 import { git_env } from '../../server/git/read.ts';
 
 /**
@@ -59,6 +59,36 @@ export const repo_path = (deps: Pick<EnvDeps, 'env_get'>, id: string): string =>
  * both backends rather than buffered without bound.
  */
 const MAX_CMD_OUTPUT = 1_000_000;
+
+/**
+ * Wall-clock budget for a repo create's whole on-disk assembly: the init or
+ * seed clone, the config, the `chmod`s, the hooks, and the seeded-tip read.
+ *
+ * One budget over the steps rather than a limit per step, because the create
+ * holds its transaction open across all of them without a statement: it bounds
+ * what that transaction idles. A seed slower than this fails the create; push
+ * the mirror instead. Twin of `REPO_ASSEMBLY_TIMEOUT` in `repo_storage.rs`.
+ */
+export const REPO_ASSEMBLY_TIMEOUT_MS = 25_000;
+
+/**
+ * Wall-clock budget for one pass over a repo's hook scripts: the rewrite, and
+ * separately the restore after a failed one, which run in one transaction.
+ * Twin of `HOOK_WRITE_TIMEOUT` in `repo_storage.rs`.
+ */
+export const HOOK_WRITE_TIMEOUT_MS = 10_000;
+
+/**
+ * Thrown when a storage subprocess outlives its limit and is killed. The
+ * message is operator-only. Twin of `StorageError::TimedOut` in
+ * `repo_storage.rs`.
+ */
+export class RepoStorageTimeoutError extends Error {
+	constructor(message: string, options?: ErrorOptions) {
+		super(message, options);
+		this.name = 'RepoStorageTimeoutError';
+	}
+}
 
 /** Suffix used when assembling a repo in a tmp sibling before atomic rename. */
 const TMP_SUFFIX = '.tmp';
@@ -151,6 +181,9 @@ export interface RepoCommandDeps {
  *
  * The detail is log-only — every caller's failure surfaces to clients as the
  * route's own generic message, never as this string.
+ *
+ * A caller bounds a sequence of these by passing a `spawn_collect` cut to its
+ * budget (`spawn_collect_within`); the limit here is the longest any budget is.
  */
 const run_ok = async (
 	deps: RepoCommandDeps,
@@ -162,9 +195,13 @@ const run_ok = async (
 	try {
 		result = await deps.spawn_collect(cmd, args, {
 			env: git_env(deps),
-			max_output_bytes: MAX_CMD_OUTPUT
+			max_output_bytes: MAX_CMD_OUTPUT,
+			timeout_ms: REPO_ASSEMBLY_TIMEOUT_MS
 		});
 	} catch (err) {
+		if (is_spawn_timeout(err)) {
+			throw new RepoStorageTimeoutError(`${label}: ${to_error_message(err)}`, { cause: err });
+		}
 		throw new Error(`${label}: spawn failed: ${to_error_message(err)}`);
 	}
 	if (result.success) return;
@@ -294,10 +331,9 @@ export const clone_bare_repo = async (
 	const tmp = tmp_path_for(final_path);
 	try {
 		// `run_ok` bounds git's output at `MAX_CMD_OUTPUT` on both backends and
-		// SIGKILLs the child on the trip. There is still no **wall-clock**
-		// timeout on either side, so a hostile or hanging upstream can stall
-		// this clone indefinitely — see the TODO on `SpawnCollect`
-		// (`server/subprocess.ts`). `seed_from` is grammar-checked, host-checked
+		// SIGKILLs the child on the trip, and the create's budget bounds it in
+		// time, so a hostile or hanging upstream holds the create's open
+		// transaction no longer than that. `seed_from` is grammar-checked, host-checked
 		// and canonicalized at the RPC input boundary
 		// (`seed_from_url_canonical` + `seed_from_host_is_private`), so the
 		// remote is an absolute credential-free public http(s) URL — in its

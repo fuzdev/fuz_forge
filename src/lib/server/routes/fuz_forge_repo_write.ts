@@ -57,9 +57,13 @@ import {
 	set_default_head,
 	snapshot_hooks,
 	type HookSnapshot,
+	HOOK_WRITE_TIMEOUT_MS,
+	REPO_ASSEMBLY_TIMEOUT_MS,
+	RepoStorageTimeoutError,
 	type RepoStorageDeps
 } from '../../fuz_forge/repo/storage.ts';
 import { read_default_branch_tip } from '../git/read.ts';
+import { spawn_collect_within } from '../subprocess.ts';
 import { to_iso8601_seconds } from '../timestamp.ts';
 import {
 	hash_hook_secret,
@@ -94,6 +98,15 @@ import {
 export const REPO_CREATE_SEED_FAILED_MESSAGE = 'repo create failed: seed clone failed';
 /** The unseeded twin of `REPO_CREATE_SEED_FAILED_MESSAGE`. */
 export const REPO_CREATE_ASSEMBLY_FAILED_MESSAGE = 'repo create failed: repo assembly failed';
+
+/**
+ * The 503 messages `fuz_forge_repo_create` answers a storage step past the
+ * assembly's time budget with, on both backends (the same-named constants in
+ * `handlers/repo_write.rs`).
+ */
+export const REPO_CREATE_SEED_TIMED_OUT_MESSAGE = 'repo create failed: seed clone timed out';
+/** See `REPO_CREATE_SEED_TIMED_OUT_MESSAGE`. */
+export const REPO_CREATE_ASSEMBLY_TIMED_OUT_MESSAGE = 'repo create failed: repo assembly timed out';
 
 /**
  * The `-32603` messages `fuz_forge_repo_rotate_secret` answers a disk failure
@@ -217,8 +230,9 @@ const assemble_repo = async (
 		{ spawn_collect: storage.spawn_collect, runtime },
 		{ repo_path: repo_path(runtime, cell_id), default_branch }
 	);
-	if (!tip.ok && tip.reason === 'subprocess_failed') {
-		throw new Error(`failed to read seeded default-branch tip: ${tip.detail}`);
+	if (!tip.ok && tip.reason !== 'no_such_ref') {
+		const message = `failed to read seeded default-branch tip: ${tip.detail}`;
+		throw tip.reason === 'timed_out' ? new RepoStorageTimeoutError(message) : new Error(message);
 	}
 	if (!tip.ok) return null;
 	cell_data.head_sha = tip.sha;
@@ -371,7 +385,14 @@ export const create_fuz_forge_repo_write_rpc_actions = (
 					// behind `assemble_repo`, so every failure past it takes the
 					// one unwind in the `catch` below.
 					seeded_cell = await assemble_repo(
-						{ storage, runtime, tx_deps },
+						{
+							storage: {
+								...storage,
+								spawn_collect: spawn_collect_within(storage.spawn_collect, REPO_ASSEMBLY_TIMEOUT_MS)
+							},
+							runtime,
+							tx_deps
+						},
 						{ cell_id: cell.id, seed_from, default_branch, hook_secret, cell_data }
 					);
 				} catch (err) {
@@ -383,7 +404,14 @@ export const create_fuz_forge_repo_write_rpc_actions = (
 					// The detail is operator-only: git's stderr names the store
 					// root, the `.tmp` assembly scheme and the cell UUID that is
 					// about to roll back. The wire gets the fixed message both
-					// backends answer with.
+					// backends answer with; only a timeout is a 503.
+					if (err instanceof RepoStorageTimeoutError) {
+						throw jsonrpc_errors.service_unavailable(
+							seed_from
+								? REPO_CREATE_SEED_TIMED_OUT_MESSAGE
+								: REPO_CREATE_ASSEMBLY_TIMED_OUT_MESSAGE
+						);
+					}
 					throw jsonrpc_errors.internal_error(
 						seed_from ? REPO_CREATE_SEED_FAILED_MESSAGE : REPO_CREATE_ASSEMBLY_FAILED_MESSAGE
 					);
@@ -427,7 +455,7 @@ export const create_fuz_forge_repo_write_rpc_actions = (
 					{ spawn_collect: sc, runtime },
 					{ repo_path: resync_repo_path, default_branch: data.default_branch }
 				);
-				if (!tip.ok && tip.reason === 'subprocess_failed') {
+				if (!tip.ok && tip.reason !== 'no_such_ref') {
 					// Don't blow away a known-good head_sha based on a
 					// transient subprocess failure — leave the cell alone
 					// and surface the error so the operator can retry.
@@ -479,6 +507,12 @@ export const create_fuz_forge_repo_write_rpc_actions = (
 				// is rolled back from the scripts' text, read before anything
 				// changes.
 				let snapshot: HookSnapshot;
+				// The rewrite and the restore each get a budget of their own, so a
+				// rewrite that used its whole budget can still be undone.
+				const within_hook_budget = (): RepoStorageDeps => ({
+					...storage,
+					spawn_collect: spawn_collect_within(storage.spawn_collect, HOOK_WRITE_TIMEOUT_MS)
+				});
 				try {
 					snapshot = await snapshot_hooks(storage, cell.id);
 				} catch (read_err) {
@@ -505,7 +539,7 @@ export const create_fuz_forge_repo_write_rpc_actions = (
 				await query_cell_update(tx_deps, cell.id, { data: next_data });
 
 				try {
-					await install_hooks(storage, {
+					await install_hooks(within_hook_budget(), {
 						id: cell.id,
 						hook_secret: new_secret,
 						callback_url_base
@@ -516,7 +550,7 @@ export const create_fuz_forge_repo_write_rpc_actions = (
 						`[fuz_forge_repo_rotate_secret] hook write failed for ${cell.path}: ${forward_detail}`
 					);
 					try {
-						await restore_hooks(storage, cell.id, snapshot);
+						await restore_hooks(within_hook_budget(), cell.id, snapshot);
 					} catch (rollback_err) {
 						const rb_detail = to_error_message(rollback_err);
 						log.error(

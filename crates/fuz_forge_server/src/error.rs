@@ -23,6 +23,11 @@ pub enum FuzForgeError {
     #[error("subprocess failed: {0}")]
     Subprocess(String),
 
+    /// A subprocess outlived its wall-clock limit and was killed. Every caller
+    /// maps it to its own wire answer.
+    #[error("subprocess timed out after {}ms", .0.as_millis())]
+    SubprocessTimedOut(std::time::Duration),
+
     #[error("io error: {0}")]
     Io(#[from] std::io::Error),
 
@@ -49,7 +54,7 @@ impl FuzForgeError {
             Self::Forbidden => "forbidden",
             Self::PayloadTooLarge => "payload_too_large",
             Self::Subprocess(_) => "subprocess_failed",
-            Self::Pool(_) => "service_unavailable",
+            Self::SubprocessTimedOut(_) | Self::Pool(_) => "service_unavailable",
             Self::Io(_) | Self::Database(_) | Self::Internal(_) => "internal_error",
         }
     }

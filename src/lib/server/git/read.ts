@@ -28,7 +28,12 @@
 import { to_error_message } from '@fuzdev/fuz_util/error.ts';
 import type { EnvDeps } from '@fuzdev/fuz_app/runtime/deps.ts';
 
-import { type SpawnCollect, type SpawnCollectResult, is_output_too_large } from '../subprocess.ts';
+import {
+	type SpawnCollect,
+	type SpawnCollectResult,
+	is_output_too_large,
+	is_spawn_timeout
+} from '../subprocess.ts';
 import {
 	LOG_RECORD_FORMAT,
 	COMMIT_DETAIL_FORMAT,
@@ -56,6 +61,13 @@ import {
  */
 const text_decoder = new TextDecoder('utf-8');
 const decode = (bytes: Uint8Array): string => text_decoder.decode(bytes);
+
+/**
+ * Wall-clock limit on one git read. A request runs a few in a row at most, so
+ * the whole of it answers inside nginx's default 60 s. Twin of
+ * `GIT_READ_TIMEOUT` in `forge_git/read.rs`.
+ */
+export const GIT_READ_TIMEOUT_MS = 10_000;
 
 /** Max bytes captured from `git log` stdout before the subprocess is killed. */
 export const MAX_LOG_BYTES = 1_000_000;
@@ -172,7 +184,7 @@ export const git_env = (deps: Pick<EnvDeps, 'env_get'>): Record<string, string> 
 
 /**
  * Spawn `git -C <repo_path> <sub_args...>` with the locked-down `git_env`
- * envelope and an output cap, returning the raw `SpawnCollectResult` (or
+ * envelope, an output cap and a wall-clock limit, returning the raw `SpawnCollectResult` (or
  * throwing — e.g. `SpawnOutputTooLargeError` on cap overflow). The exact
  * structural twin of the Rust backend's `git_collect`
  * (`crates/fuz_forge_server/src/forge_git/read.rs`): both factor the same `-C`-prefix
@@ -187,7 +199,8 @@ const git_collect = (
 ): Promise<SpawnCollectResult> =>
 	deps.spawn_collect('git', ['-C', repo_path, ...sub_args], {
 		env: git_env(deps.runtime),
-		max_output_bytes: cap
+		max_output_bytes: cap,
+		timeout_ms: GIT_READ_TIMEOUT_MS
 	});
 
 /**
@@ -198,17 +211,19 @@ const git_collect = (
  * can turn a cap overflow into a structured outcome (e.g. `read_commit`'s
  * `truncated`) rather than a generic failure. Twin of the Rust `GitFail`
  * (`crates/fuz_forge_server/src/forge_git/read.rs`), which splits the same
- * three failure kinds off an `Ok(stdout)`.
+ * failure kinds off an `Ok(stdout)`.
  */
 type GitRun =
 	| { ok: true; stdout: Uint8Array }
 	| { ok: false; kind: 'thrown'; detail: string }
 	| { ok: false; kind: 'too_large'; detail: string }
+	| { ok: false; kind: 'timed_out'; detail: string }
 	| { ok: false; kind: 'nonzero'; stderr: string; code: number };
 
 /**
  * `git_collect` wrapped in the shared error envelope: catches the spawn
- * throw (splitting `SpawnOutputTooLargeError` into `too_large`) and folds
+ * throw (splitting `SpawnOutputTooLargeError` into `too_large` and
+ * `SpawnTimeoutError` into `timed_out`) and folds
  * a non-zero exit into `nonzero` with stderr decoded once. Twin of the Rust
  * `git_run` — the recurring scaffold is factored here so callers own only the
  * reason mapping, and a spawn failure can never reach a caller as anything but
@@ -225,9 +240,9 @@ const run_git = async (
 		result = await git_collect(deps, repo_path, sub_args, cap);
 	} catch (err) {
 		const detail = to_error_message(err);
-		return is_output_too_large(err)
-			? { ok: false, kind: 'too_large', detail }
-			: { ok: false, kind: 'thrown', detail };
+		if (is_output_too_large(err)) return { ok: false, kind: 'too_large', detail };
+		if (is_spawn_timeout(err)) return { ok: false, kind: 'timed_out', detail };
+		return { ok: false, kind: 'thrown', detail };
 	}
 	if (!result.success) {
 		return { ok: false, kind: 'nonzero', stderr: decode(result.stderr), code: result.code };
@@ -284,14 +299,18 @@ const resolve_sha = async (
 	rev_args: Array<string>
 ): Promise<
 	| { ok: true; sha: string }
-	| { ok: false; reason: 'no_such_ref' | 'subprocess_failed'; detail: string }
+	| { ok: false; reason: 'no_such_ref' | 'subprocess_failed' | 'timed_out'; detail: string }
 > => {
 	const r = await run_git(deps, repo_path, rev_args, 4096);
 	if (!r.ok) {
 		if (r.kind === 'nonzero' && is_no_such_ref_stderr(r.stderr)) {
 			return { ok: false, reason: 'no_such_ref', detail: r.stderr };
 		}
-		return { ok: false, reason: 'subprocess_failed', detail: fail_detail(r) };
+		return {
+			ok: false,
+			reason: r.kind === 'timed_out' ? 'timed_out' : 'subprocess_failed',
+			detail: fail_detail(r)
+		};
 	}
 	const sha = decode(r.stdout).trim();
 	if (!is_full_sha(sha)) {
@@ -365,7 +384,7 @@ export const read_log = async (
  */
 export type GitDefaultBranchTipResult =
 	| { ok: true; sha: string }
-	| { ok: false; reason: 'no_such_ref' | 'subprocess_failed'; detail: string };
+	| { ok: false; reason: 'no_such_ref' | 'subprocess_failed' | 'timed_out'; detail: string };
 
 /**
  * Resolve the tip SHA of `refs/heads/<default_branch>` in a bare repo
@@ -373,7 +392,7 @@ export type GitDefaultBranchTipResult =
  * the cell's `head_sha` from on-disk truth.
  *
  * Distinguishes "branch absent" (empty repo or renamed-away default)
- * from a real subprocess failure so the handler can write `null` on
+ * from a real subprocess failure or timeout so the handler can write `null` on
  * the former but leave the cell untouched on the latter. Shares the
  * env-isolation envelope with the read-only forge family.
  *
@@ -585,7 +604,13 @@ export const read_tree = async (
 		return { ok: false, reason: 'no_such_path', detail: `unsafe path: ${path}` };
 	}
 	const resolved = await resolve_sha(deps, repo_path, ['rev-parse', ref]);
-	if (!resolved.ok) return resolved;
+	if (!resolved.ok) {
+		return {
+			ok: false,
+			reason: resolved.reason === 'no_such_ref' ? 'no_such_ref' : 'subprocess_failed',
+			detail: resolved.detail
+		};
+	}
 	const resolved_sha = resolved.sha;
 
 	// `<sha>:<path>` lands as a single argv slot before `--`. When path
@@ -663,7 +688,7 @@ export const read_blob = async (
 
 	const sha_run = await run_git(deps, repo_path, ['rev-parse', '--verify', rev], 4096);
 	if (!sha_run.ok) {
-		// A throw (process limit, ENOMEM, cap overflow) is a real failure;
+		// A throw (process limit, ENOMEM, cap overflow, timeout) is a real failure;
 		// only a non-zero exit triggers the ref-vs-path disambiguation.
 		if (sha_run.kind !== 'nonzero') {
 			return { ok: false, reason: 'subprocess_failed', detail: sha_run.detail };
@@ -672,13 +697,18 @@ export const read_blob = async (
 		// against the ref alone disambiguates: if it resolves, the path is
 		// the problem. The probe's own failure (throw or non-zero) falls back
 		// to the conservative `no_such_ref` bucket — the caller maps both to
-		// 404 anyway, and a partial 5xx here would lose the original stderr.
+		// 404 anyway, and a partial 5xx here would lose the original stderr —
+		// except a timeout, which says nothing about the ref: the transient
+		// failure.
 		const ref_only = await run_git(
 			deps,
 			repo_path,
 			['rev-parse', '--verify', `${ref}^{commit}`],
 			4096
 		);
+		if (!ref_only.ok && ref_only.kind === 'timed_out') {
+			return { ok: false, reason: 'subprocess_failed', detail: ref_only.detail };
+		}
 		return ref_only.ok
 			? { ok: false, reason: 'no_such_path', detail: sha_run.stderr }
 			: { ok: false, reason: 'no_such_ref', detail: sha_run.stderr };

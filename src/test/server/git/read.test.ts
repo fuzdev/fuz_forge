@@ -15,12 +15,13 @@
 
 import { test, describe, assert } from 'vitest';
 
-import type { SpawnCollect } from '#lib/server/subprocess.ts';
+import { SpawnTimeoutError, type SpawnCollect } from '#lib/server/subprocess.ts';
 import { is_invalid_pattern_stderr, is_no_such_ref_stderr } from '#lib/server/git/parse.ts';
 import {
 	BLOB_BINARY_SNIFF_BYTES,
 	DEFAULT_GIT_PATH,
 	DEFAULT_LOG_LIMIT,
+	GIT_READ_TIMEOUT_MS,
 	MAX_BLOB_BYTES,
 	MAX_COMMIT_META_BYTES,
 	MAX_DIFF_BYTES,
@@ -29,7 +30,13 @@ import {
 	MAX_REFS_BYTES,
 	MAX_TREE_BYTES,
 	git_env,
-	read_log
+	read_blob,
+	read_commit,
+	read_default_branch_tip,
+	read_log,
+	read_refs,
+	read_tree,
+	type GitReadDeps
 } from '#lib/server/git/read.ts';
 import { load_parity_fixture, parity_rows, parity_string } from '../../fixtures/parity/load.ts';
 
@@ -94,10 +101,11 @@ describe('read-layer bounds', () => {
 		MAX_BLOB_BYTES,
 		BLOB_BINARY_SNIFF_BYTES,
 		DEFAULT_LOG_LIMIT,
-		MAX_LOG_LIMIT
+		MAX_LOG_LIMIT,
+		GIT_READ_TIMEOUT_MS
 	};
 
-	for (const table of ['byte_caps', 'log_page_limits']) {
+	for (const table of ['byte_caps', 'log_page_limits', 'timeouts_ms']) {
 		for (const row of parity_rows(fixture, table)) {
 			const name = parity_string(row, 'name');
 			test(`${table}: ${name}`, () => {
@@ -180,5 +188,97 @@ describe('read_log stderr classification', () => {
 		);
 		assert.isFalse(result.ok);
 		assert.strictEqual(result.reason, 'subprocess_failed');
+	});
+});
+
+describe('read timeouts', () => {
+	const runtime = { env_get: () => undefined };
+
+	const SHA = 'a'.repeat(40);
+	const repo_path = '/nonexistent.git';
+	const ok = (stdout: string) => ({
+		stdout: new TextEncoder().encode(stdout),
+		stderr: new Uint8Array(),
+		code: 0,
+		success: true
+	});
+
+	/** A `spawn_collect` answering `outputs` in turn, then timing out. */
+	const timing_out_after = (outputs: Array<string>) => {
+		const timeouts: Array<number> = [];
+		const spawn_collect: SpawnCollect = async (_cmd, _args, options) => {
+			timeouts.push(options.timeout_ms);
+			const output = outputs[timeouts.length - 1];
+			if (output === undefined) throw new SpawnTimeoutError(options.timeout_ms);
+			return ok(output);
+		};
+		return { timeouts, deps: { spawn_collect, runtime } };
+	};
+
+	const COMMIT_META = [SHA, SHA.slice(0, 7), '', 's', 'b', 'n', 'e', 'd', 'n', 'e', 'd'];
+	type Read = (deps: GitReadDeps) => Promise<unknown>;
+	const blob: Read = (deps) => read_blob(deps, { repo_path, ref: 'main', path: 'x.txt' });
+	const commit: Read = (deps) => read_commit(deps, { repo_path, sha: SHA });
+	const tree: Read = (deps) => read_tree(deps, { repo_path, ref: 'main', path: '' });
+
+	// Each read's every subprocess: the outputs that reach it, then the timeout.
+	// A timeout is never an empty page, a null tip, a miss or a `truncated`.
+	const cases: Array<[name: string, read: Read, outputs: Array<string>, reason?: string]> = [
+		['log', (deps) => read_log(deps, { repo_path, ref: 'main' }), []],
+		['refs', (deps) => read_refs(deps, { repo_path }), []],
+		['commit: meta', commit, []],
+		['commit: diff', commit, [COMMIT_META.join('\0')]],
+		['tree: resolve', tree, []],
+		['tree: list', tree, [SHA]],
+		['blob: resolve', blob, []],
+		['blob: type', blob, [SHA]],
+		['blob: size', blob, [SHA, 'blob']],
+		['blob: body', blob, [SHA, 'blob', '3']],
+		[
+			'default-branch tip',
+			(deps) => read_default_branch_tip(deps, { repo_path, default_branch: 'main' }),
+			[],
+			'timed_out'
+		]
+	];
+	for (const [name, read, outputs, reason = 'subprocess_failed'] of cases) {
+		test(`${name}: every run carries the limit, and a timeout is ${reason}`, async () => {
+			const { deps, timeouts } = timing_out_after(outputs);
+			const result = await read(deps);
+			assert.deepEqual(
+				timeouts,
+				Array.from({ length: outputs.length + 1 }, () => GIT_READ_TIMEOUT_MS)
+			);
+			assert.deepEqual(result, {
+				ok: false,
+				reason,
+				detail: 'subprocess timed out after 10000ms'
+			});
+		});
+	}
+
+	// The probe that tells a missing ref from a missing path says nothing about
+	// either when it times out.
+	test("a timed-out ref probe is not a missing ref in read_blob's answer", async () => {
+		const spawn_collect: SpawnCollect = async (_cmd, args, options) => {
+			if (args.some((arg) => arg.endsWith('^{commit}'))) {
+				throw new SpawnTimeoutError(options.timeout_ms);
+			}
+			return {
+				stdout: new Uint8Array(),
+				stderr: new TextEncoder().encode('fatal: Needed a single revision'),
+				code: 128,
+				success: false
+			};
+		};
+		const result = await read_blob(
+			{ spawn_collect, runtime },
+			{ repo_path: '/nonexistent.git', ref: 'main', path: 'x.txt' }
+		);
+		assert.deepEqual(result, {
+			ok: false,
+			reason: 'subprocess_failed',
+			detail: 'subprocess timed out after 10000ms'
+		});
 	});
 });

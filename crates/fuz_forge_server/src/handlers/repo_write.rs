@@ -21,11 +21,12 @@ use fuz_http::{
 use fuz_sys::rfc3339_now;
 use serde::Deserialize;
 use serde_json::{Value, json};
+use tokio::time::Instant;
 use uuid::Uuid;
 
 use crate::app::FuzForgeApp;
-use crate::forge_git::read::read_default_branch_tip;
-use crate::repo_storage;
+use crate::forge_git::read::{GIT_READ_TIMEOUT, read_default_branch_tip};
+use crate::repo_storage::{self, HOOK_WRITE_TIMEOUT, REPO_ASSEMBLY_TIMEOUT, StorageError};
 
 use super::input_bounds::{RepoSelector, require_len, require_opt_len, require_repo_selector};
 use super::repo_cell::{
@@ -54,6 +55,13 @@ const REPO_CREATE_SEED_FAILED_MESSAGE: &str = "repo create failed: seed clone fa
 /// The unseeded twin of [`REPO_CREATE_SEED_FAILED_MESSAGE`]
 /// (`REPO_CREATE_ASSEMBLY_FAILED_MESSAGE` on the TS side).
 const REPO_CREATE_ASSEMBLY_FAILED_MESSAGE: &str = "repo create failed: repo assembly failed";
+
+/// The 503 messages `fuz_forge_repo_create` answers a storage step past the
+/// assembly's time budget with, on both backends (the same-named constants in
+/// `src/lib/server/routes/fuz_forge_repo_write.ts`).
+const REPO_CREATE_SEED_TIMED_OUT_MESSAGE: &str = "repo create failed: seed clone timed out";
+/// See [`REPO_CREATE_SEED_TIMED_OUT_MESSAGE`].
+const REPO_CREATE_ASSEMBLY_TIMED_OUT_MESSAGE: &str = "repo create failed: repo assembly timed out";
 
 /// The -32603 messages `fuz_forge_repo_rotate_secret` answers a disk failure
 /// with, on both backends (the same-named constants in
@@ -250,17 +258,7 @@ pub fn fuz_forge_repo_create(
                 // error aborts the dispatcher's transaction.
                 repo_storage::remove_repo_dir(&repo_root, cell_id).await;
                 tracing::error!(slug = %slug, error = %detail, "fuz_forge_repo_create failed");
-                // The detail is operator-only: git's stderr names the store root,
-                // the `.tmp` assembly scheme and the cell UUID that is about to
-                // roll back. The wire gets the fixed message both backends answer
-                // with (`REPO_CREATE_SEED_FAILED_MESSAGE` /
-                // `REPO_CREATE_ASSEMBLY_FAILED_MESSAGE` in
-                // `src/lib/server/routes/fuz_forge_repo_write.ts`).
-                return Err(internal_error(if seed_from.is_some() {
-                    REPO_CREATE_SEED_FAILED_MESSAGE
-                } else {
-                    REPO_CREATE_ASSEMBLY_FAILED_MESSAGE
-                }));
+                return Err(assembly_error(&detail, seed_from.is_some()));
             }
         };
 
@@ -305,6 +303,7 @@ pub fn fuz_forge_repo_resync(
             &app.git_path,
             &resolved.repo_path,
             &resolved.cell.default_branch,
+            GIT_READ_TIMEOUT,
         )
         .await?;
         if head_sha.as_deref() != previous_head_sha.as_deref() {
@@ -357,14 +356,26 @@ pub fn fuz_forge_repo_rotate_secret(
         // TODO: insert fuz_forge_repo_event row
         update_repo_cell_data(&ctx, cell_id, &next).await?;
 
-        if let Err(forward) =
-            repo_storage::install_hooks(&app.git_path, &repo_root, cell_id, &new_secret, &callback)
-                .await
+        if let Err(forward) = repo_storage::install_hooks(
+            &app.git_path,
+            &repo_root,
+            cell_id,
+            &new_secret,
+            &callback,
+            Instant::now() + HOOK_WRITE_TIMEOUT,
+        )
+        .await
         {
             tracing::error!(error = %forward, "fuz_forge_repo_rotate_secret: hook write failed");
             return Err(
-                match repo_storage::restore_hooks(&app.git_path, &repo_root, cell_id, &snapshot)
-                    .await
+                match repo_storage::restore_hooks(
+                    &app.git_path,
+                    &repo_root,
+                    cell_id,
+                    &snapshot,
+                    Instant::now() + HOOK_WRITE_TIMEOUT,
+                )
+                .await
                 {
                     Ok(()) => internal_error(ROTATE_SECRET_REVERTED_MESSAGE),
                     Err(rb) => {
@@ -391,6 +402,24 @@ fn rotated_repo_cell_data(raw: &Value, new_secret: &str) -> Value {
     }
     next["hook_secret_hash"] = Value::String(hash_hook_secret(new_secret));
     next
+}
+
+/// The wire answer to a failed [`assemble_repo`]: a 503 when a storage step
+/// outlived the time budget, else the `-32603`. The detail is operator-only: git's stderr names the store
+/// root, the `.tmp` assembly scheme and the cell UUID that is about to roll
+/// back. Twin: the create handler's `catch` in
+/// `src/lib/server/routes/fuz_forge_repo_write.ts`.
+fn assembly_error(failure: &StorageError, seeded: bool) -> JsonrpcError {
+    match (failure, seeded) {
+        (StorageError::TimedOut(_), true) => {
+            service_unavailable(REPO_CREATE_SEED_TIMED_OUT_MESSAGE)
+        }
+        (StorageError::TimedOut(_), false) => {
+            service_unavailable(REPO_CREATE_ASSEMBLY_TIMED_OUT_MESSAGE)
+        }
+        (StorageError::Failed(_), true) => internal_error(REPO_CREATE_SEED_FAILED_MESSAGE),
+        (StorageError::Failed(_), false) => internal_error(REPO_CREATE_ASSEMBLY_FAILED_MESSAGE),
+    }
 }
 
 /// The inputs [`assemble_repo`] reads, borrowed from the create handler's
@@ -452,18 +481,32 @@ async fn assemble_repo(
     ctx: &ActionContext<'_>,
     options: &AssembleRepoOptions<'_>,
     cell_data: &mut Value,
-) -> Result<(Option<String>, String), String> {
+) -> Result<(Option<String>, String), StorageError> {
+    let deadline = Instant::now() + REPO_ASSEMBLY_TIMEOUT;
     if let Some(url) = options.seed_from {
-        repo_storage::clone_bare_repo(options.git_path, options.repo_root, options.cell_id, url)
-            .await?;
+        repo_storage::clone_bare_repo(
+            options.git_path,
+            options.repo_root,
+            options.cell_id,
+            url,
+            deadline,
+        )
+        .await?;
     } else {
-        repo_storage::init_bare_repo(options.git_path, options.repo_root, options.cell_id).await?;
+        repo_storage::init_bare_repo(
+            options.git_path,
+            options.repo_root,
+            options.cell_id,
+            deadline,
+        )
+        .await?;
     }
     repo_storage::set_default_head(
         options.git_path,
         options.repo_root,
         options.cell_id,
         options.default_branch,
+        deadline,
     )
     .await?;
     repo_storage::install_hooks(
@@ -472,6 +515,7 @@ async fn assemble_repo(
         options.cell_id,
         options.hook_secret,
         options.callback_url_base,
+        deadline,
     )
     .await?;
     if options.seed_from.is_none() {
@@ -492,9 +536,26 @@ async fn assemble_repo(
     // like any other assembly step. Twin: the `read_default_branch_tip` call in
     // the create of `src/lib/server/routes/fuz_forge_repo_write.ts`.
     let repo_dir = repo_storage::repo_dir(options.repo_root, options.cell_id);
-    let tip = read_default_branch_tip(options.git_path, &repo_dir, options.default_branch)
-        .await
-        .map_err(|e| format!("failed to read seeded default-branch tip: {}", e.message))?;
+    let tip = read_default_branch_tip(
+        options.git_path,
+        &repo_dir,
+        options.default_branch,
+        deadline
+            .saturating_duration_since(Instant::now())
+            .min(GIT_READ_TIMEOUT),
+    )
+    .await
+    .map_err(|e| {
+        let detail = format!(
+            "failed to read seeded default-branch tip: {}",
+            e.error.message
+        );
+        if e.timed_out {
+            StorageError::TimedOut(detail)
+        } else {
+            StorageError::Failed(detail)
+        }
+    })?;
     let Some(ref sha) = tip else {
         return Ok((None, options.created_at.to_owned()));
     };
@@ -655,6 +716,43 @@ mod tests {
         assert_invalid_params(
             &parse_strict_params::<RepoMutationInput>(json!({"id": ID, "nope": 1})).unwrap_err(),
         );
+    }
+
+    /// Only a timeout is the 503; every other assembly failure stays the
+    /// `-32603`. The detail reaches neither.
+    #[test]
+    fn assembly_failures_map_by_kind_and_seed() {
+        let timed_out = || StorageError::TimedOut("/srv/repos/x.git.tmp".to_owned());
+        let failed = || StorageError::Failed("/srv/repos/x.git.tmp".to_owned());
+        for (failure, seeded, code, message) in [
+            (
+                timed_out(),
+                true,
+                JsonrpcErrorCode::ServiceUnavailable,
+                REPO_CREATE_SEED_TIMED_OUT_MESSAGE,
+            ),
+            (
+                timed_out(),
+                false,
+                JsonrpcErrorCode::ServiceUnavailable,
+                REPO_CREATE_ASSEMBLY_TIMED_OUT_MESSAGE,
+            ),
+            (
+                failed(),
+                true,
+                JsonrpcErrorCode::InternalError,
+                REPO_CREATE_SEED_FAILED_MESSAGE,
+            ),
+            (
+                failed(),
+                false,
+                JsonrpcErrorCode::InternalError,
+                REPO_CREATE_ASSEMBLY_FAILED_MESSAGE,
+            ),
+        ] {
+            let error = assembly_error(&failure, seeded);
+            assert_eq!((error.code, error.message.as_str()), (code, message));
+        }
     }
 
     /// A rotation writes the new digest, keeps keys outside the narrow, and
