@@ -1,5 +1,5 @@
 [workspace]
-resolver = "2"
+resolver = "3"
 members = ["crates/fuz_forge", "crates/fuz_forge_server", "crates/fuz_forge_wire", "crates/testing_fuz_forge_server", "crates/xtask"]
 
 [workspace.package]
