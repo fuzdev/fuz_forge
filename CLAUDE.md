@@ -110,6 +110,11 @@ and `pglet` checked out beside the repo. `cargo test` runs the DB suites on
 an in-process pglet; CI runs them again on a Postgres service, the
 Postgres-only ones included (src/test/CLAUDE.md § Running).
 
+Here `gro check` and `gro gen` run on the Node gro (`npm run check`,
+`node_modules/.bin/gro gen`): on gro,
+`src/test/server/routes/auth_attack_surface.gen.json.ts` fails to load, since
+fuz_app's testing helpers import `node:fs`.
+
 ```bash
 cargo build --workspace
 cargo fmt -p fuz_forge -p fuz_forge_server -p fuz_forge_wire -p testing_fuz_forge_server -p xtask --check
@@ -248,7 +253,7 @@ tokens.
 
 ## Type checking & testing
 
-- TS (`gro check`) — the TS server, runtime helpers, `src/lib/fuz_forge/`,
+- TS (`npm run check`) — the TS server, runtime helpers, `src/lib/fuz_forge/`,
   SvelteKit, tests, Svelte components, the operator tasks, root `*.ts` configs
 - Rust (`cargo clippy --workspace --all-targets`) — the crates
 
