@@ -27,11 +27,11 @@
  * exists for the cross-impl bench (`src/benchmarks/cross_impl.bench.ts`),
  * which also times the TS reference backend under Bun JSC.
  *
- * **Cookie name** — both backends emit `fuz_forge_session`. The Rust spine
+ * **Cookie name** — both backends emit `__Host-fuz_forge_session`. The Rust spine
  * takes a per-app cookie-name override
  * (`fuz_forge_server::router::FUZ_FORGE_SESSION_COOKIE_NAME` threaded into the
  * route states); without it the Rust spine would emit its default
- * `fuz_session` and diverge from the TS forge.
+ * `__Host-fuz_session` and diverge from the TS forge.
  *
  * **Rust database** — the global setups provision each Rust backend's
  * database (fuz_app's `open_test_database`): a `pglet_server` of its own,
@@ -124,7 +124,7 @@ const make_ts_forge_backend_config = (opts: {
 		// fuz_forge's session config uses a custom cookie name; the harness
 		// threads the `_testing_reset` keeper cookie into its jar under this
 		// name, so it must match (mismatch → 401 on the create_account path).
-		cookie_name: 'fuz_forge_session',
+		cookie_name: '__Host-fuz_forge_session',
 		// where the test server writes its daemon token (`{dir}/run/daemon_token`)
 		daemon_token_dir_env: FUZ_FORGE_DAEMON_TOKEN_DIR_ENV,
 		// The TS forge wires `audit_log_sse: true` and mounts the standard
@@ -331,10 +331,10 @@ const make_rust_forge_backend_config = (opts: {
 	return make_default_rust_backend_config({
 		name,
 		port,
-		// Both backends emit `fuz_forge_session` — the Rust spine takes a per-app
+		// Both backends emit `__Host-fuz_forge_session` — the Rust spine takes a per-app
 		// cookie-name override (`FUZ_FORGE_SESSION_COOKIE_NAME`); its default
-		// would be `fuz_session`.
-		cookie_name: 'fuz_forge_session',
+		// would be `__Host-fuz_session`.
+		cookie_name: '__Host-fuz_forge_session',
 		// The Rust forge serves `GET /api/admin/audit/stream` (the spine
 		// `fuz_realtime::SseRegistry` + audit listener wired in
 		// `fuz_forge_server::router`), so it advertises `sse` like the TS

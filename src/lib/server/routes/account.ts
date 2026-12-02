@@ -9,4 +9,4 @@
  * `SESSION_COOKIE_NAME`. Twin of the Rust
  * `fuz_forge_server::router::FUZ_FORGE_SESSION_COOKIE_NAME`.
  */
-export const FUZ_FORGE_SESSION_COOKIE_NAME = 'fuz_forge_session';
+export const FUZ_FORGE_SESSION_COOKIE_NAME = '__Host-fuz_forge_session';

@@ -18,7 +18,7 @@ Expected behavior when testing the auth system end-to-end.
 
 - [ ] Wrong username returns 401 (with timing-safe dummy verify)
 - [ ] Wrong password returns 401
-- [ ] Correct credentials set `fuz_forge_session` cookie, return `{ok: true}` (account info comes from `/api/account/status`)
+- [ ] Correct credentials set `__Host-fuz_forge_session` cookie, return `{ok: true}` (account info comes from `/api/account/status`)
 - [ ] `GET /api/account/status` returns `{account: {...}}` with session cookie (frontend uses this)
 - [ ] The `account_verify` RPC returns the typed account with a session cookie (the credential probe; there is no REST verify route)
 - [ ] Second login creates a separate session (both valid)

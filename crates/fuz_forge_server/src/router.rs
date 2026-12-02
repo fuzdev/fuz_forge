@@ -72,11 +72,11 @@ pub const FUZ_FORGE_MIGRATIONS_NAMESPACE: &str = "fuz_forge";
 
 /// Session cookie name for the forge.
 ///
-/// Diverges from the spine default (`fuz_session`) to match the TS
-/// forge's `fuz_forge_session` so both backends emit + read the same
+/// Diverges from the spine default (`__Host-fuz_session`) to match the TS
+/// forge's `__Host-fuz_forge_session` so both backends emit + read the same
 /// cookie (the spine takes this as a per-app override, see
 /// `fuz_auth::SESSION_COOKIE_NAME`).
-pub const FUZ_FORGE_SESSION_COOKIE_NAME: &str = "fuz_forge_session";
+pub const FUZ_FORGE_SESSION_COOKIE_NAME: &str = "__Host-fuz_forge_session";
 
 /// The tables forge's db-admin browser exposes.
 ///
