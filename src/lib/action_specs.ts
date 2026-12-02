@@ -257,7 +257,10 @@ export const fuz_forge_repo_resync_action_spec = {
 	input: FuzForgeRepoMutationInput,
 	output: FuzForgeRepoResyncOutput,
 	description:
-		"Re-read the on-disk default-branch tip and write it to the cell's head_sha. Idempotent."
+		"Re-read the on-disk default-branch tip and write it to the cell's head_sha. Idempotent.",
+	// each call forks `git` and writes the cell, so it spends the account
+	// budget with the other repo mutations rather than the mutation one
+	rate_limit: 'account'
 } satisfies RequestResponseActionSpec;
 
 /**

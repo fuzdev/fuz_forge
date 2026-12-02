@@ -12,7 +12,7 @@
  *
  * This runs here rather than in the standard projects because it needs the
  * limiters **live**, which those disable by design (their suites fire hundreds
- * of round trips from one host). Those spawns cap both action limiters at
+ * of round trips from one host). Those spawns cap every action limiter at
  * `LOGIN_SECURITY_ACTION_RATE_LIMIT_MAX_ATTEMPTS`, so a case spends a full
  * per-account budget in a few calls; the production bounds the cap replaces
  * (`fixtures/parity/rate_limits.json`) are pinned in-process on both
@@ -64,7 +64,7 @@ const METHOD = fuz_forge_token_policy_list_action_spec.method;
 
 /**
  * The per-account action budget the spawn was started with — the test cap,
- * which replaces both action limiters' `max_attempts` on both backends.
+ * which replaces every action limiter's `max_attempts` on both backends.
  * Spending exactly the budget leaves the bucket full; the probe that follows
  * is the refusal.
  */

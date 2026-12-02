@@ -4,7 +4,8 @@
 	"source_rust": "crates/fuz_forge_server/src/router/compose.rs",
 	"counts": {
 		"action_ip": 3,
-		"action_account": 3
+		"action_account": 3,
+		"action_mutation": 3
 	},
 	"tables": {
 		"action_ip": [
@@ -25,6 +26,20 @@
 			{
 				"name": "max_attempts",
 				"value": 1200
+			},
+			{
+				"name": "window_ms",
+				"value": 900000
+			},
+			{
+				"name": "max_keys",
+				"value": 100000
+			}
+		],
+		"action_mutation": [
+			{
+				"name": "max_attempts",
+				"value": 2400
 			},
 			{
 				"name": "window_ms",

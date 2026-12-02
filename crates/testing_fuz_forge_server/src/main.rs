@@ -227,9 +227,9 @@ struct ActionRateLimitGate {
 /// Pick the action limiters' mode and cap from the action env pair.
 ///
 /// Off by default, for the same reason as the login gate. On, the forge's
-/// action limiters are built — one per-IP and one per-account, shared by the
-/// dispatcher on both transports and the spine's auth spec set — with the cap
-/// replacing both `max_attempts` when given, so the action rate-limit cross
+/// action limiters are built — per-IP, per-account and per-account mutation,
+/// shared by the dispatcher on both transports and the spine's auth spec set —
+/// with the cap replacing each one's `max_attempts` when given, so the action rate-limit cross
 /// suite reaches the throttle in a few calls. A cap is a positive integer
 /// (`raw.trim().parse::<u32>()`, then `> 0`), and one set without the gate is
 /// refused — a cap that silently does nothing would leave a suite asserting a

@@ -32,6 +32,7 @@ import { create_file_bootstrap_token_store } from '@fuzdev/fuz_app/auth/bootstra
 import {
 	default_action_account_rate_limit,
 	default_action_ip_rate_limit,
+	default_action_mutation_rate_limit,
 	RateLimiter,
 	type RateLimiterMode,
 	type RateLimiterOptions
@@ -346,7 +347,7 @@ const LOGIN_RATE_LIMIT_ENABLED_ENV = 'FUZ_LOGIN_RATE_LIMIT_ENABLED';
 const ACTION_RATE_LIMIT_ENABLED_ENV = 'FUZ_ACTION_RATE_LIMIT_ENABLED';
 
 /**
- * Env var replacing both action limiters' `max_attempts` in test mode —
+ * Env var replacing every action limiter's `max_attempts` in test mode —
  * fuz_app's `ACTION_RATE_LIMIT_MAX_ATTEMPTS_ENV`, read by the Rust test binary
  * too.
  */
@@ -386,7 +387,7 @@ export interface TestingWiring {
 	 * `AppServerOptions.rate_limiters` — `'enforced'` in production, and in
 	 * test mode unless `LOGIN_RATE_LIMIT_ENABLED_ENV` asks for live limiters.
 	 * In test mode it governs only the auth limiters (login, signup,
-	 * bootstrap): the two action limiters are always passed explicitly there.
+	 * bootstrap): the three action limiters are always passed explicitly there.
 	 */
 	rate_limiters: RateLimiterMode;
 	/**
@@ -397,6 +398,8 @@ export interface TestingWiring {
 	action_ip_rate_limiter: RateLimiter | null | undefined;
 	/** `AppServerOptions.action_account_rate_limiter` — as `action_ip_rate_limiter`. */
 	action_account_rate_limiter: RateLimiter | null | undefined;
+	/** `AppServerOptions.action_mutation_rate_limiter` — as `action_ip_rate_limiter`. */
+	action_mutation_rate_limiter: RateLimiter | null | undefined;
 	/** Whether `create_app_server` awaits pending effects per response (test-only). */
 	await_pending_effects: boolean;
 	/** Removes the daemon-token file; no-op in production. Composed into the app's `close()`. */
@@ -427,7 +430,7 @@ const parse_testing_gate = (runtime: EnvDeps, name: string): boolean => {
  * `testing_fuz_forge_server`'s `resolve_login_rate_limiter_mode`.
  *
  * In test mode the mode reaches only the auth limiters — login, signup and
- * bootstrap — because the two action limiters are passed explicitly
+ * bootstrap — because the three action limiters are passed explicitly
  * (`resolve_testing_action_rate_limiters`, their own gate). The
  * `cross_backend_login_security_*` projects spawn with the gate on because the
  * login-security suite drives the 429 wire shape and the `X-Forwarded-For`
@@ -438,7 +441,7 @@ const parse_testing_gate = (runtime: EnvDeps, name: string): boolean => {
  * **Production passes no limiter of its own, and that is its rate-limit
  * configuration.** There `create_testing_wiring` returns `'enforced'` and no
  * action limiter, so every limiter is fuz_app's default instance — every
- * bound, including the two action budgets pinned in
+ * bound, including the three action budgets pinned in
  * `src/test/fixtures/parity/rate_limits.json`, accepted rather than tuned,
  * which is what keeps them equal to the Rust twin's `fuz_auth` defaults.
  * `src/test/server/action_rate_limit_bounds.test.ts` pins those defaults to
@@ -452,10 +455,11 @@ const parse_testing_gate = (runtime: EnvDeps, name: string): boolean => {
 export const resolve_testing_login_rate_limiter_mode = (runtime: EnvDeps): RateLimiterMode =>
 	parse_testing_gate(runtime, LOGIN_RATE_LIMIT_ENABLED_ENV) ? 'enforced' : 'disabled_for_testing';
 
-/** The two action limiters `create_testing_wiring` hands `create_app_server` in test mode. */
+/** The three action limiters `create_testing_wiring` hands `create_app_server` in test mode. */
 export interface TestingActionRateLimiters {
 	action_ip_rate_limiter: RateLimiter | null;
 	action_account_rate_limiter: RateLimiter | null;
+	action_mutation_rate_limiter: RateLimiter | null;
 }
 
 /**
@@ -498,17 +502,18 @@ const parse_action_rate_limit_max_attempts = (
  * `testing_fuz_forge_server`'s `resolve_action_rate_limits`, which hands
  * `RunAppOptions` the same mode and cap.
  *
- * Off (unset or falsy), both are `null`: no action class is throttled on
- * either transport, whatever the login gate says. On, one per-IP and one
- * per-account limiter over fuz_app's action defaults, with the cap replacing
- * both `max_attempts` when given — `create_app_server` threads the pair to the
- * RPC and WS endpoints alike, one budget per axis across both transports. The
+ * Off (unset or falsy), all three are `null`: no action class is throttled on
+ * either transport, whatever the login gate says. On, one per-IP, one
+ * per-account and one per-account mutation limiter over fuz_app's action
+ * defaults, with the cap replacing each `max_attempts` when given —
+ * `create_app_server` threads them to the RPC and WS endpoints alike, one
+ * budget per class across both transports. The
  * login-security spawn pair sets both, so a case reaches the cap in a few
  * calls (`ws_action_rate_limit.cross.test.ts`,
  * `action_throttle_order.cross.test.ts`).
  *
  * @param runtime - env access, read for the action gate and cap
- * @returns the two limiters, both `null` when the gate is off
+ * @returns the three limiters, all `null` when the gate is off
  * @throws Error on an unrecognized gate value, a malformed cap, or a cap without the gate
  */
 export const resolve_testing_action_rate_limiters = (
@@ -519,14 +524,21 @@ export const resolve_testing_action_rate_limiters = (
 		runtime.env_get(ACTION_RATE_LIMIT_MAX_ATTEMPTS_ENV),
 		enabled
 	);
-	if (!enabled) return { action_ip_rate_limiter: null, action_account_rate_limiter: null };
+	if (!enabled) {
+		return {
+			action_ip_rate_limiter: null,
+			action_account_rate_limiter: null,
+			action_mutation_rate_limiter: null
+		};
+	}
 	const with_cap = (defaults: RateLimiterOptions): RateLimiterOptions => ({
 		...defaults,
 		max_attempts: max_attempts ?? defaults.max_attempts
 	});
 	return {
 		action_ip_rate_limiter: new RateLimiter(with_cap(default_action_ip_rate_limit)),
-		action_account_rate_limiter: new RateLimiter(with_cap(default_action_account_rate_limit))
+		action_account_rate_limiter: new RateLimiter(with_cap(default_action_account_rate_limit)),
+		action_mutation_rate_limiter: new RateLimiter(with_cap(default_action_mutation_rate_limit))
 	};
 };
 
@@ -559,6 +571,7 @@ export const create_testing_wiring = async (
 			rate_limiters: 'enforced',
 			action_ip_rate_limiter: undefined,
 			action_account_rate_limiter: undefined,
+			action_mutation_rate_limiter: undefined,
 			await_pending_effects: false,
 			stop: async () => {}
 		};
@@ -572,6 +585,7 @@ export const create_testing_wiring = async (
 	const dispose_action_rate_limiters = (): void => {
 		action_rate_limiters.action_ip_rate_limiter?.dispose();
 		action_rate_limiters.action_account_rate_limiter?.dispose();
+		action_rate_limiters.action_mutation_rate_limiter?.dispose();
 	};
 
 	// The daemon-token file — the `_testing_reset` action gates on the

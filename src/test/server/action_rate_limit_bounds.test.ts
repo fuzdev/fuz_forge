@@ -2,7 +2,7 @@
  * The action-dispatcher rate-limit bounds, asserted against the shared parity
  * fixture.
  *
- * The two buckets are a **wire-visible** contract rather than tuning: the bound
+ * The three buckets are a **wire-visible** contract rather than tuning: the bound
  * decides how many calls a caller gets before the dispatcher answers `429`
  * instead of doing the work, so a backend carrying a looser budget serves
  * requests its twin refuses. Neither backend spells the numbers itself — each
@@ -15,7 +15,7 @@
  * test-mode gates — how `resolve_testing_login_rate_limiter_mode` reads
  * `FUZ_LOGIN_RATE_LIMIT_ENABLED` into a `RateLimiterMode`, and how
  * `resolve_testing_action_rate_limiters` reads `FUZ_ACTION_RATE_LIMIT_ENABLED`
- * and its `FUZ_ACTION_RATE_LIMIT_MAX_ATTEMPTS` cap into the two action
+ * and its `FUZ_ACTION_RATE_LIMIT_MAX_ATTEMPTS` cap into the three action
  * limiters; the twins are the Rust `testing_fuz_forge_server`'s
  * `resolve_login_rate_limiter_mode` and `resolve_action_rate_limits`. The
  * bounds are the forge's only because production `create_app` passes
@@ -41,7 +41,8 @@ import { test, assert, describe } from 'vitest';
 import { assert_rejects } from '@fuzdev/fuz_util/testing.ts';
 import {
 	default_action_account_rate_limit,
-	default_action_ip_rate_limit
+	default_action_ip_rate_limit,
+	default_action_mutation_rate_limit
 } from '@fuzdev/fuz_app/rate_limiter.ts';
 
 import type { AppDeps } from '@fuzdev/fuz_app/auth/deps.ts';
@@ -68,7 +69,8 @@ describe('action rate-limit bounds', () => {
 	const fixture = load_parity_fixture('rate_limits');
 	const declared: Record<string, Partial<Record<BucketField, number | null>>> = {
 		action_ip: default_action_ip_rate_limit,
-		action_account: default_action_account_rate_limit
+		action_account: default_action_account_rate_limit,
+		action_mutation: default_action_mutation_rate_limit
 	};
 
 	for (const [table, options] of Object.entries(declared)) {
@@ -93,6 +95,7 @@ describe('create_testing_wiring', () => {
 		assert.strictEqual(wiring.rate_limiters, 'enforced');
 		assert.strictEqual(wiring.action_ip_rate_limiter, undefined);
 		assert.strictEqual(wiring.action_account_rate_limiter, undefined);
+		assert.strictEqual(wiring.action_mutation_rate_limiter, undefined);
 	});
 
 	// test mode reads its env gates before it writes the daemon-token file, so a
@@ -174,18 +177,20 @@ describe('resolve_testing_action_rate_limiters', () => {
 	});
 
 	// the standard cross suites spawn with the gate unset
-	test('unset builds neither limiter', () => {
-		assert.deepStrictEqual(resolve_testing_action_rate_limiters(env_from({})), {
+	test('unset builds no limiter', () => {
+		const none = {
 			action_ip_rate_limiter: null,
-			action_account_rate_limiter: null
-		});
+			action_account_rate_limiter: null,
+			action_mutation_rate_limiter: null
+		};
+		assert.deepStrictEqual(resolve_testing_action_rate_limiters(env_from({})), none);
 		assert.deepStrictEqual(
 			resolve_testing_action_rate_limiters(env_from({ [ACTION_RATE_LIMIT_ENABLED_ENV]: 'off' })),
-			{ action_ip_rate_limiter: null, action_account_rate_limiter: null }
+			none
 		);
 	});
 
-	test('the gate alone builds both at the spine defaults', () => {
+	test('the gate alone builds all three at the spine defaults', () => {
 		const limiters = resolve_testing_action_rate_limiters(
 			env_from({ [ACTION_RATE_LIMIT_ENABLED_ENV]: 'true' })
 		);
@@ -194,10 +199,14 @@ describe('resolve_testing_action_rate_limiters', () => {
 			limiters.action_account_rate_limiter?.options,
 			default_action_account_rate_limit
 		);
+		assert.deepStrictEqual(
+			limiters.action_mutation_rate_limiter?.options,
+			default_action_mutation_rate_limit
+		);
 	});
 
 	// the login-security cross projects spawn with the gate and a small cap
-	test('the cap replaces both max_attempts and nothing else', () => {
+	test('the cap replaces each max_attempts and nothing else', () => {
 		const limiters = resolve_testing_action_rate_limiters(
 			env_from({
 				[ACTION_RATE_LIMIT_ENABLED_ENV]: 'true',
@@ -210,6 +219,10 @@ describe('resolve_testing_action_rate_limiters', () => {
 		});
 		assert.deepStrictEqual(limiters.action_account_rate_limiter?.options, {
 			...default_action_account_rate_limit,
+			max_attempts: 6
+		});
+		assert.deepStrictEqual(limiters.action_mutation_rate_limiter?.options, {
+			...default_action_mutation_rate_limit,
 			max_attempts: 6
 		});
 	});

@@ -106,6 +106,7 @@ export const create_fuz_forge_app_route_specs = (
 			session_cookie_name: ctx.session_cookie_name,
 			login_ip_rate_limiter: ctx.login_ip_rate_limiter,
 			login_account_rate_limiter: ctx.login_account_rate_limiter,
+			login_success_rate_limiter: ctx.login_success_rate_limiter,
 			// `/status` is bundled into the account routes upstream (relative
 			// `/status`, prefixed here to `/api/account/status`).
 			bootstrap_status: ctx.bootstrap_status

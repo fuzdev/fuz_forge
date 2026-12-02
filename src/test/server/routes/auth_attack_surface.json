@@ -7385,7 +7385,7 @@
 					},
 					"side_effects": true,
 					"description": "Re-read the on-disk default-branch tip and write it to the cell's head_sha. Idempotent.",
-					"rate_limit_key": null
+					"rate_limit_key": "account"
 				},
 				{
 					"name": "fuz_forge_repo_rotate_secret",
@@ -10177,7 +10177,7 @@
 					},
 					"side_effects": true,
 					"description": "Decline an offer. Recipient-only.",
-					"rate_limit_key": null
+					"rate_limit_key": "account"
 				},
 				{
 					"name": "role_grant_offer_retract",
@@ -10406,7 +10406,7 @@
 					},
 					"side_effects": true,
 					"description": "Retract an offer. Grantor-only, pre-decision.",
-					"rate_limit_key": null
+					"rate_limit_key": "account"
 				},
 				{
 					"name": "role_grant_offer_list",
@@ -11234,7 +11234,7 @@
 					},
 					"side_effects": true,
 					"description": "Revoke a single auth session for the current account (IDOR-guarded).",
-					"rate_limit_key": null
+					"rate_limit_key": "account"
 				},
 				{
 					"name": "account_session_revoke_all",
@@ -11266,7 +11266,7 @@
 					},
 					"side_effects": true,
 					"description": "Revoke every auth session for the current account.",
-					"rate_limit_key": null
+					"rate_limit_key": "account"
 				},
 				{
 					"name": "account_token_create",
@@ -11545,7 +11545,7 @@
 					},
 					"side_effects": true,
 					"description": "Revoke an API token for the current account (IDOR-guarded).",
-					"rate_limit_key": null
+					"rate_limit_key": "account"
 				},
 				{
 					"name": "cell_create",
@@ -12461,7 +12461,7 @@
 					},
 					"side_effects": true,
 					"description": "Update a cell. Per-row `can_edit_cell` (admin / owner / editor-grant). `visibility` writes require the manage tier (admin / owner). `path` writes are admin-only. Stamps `updated_by`.",
-					"rate_limit_key": null
+					"rate_limit_key": "mutation"
 				},
 				{
 					"name": "cell_delete",
@@ -12509,7 +12509,7 @@
 					},
 					"side_effects": true,
 					"description": "Soft-delete a cell. Per-row `can_edit_cell` (admin / owner / editor-grant).",
-					"rate_limit_key": null
+					"rate_limit_key": "mutation"
 				},
 				{
 					"name": "cell_list",
@@ -13883,7 +13883,7 @@
 					},
 					"side_effects": true,
 					"description": "Grant view or edit access on a cell. Manage-tier only (admin / owner) — editor-grant holders cannot manage grants. Idempotent on `(cell_id, principal)`. Owner-as-principal rejected. Actor-shaped principals carry a pre-resolved `actor_id` (callers pick via `actor_search`); no name resolver on this verb.",
-					"rate_limit_key": null
+					"rate_limit_key": "mutation"
 				},
 				{
 					"name": "cell_grant_revoke",
@@ -13931,7 +13931,7 @@
 					},
 					"side_effects": true,
 					"description": "Revoke a grant. Manage-tier only (admin / owner), plus self for actor-shaped grants (\"leave shared cell\"), plus the steward of a scoped role-shaped grant's scope when the consumer mounts a revoke authorizer. Returns `still_admitted` so the UI can tell the recipient whether other admit paths remain.",
-					"rate_limit_key": null
+					"rate_limit_key": "mutation"
 				},
 				{
 					"name": "cell_grant_list",
@@ -14144,7 +14144,7 @@
 					},
 					"side_effects": true,
 					"description": "Set a named relation `(source.name) → target`. UPSERT on `(source_id, name)`: re-pointing replaces in place. Caller must be able to edit `source` and view `target`; both gate via `can_edit_cell` / `can_view_cell`.",
-					"rate_limit_key": null
+					"rate_limit_key": "mutation"
 				},
 				{
 					"name": "cell_field_delete",
@@ -14198,7 +14198,7 @@
 					},
 					"side_effects": true,
 					"description": "Delete a named relation. Idempotent — `deleted: false` when no row matched. Caller must be able to edit `source`.",
-					"rate_limit_key": null
+					"rate_limit_key": "mutation"
 				},
 				{
 					"name": "cell_field_list",
@@ -14375,7 +14375,7 @@
 					},
 					"side_effects": true,
 					"description": "Insert a cell as an ordered child at `position` under `parent`. Caller must be able to edit `parent` and view `child`. Returns `cell_item_position_taken` on `(parent_id, position)` unique violation; client refreshes bracket and retries.",
-					"rate_limit_key": null
+					"rate_limit_key": "mutation"
 				},
 				{
 					"name": "cell_item_move",
@@ -14464,7 +14464,7 @@
 					},
 					"side_effects": true,
 					"description": "Move an item within its parent to a new position. Caller must be able to edit `parent`. Returns `cell_item_position_taken` on the new-position unique violation.",
-					"rate_limit_key": null
+					"rate_limit_key": "mutation"
 				},
 				{
 					"name": "cell_item_delete",
@@ -14520,7 +14520,7 @@
 					},
 					"side_effects": true,
 					"description": "Delete the item at `(parent, position)`. Idempotent — `deleted: false` when no row matched. Caller must be able to edit `parent`.",
-					"rate_limit_key": null
+					"rate_limit_key": "mutation"
 				},
 				{
 					"name": "cell_item_list",
@@ -15854,7 +15854,7 @@
 					},
 					"description": "Re-read the on-disk default-branch tip and write it to the cell's head_sha. Idempotent.",
 					"side_effects": true,
-					"rate_limit_key": null
+					"rate_limit_key": "account"
 				},
 				{
 					"name": "fuz_forge_repo_rotate_secret",
@@ -18666,7 +18666,7 @@
 					},
 					"description": "Decline an offer. Recipient-only.",
 					"side_effects": true,
-					"rate_limit_key": null
+					"rate_limit_key": "account"
 				},
 				{
 					"name": "role_grant_offer_retract",
@@ -18896,7 +18896,7 @@
 					},
 					"description": "Retract an offer. Grantor-only, pre-decision.",
 					"side_effects": true,
-					"rate_limit_key": null
+					"rate_limit_key": "account"
 				},
 				{
 					"name": "role_grant_offer_list",
@@ -19731,7 +19731,7 @@
 					},
 					"description": "Revoke a single auth session for the current account (IDOR-guarded).",
 					"side_effects": true,
-					"rate_limit_key": null
+					"rate_limit_key": "account"
 				},
 				{
 					"name": "account_session_revoke_all",
@@ -19764,7 +19764,7 @@
 					},
 					"description": "Revoke every auth session for the current account.",
 					"side_effects": true,
-					"rate_limit_key": null
+					"rate_limit_key": "account"
 				},
 				{
 					"name": "account_token_create",
@@ -20046,7 +20046,7 @@
 					},
 					"description": "Revoke an API token for the current account (IDOR-guarded).",
 					"side_effects": true,
-					"rate_limit_key": null
+					"rate_limit_key": "account"
 				},
 				{
 					"name": "cell_create",
@@ -20965,7 +20965,7 @@
 					},
 					"description": "Update a cell. Per-row `can_edit_cell` (admin / owner / editor-grant). `visibility` writes require the manage tier (admin / owner). `path` writes are admin-only. Stamps `updated_by`.",
 					"side_effects": true,
-					"rate_limit_key": null
+					"rate_limit_key": "mutation"
 				},
 				{
 					"name": "cell_delete",
@@ -21014,7 +21014,7 @@
 					},
 					"description": "Soft-delete a cell. Per-row `can_edit_cell` (admin / owner / editor-grant).",
 					"side_effects": true,
-					"rate_limit_key": null
+					"rate_limit_key": "mutation"
 				},
 				{
 					"name": "cell_list",
@@ -22393,7 +22393,7 @@
 					},
 					"description": "Grant view or edit access on a cell. Manage-tier only (admin / owner) — editor-grant holders cannot manage grants. Idempotent on `(cell_id, principal)`. Owner-as-principal rejected. Actor-shaped principals carry a pre-resolved `actor_id` (callers pick via `actor_search`); no name resolver on this verb.",
 					"side_effects": true,
-					"rate_limit_key": null
+					"rate_limit_key": "mutation"
 				},
 				{
 					"name": "cell_grant_revoke",
@@ -22442,7 +22442,7 @@
 					},
 					"description": "Revoke a grant. Manage-tier only (admin / owner), plus self for actor-shaped grants (\"leave shared cell\"), plus the steward of a scoped role-shaped grant's scope when the consumer mounts a revoke authorizer. Returns `still_admitted` so the UI can tell the recipient whether other admit paths remain.",
 					"side_effects": true,
-					"rate_limit_key": null
+					"rate_limit_key": "mutation"
 				},
 				{
 					"name": "cell_grant_list",
@@ -22657,7 +22657,7 @@
 					},
 					"description": "Set a named relation `(source.name) → target`. UPSERT on `(source_id, name)`: re-pointing replaces in place. Caller must be able to edit `source` and view `target`; both gate via `can_edit_cell` / `can_view_cell`.",
 					"side_effects": true,
-					"rate_limit_key": null
+					"rate_limit_key": "mutation"
 				},
 				{
 					"name": "cell_field_delete",
@@ -22712,7 +22712,7 @@
 					},
 					"description": "Delete a named relation. Idempotent — `deleted: false` when no row matched. Caller must be able to edit `source`.",
 					"side_effects": true,
-					"rate_limit_key": null
+					"rate_limit_key": "mutation"
 				},
 				{
 					"name": "cell_field_list",
@@ -22891,7 +22891,7 @@
 					},
 					"description": "Insert a cell as an ordered child at `position` under `parent`. Caller must be able to edit `parent` and view `child`. Returns `cell_item_position_taken` on `(parent_id, position)` unique violation; client refreshes bracket and retries.",
 					"side_effects": true,
-					"rate_limit_key": null
+					"rate_limit_key": "mutation"
 				},
 				{
 					"name": "cell_item_move",
@@ -22981,7 +22981,7 @@
 					},
 					"description": "Move an item within its parent to a new position. Caller must be able to edit `parent`. Returns `cell_item_position_taken` on the new-position unique violation.",
 					"side_effects": true,
-					"rate_limit_key": null
+					"rate_limit_key": "mutation"
 				},
 				{
 					"name": "cell_item_delete",
@@ -23038,7 +23038,7 @@
 					},
 					"description": "Delete the item at `(parent, position)`. Idempotent — `deleted: false` when no row matched. Caller must be able to edit `parent`.",
 					"side_effects": true,
-					"rate_limit_key": null
+					"rate_limit_key": "mutation"
 				},
 				{
 					"name": "cell_item_list",

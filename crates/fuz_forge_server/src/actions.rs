@@ -31,10 +31,11 @@
 //!
 //! ## Rate limiting
 //!
-//! These specs declare [`RateLimitClass::Account`] — the three
-//! credential-lifecycle / mutation surfaces (`fuz_forge_repo_rotate_secret`,
-//! `fuz_forge_repo_create`, `fuz_forge_token_create_scoped`) and the token
-//! enumeration surface (`fuz_forge_token_policy_list`) — matching the
+//! These specs declare [`RateLimitClass::Account`] — the credential-lifecycle
+//! and repo-mutation surfaces (`fuz_forge_repo_rotate_secret`,
+//! `fuz_forge_repo_create`, `fuz_forge_repo_resync`,
+//! `fuz_forge_token_create_scoped`) and the token enumeration surface
+//! (`fuz_forge_token_policy_list`) — matching the
 //! `rate_limit: 'account'` markings on their TS twins in
 //! `src/lib/action_specs.ts`. The dispatcher consults the class in
 //! `fuz_actions::perform_action` against the account limiter wired into the
@@ -147,7 +148,8 @@ pub fn all(app: &FuzForgeApp) -> Vec<ActionSpec> {
             admin_auth(),
             InputShape::Object,
             wrap(Arc::clone(&app), handlers::fuz_forge_repo_resync),
-        ),
+        )
+        .with_rate_limit(RateLimitClass::Account),
         // Session-only: a leaked api_token must not rotate the hook secret
         // and lock the daemon out (mirrors `fuz_forge_token_create_scoped`).
         ActionSpec::with_side_effects(
@@ -334,7 +336,7 @@ mod tests {
             "fuz_forge_repo_resync",
             CredentialGate::Any,
             ADMIN,
-            None,
+            ACCOUNT_RL,
             true,
         ),
         row(

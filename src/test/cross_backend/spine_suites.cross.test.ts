@@ -80,6 +80,9 @@ describe_spine_cross_suites(handle, {
 	suite_roles: { cell_grant: ROLE_KEEPER, conferral: ROLE_ADMIN },
 	exclude,
 	overrides,
+	// every forge method with side effects declares a rate class on both
+	// backends, and none is callable without an account
+	rate_limit_exemptions: {},
 	expected_skips: {
 		...declare_skips(NO_GATED_CREATE, [
 			'cell_gated_create authorizer parity (directory model) > a non-admin is denied a `space` root (admin-only), admin succeeds',

@@ -83,8 +83,8 @@ pub struct RunAppOptions {
     /// built. Production: [`fuz_auth::RateLimiterMode::Enforced`]. Test
     /// binary: `DisabledForTesting` unless its action env gate asks for
     /// `Enforced` — the twin of the TS testing server passing
-    /// `action_ip_rate_limiter` / `action_account_rate_limiter` to
-    /// `create_app_server` from the same gate.
+    /// `action_ip_rate_limiter` / `action_account_rate_limiter` /
+    /// `action_mutation_rate_limiter` to `create_app_server` from the same gate.
     pub action_rate_limiters: fuz_auth::RateLimiterMode,
     /// Replaces every action limiter's `max_attempts` (the windows and key
     /// bounds stay the spine defaults). Production: `None` — the defaults

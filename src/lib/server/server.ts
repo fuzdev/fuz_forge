@@ -35,7 +35,10 @@ import { argon2_password_deps } from '@fuzdev/fuz_app/auth/password_argon2.ts';
 import type { PasswordHashDeps } from '@fuzdev/fuz_app/auth/password.ts';
 import { create_app_server, require_audit_sse } from '@fuzdev/fuz_app/server/app_server.ts';
 import { create_app_backend } from '@fuzdev/fuz_app/server/app_backend.ts';
-import { DEFAULT_AUTH_CLEANUP_INTERVAL_MS } from '@fuzdev/fuz_app/auth/cleanup.ts';
+import {
+	DEFAULT_AUTH_CLEANUP_INTERVAL_MS,
+	default_audit_retention
+} from '@fuzdev/fuz_app/auth/cleanup.ts';
 import type { ShutdownDrainGivenUp } from '@fuzdev/fuz_app/server/shutdown_drain.ts';
 import type { DaemonTokenState } from '@fuzdev/fuz_app/auth/daemon_token.ts';
 import type { AppDeps } from '@fuzdev/fuz_app/auth/deps.ts';
@@ -271,6 +274,7 @@ export const create_app = async (deps: ServerDeps): Promise<ServerApp> => {
 		final_rpc_actions_factory,
 		action_ip_rate_limiter,
 		action_account_rate_limiter,
+		action_mutation_rate_limiter,
 		await_pending_effects,
 		stop: stop_testing
 	} = await create_testing_wiring(testing, runtime, backend.deps);
@@ -286,12 +290,16 @@ export const create_app = async (deps: ServerDeps): Promise<ServerApp> => {
 		// assembly, then one per interval: expired sessions deleted and the
 		// sockets and audit streams they opened closed through
 		// `backend.deps.connection_closer`, expired role-grant offers audited
-		// once. `close_app_server` stops the schedule and waits for a pass in
+		// once, audit rows past their outcome's retention deleted.
+		// `close_app_server` stops the schedule and waits for a pass in
 		// progress within its drain bound, before it closes the pool. On in
 		// every posture, the test binary included, as the Rust twin's `run_app`
 		// schedules `fuz_auth::AuthCleanup` (the router's serve duties) for
 		// `fuzfd` and `testing_fuzfd` alike.
-		auth_cleanup: { every_ms: DEFAULT_AUTH_CLEANUP_INTERVAL_MS },
+		auth_cleanup: {
+			every_ms: DEFAULT_AUTH_CLEANUP_INTERVAL_MS,
+			audit_retention: default_audit_retention
+		},
 		session_cookie_name: FUZ_FORGE_SESSION_COOKIE_NAME,
 		allowed_origins,
 		// the operator's `FUZ_ALLOW_ORIGIN_WILDCARDS` — without it a wildcard entry refuses to boot
@@ -315,6 +323,7 @@ export const create_app = async (deps: ServerDeps): Promise<ServerApp> => {
 		// `undefined` in production — the spine defaults under `'enforced'`
 		action_ip_rate_limiter,
 		action_account_rate_limiter,
+		action_mutation_rate_limiter,
 		daemon_token_state,
 		// Await fire-and-forget effects before each HTTP response returns so a
 		// mutation's audit emits are durable by response time. Test mode only.

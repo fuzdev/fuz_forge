@@ -17,6 +17,7 @@ import { Hono } from 'hono';
 import type { Db } from '@fuzdev/fuz_app/db/db.ts';
 import { generate_api_token } from '@fuzdev/fuz_app/auth/api_token.ts';
 import { apply_route_specs } from '@fuzdev/fuz_app/http/route_spec.ts';
+import { InboundBytesBudget } from '@fuzdev/fuz_app/http/inbound_budget.ts';
 import { fuz_auth_guard_resolver } from '@fuzdev/fuz_app/auth/auth_guard_resolver.ts';
 import { Logger } from '@fuzdev/fuz_util/log.ts';
 
@@ -90,7 +91,9 @@ describe('git routes over a database that fails', () => {
 			runtime: undefined as never,
 			spawn_streaming: undefined
 		});
-		apply_route_specs(hono, specs, fuz_auth_guard_resolver, log, db);
+		apply_route_specs(hono, specs, fuz_auth_guard_resolver, log, db, {
+			inbound_budget: new InboundBytesBudget()
+		});
 		return hono;
 	};
 

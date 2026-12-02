@@ -106,10 +106,9 @@ const FORGE_ACTION_ACCOUNT_RATE_LIMIT: fuz_auth::RateLimiterOptions =
 const FORGE_ACTION_IP_RATE_LIMIT: fuz_auth::RateLimiterOptions =
     fuz_auth::DEFAULT_ACTION_IP_RATE_LIMIT;
 
-/// The forge's per-account mutation budget.
-///
-/// An alias for the spine default, so the wiring reads one name. Not yet
-/// pinned against the TS twin, whose published fuz_app has no mutation limiter.
+/// The forge's per-account mutation budget — same alias rationale as
+/// [`FORGE_ACTION_ACCOUNT_RATE_LIMIT`], beside fuz_app's
+/// `default_action_mutation_rate_limit`.
 const FORGE_ACTION_MUTATION_RATE_LIMIT: fuz_auth::RateLimiterOptions =
     fuz_auth::DEFAULT_ACTION_MUTATION_RATE_LIMIT;
 
@@ -164,9 +163,10 @@ pub(super) fn compose_full_router(
     //
     // The ACCOUNT axis is live: these forge specs declare
     // `RateLimitClass::Account` (`fuz_forge_repo_rotate_secret`,
-    // `fuz_forge_repo_create`, `fuz_forge_token_create_scoped`,
-    // `fuz_forge_token_policy_list` — twins of the TS `rate_limit: 'account'`
-    // markings), so this bucket is the one that fires for them. The
+    // `fuz_forge_repo_create`, `fuz_forge_repo_resync`,
+    // `fuz_forge_token_create_scoped`, `fuz_forge_token_policy_list` — twins
+    // of the TS `rate_limit: 'account'` markings), so this bucket is the one
+    // that fires for them. The
     // `actions::tests::spec_metadata_matches_the_expectation_table` twin table
     // pins which specs carry the class.
     //
@@ -180,15 +180,14 @@ pub(super) fn compose_full_router(
     // authorization phase, so there it only bounds fan-out.
     //
     // Both spines carry the same bounds — `DEFAULT_ACTION_IP_RATE_LIMIT` is
-    // 600 / 15 min beside fuz_app's `default_action_ip_rate_limit`, and the
-    // account bucket is 1200 / 15 min on both — so a forge spec that opts into
-    // `Ip` / `Both` inherits the same budget its TS twin does and needs no
-    // tuned `RateLimiterOptions` here to stay in parity. The pin is
-    // `src/test/fixtures/parity/rate_limits.json`, read by
+    // 600 / 15 min beside fuz_app's `default_action_ip_rate_limit`, the
+    // account bucket is 1200 / 15 min on both, and the mutation bucket 2400 /
+    // 15 min — so a forge spec that opts into a class inherits the same budget
+    // its TS twin does and needs no tuned `RateLimiterOptions` here to stay in
+    // parity. The pin is `src/test/fixtures/parity/rate_limits.json`, read by
     // `tests::action_rate_limit_bounds_match_the_ts_twin` below and by the TS
     // twin in `src/test/server/action_rate_limit_bounds.test.ts`: a bound that
-    // moved on one side alone fails on both. The mutation bucket has no parity
-    // pin yet: the TS twin's published fuz_app has no mutation limiter.
+    // moved on one side alone fails on both.
     //
     // Their mode and cap are their own, not the auth limiters' — the test
     // binary gates them separately (`FUZ_ACTION_RATE_LIMIT_ENABLED`, plus a
@@ -455,7 +454,7 @@ mod tests {
     const RATE_LIMITS_FIXTURE: &str =
         include_str!("../../../../src/test/fixtures/parity/rate_limits.json");
 
-    /// The two action buckets are a **wire-visible** contract, not tuning: the
+    /// The three action buckets are a **wire-visible** contract, not tuning: the
     /// bound decides how many calls a caller gets before the dispatcher answers
     /// `429` instead of doing the work, so a backend with a looser budget serves
     /// requests its twin refuses. Both spines default to the same numbers, and
@@ -467,6 +466,7 @@ mod tests {
         for (table, options) in [
             ("action_ip", super::FORGE_ACTION_IP_RATE_LIMIT),
             ("action_account", super::FORGE_ACTION_ACCOUNT_RATE_LIMIT),
+            ("action_mutation", super::FORGE_ACTION_MUTATION_RATE_LIMIT),
         ] {
             for row in parity_rows(RATE_LIMITS_FIXTURE, table) {
                 let name = row["name"].as_str().expect("a name");
@@ -488,7 +488,7 @@ mod tests {
     /// consts, so a tuned bundle introduced at either wiring site — the
     /// dispatcher's limiters or the auth spec set's — either moves this
     /// assertion or moves the fixture, and moving the fixture fails the TS
-    /// twin. Without it the fixture pins the ip/account pair of upstream constants that nothing
+    /// twin. Without it the fixture pins upstream constants that nothing
     /// in this repo is obliged to use.
     #[test]
     fn the_forge_wires_the_spine_action_rate_limits() {

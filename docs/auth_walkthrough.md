@@ -22,17 +22,18 @@ Expected behavior when testing the auth system end-to-end.
 - [ ] `GET /api/account/status` returns `{account: {...}}` with session cookie (frontend uses this)
 - [ ] The `account_verify` RPC returns the typed account with a session cookie (the credential probe; there is no REST verify route)
 - [ ] Second login creates a separate session (both valid)
+- [ ] Past the per-account login success budget (`default_login_success_rate_limit` / `DEFAULT_LOGIN_SUCCESS_RATE_LIMIT`), an account's next login returns 429 with `Retry-After`, a right password included; wrong passwords don't count toward it
 
 ## Session management
 
 - [ ] `account_session_list` (RPC) lists all sessions with `created_at` and `expires_at` (no activity signal — the session lifetime is a hard cap set at mint)
 - [ ] Revoking a session deletes it — that cookie stops working
 - [ ] Revoke-all invalidates all sessions including the current one (UI shows login)
-- [ ] Expired sessions (30-day lifetime, `expires_at` fixed at mint) stop authenticating — the session lookup gates on `expires_at > NOW()`
-- [ ] Both backends sweep expired sessions at startup and then once per interval: Rust `fuz_auth::AuthCleanup` on the router's serve duties (`AuthCleanupSchedule::Every { interval: DEFAULT_AUTH_CLEANUP_INTERVAL, audit_retention: DEFAULT_AUDIT_RETENTION }`), TS `create_app_server`'s `auth_cleanup` (fuz_app's `start_auth_cleanup`, `DEFAULT_AUTH_CLEANUP_INTERVAL_MS`)
-- [ ] A sweep deletes expired session rows, closes the sockets and audit streams they opened, and audits each expired role-grant offer once — so an expired session drops out of `account_session_list` (which doesn't filter on expiry) and its live connections end within an interval; the Rust sweep then deletes audit rows past `DEFAULT_AUDIT_RETENTION`
+- [ ] Expired sessions (lifetime `AUTH_SESSION_LIFETIME_MS` / `SESSION_AGE_MAX`, `expires_at` fixed at mint) stop authenticating — the session lookup gates on `expires_at > NOW()`
+- [ ] Both backends sweep expired sessions at startup and then once per interval: Rust `fuz_auth::AuthCleanup` on the router's serve duties (`AuthCleanupSchedule::Every { interval: DEFAULT_AUTH_CLEANUP_INTERVAL, audit_retention: DEFAULT_AUDIT_RETENTION }`), TS `create_app_server`'s `auth_cleanup` (fuz_app's `start_auth_cleanup`, `{every_ms: DEFAULT_AUTH_CLEANUP_INTERVAL_MS, audit_retention: default_audit_retention}`)
+- [ ] A sweep deletes expired session rows, closes the sockets and audit streams they opened, and audits each expired role-grant offer once — so an expired session drops out of `account_session_list` (which doesn't filter on expiry) and its live connections end within an interval; then it deletes audit rows past their outcome's retention (`default_audit_retention` / `DEFAULT_AUDIT_RETENTION`)
 - [ ] An expired API token's row is not swept; its connections close at its `expires_at`
-- [ ] Login while at session cap (default 5) evicts the oldest session and closes the connections it opened
+- [ ] Login while at session cap (`DEFAULT_MAX_SESSIONS` on both spines) evicts the oldest session and closes the connections it opened
 - [ ] Bearer/api_token call to `account_session_revoke` or `account_session_revoke_all` returns 403 `credential_type_required` with `required_credential_types: ['session']` (credential-channel gate)
 
 ## Password change
