@@ -2,16 +2,32 @@ import type { CreateGroConfig } from '@fuzdev/gro/gro_config.ts';
 import { gro_plugin_server } from '@fuzdev/gro/gro_plugin_server.ts';
 import { spawn_result_is_ok, to_spawn_result_message } from '@fuzdev/gro/cli.ts';
 import { spawn } from '@fuzdev/gro/spawn.ts';
-import { createHash } from 'node:crypto';
-import { existsSync } from 'node:fs';
-import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { env } from '@fuzdev/gro/env.ts';
+import { fs } from '@fuzdev/gro/fs.ts';
+import { is_fs_error } from '@fuzdev/gro/fs_error.ts';
+import { hash_sha512 } from '@fuzdev/fuz_util/hash.ts';
+
+// whether `../<name>` exists beside the project, as a sibling checkout
+const sibling_exists = async (name: string): Promise<boolean> => {
+	try {
+		await fs.real_path(`${fs.project.path}/../${name}`);
+		return true;
+	} catch (error) {
+		if (is_fs_error(error, 'not_found')) return false;
+		throw error;
+	}
+};
 
 const config: CreateGroConfig = (cfg) => {
-	// what the cargo step reads, read once so the build and its cache key agree
-	const build_target = process.env.FUZ_FORGE_BUILD_TARGET || null;
-	const skip_server = process.env.FUZ_FORGE_BUILD_SKIP_SERVER === '1';
-	const has_spine_checkouts = existsSync('../fuz') && existsSync('../pglet');
+	// what the cargo step reads, read once so the build and its cache key agree,
+	// and only by a build, not as the config loads for every command
+	let build_inputs: Promise<BuildInputs> | undefined;
+	const load_build_inputs = (): Promise<BuildInputs> =>
+		(build_inputs ??= (async () => ({
+			build_target: env.get('FUZ_FORGE_BUILD_TARGET') || null,
+			skip_server: env.get('FUZ_FORGE_BUILD_SKIP_SERVER') === '1',
+			has_spine_checkouts: (await sibling_exists('fuz')) && (await sibling_exists('pglet'))
+		}))());
 
 	const base_plugins = cfg.plugins;
 	cfg.plugins = async (ctx) => {
@@ -24,13 +40,13 @@ const config: CreateGroConfig = (cfg) => {
 		// home and bootstrap token are set here,
 		// as `npm run dev:server` sets them, since an env file can't expand the
 		// project path.
-		const fuz_forge_home = join(process.cwd(), '.fuz_forge');
+		const fuz_forge_home = `${fs.project.path}/.fuz_forge`;
 		plugins.push(
 			gro_plugin_server({
 				entry: 'src/lib/server/server_main.ts',
 				env: {
 					FUZ_FORGE_HOME: fuz_forge_home,
-					FUZ_BOOTSTRAP_TOKEN_PATH: join(fuz_forge_home, 'secret_bootstrap_token')
+					FUZ_BOOTSTRAP_TOKEN_PATH: `${fuz_forge_home}/secret_bootstrap_token`
 				}
 			})
 		);
@@ -68,6 +84,7 @@ const config: CreateGroConfig = (cfg) => {
 			name: 'gro_plugin_cargo_compile',
 			adapt: async ({ log }) => {
 				const output_dir = 'dist_artifacts';
+				const { build_target, skip_server, has_spine_checkouts } = await load_build_inputs();
 				if (!has_spine_checkouts) {
 					log.warn(
 						'[cargo] sibling ../fuz or ../pglet checkout not found — skipping the Rust' +
@@ -88,9 +105,9 @@ const config: CreateGroConfig = (cfg) => {
 				// (`cargo install cargo-zigbuild`), the rustup musl std added on demand. The
 				// binaries land at `target/<triple>/release/` instead of `target/release/`.
 				const target = build_target;
-				const release_dir = target ? join('target', target, 'release') : join('target', 'release');
+				const release_dir = target ? `target/${target}/release` : 'target/release';
 
-				await mkdir(output_dir, { recursive: true });
+				await fs.project.mkdir(output_dir, { recursive: true });
 				if (target) {
 					log.info(`[cargo] cross-building for ${target} via cargo-zigbuild (static musl)`);
 					// Best-effort: ensure the target's std is present (a no-op once installed).
@@ -112,15 +129,14 @@ const config: CreateGroConfig = (cfg) => {
 					throw new Error(`cargo ${args.join(' ')} failed (${to_spawn_result_message(result)})`);
 				}
 				for (const name of bins) {
-					const output_path = join(output_dir, name);
-					await copyFile(join(release_dir, name), output_path);
+					const output_path = `${output_dir}/${name}`;
+					await fs.project.copy(`${release_dir}/${name}`, output_path);
 					// sha512sum format ("<hash>  <filename>"). SHA-512 is the
 					// ecosystem's bootstrap-edge digest: a fuz-less verifier has
 					// `sha512sum` / `shasum -a 512` as reliably as their 256
 					// counterparts, and everything past bootstrap is blake3.
-					const binary = await readFile(output_path);
-					const hash = createHash('sha512').update(binary).digest('hex');
-					await writeFile(`${output_path}.sha512`, `${hash}  ${name}\n`);
+					const hash = await hash_sha512(new Uint8Array(await fs.project.read(output_path)));
+					await fs.project.write(`${output_path}.sha512`, `${hash}  ${name}\n`);
 					log.info(`[cargo] ${name} → ${output_path} (+ .sha512)`);
 				}
 			}
@@ -134,13 +150,15 @@ const config: CreateGroConfig = (cfg) => {
 	// `../pglet` checkouts it builds against are present. Without them one build is served from the cache
 	// to another at the same commit: `deploy:forge2`'s musl binaries to `deploy` or
 	// `release`, a glibc build to `deploy:forge2`, a `fuzf`-only build to either.
-	cfg.build_cache_config = {
-		build_target,
-		skip_server,
-		has_spine_checkouts
-	};
+	cfg.build_cache_config = load_build_inputs;
 
 	return cfg;
+};
+
+type BuildInputs = {
+	build_target: string | null;
+	skip_server: boolean;
+	has_spine_checkouts: boolean;
 };
 
 export default config;
