@@ -209,7 +209,7 @@ pub(super) fn compose_full_router(
     );
     let registry =
         build_action_registry(&app, extra_action_specs_factory, final_action_specs_factory)?;
-    let dispatch = backend.action_dispatch(gate.clone(), registry, &limits);
+    let dispatch = backend.action_dispatch(gate.clone(), registry, &limits)?;
     // Admin-only sockets — twin of the TS server's `build_ws_endpoint_specs`
     // (`required_roles: [ROLE_ADMIN]`,
     // `src/lib/server/routes/fuz_forge_route_specs.ts`). Every fuz_forge RPC
