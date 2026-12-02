@@ -106,6 +106,13 @@ const FORGE_ACTION_ACCOUNT_RATE_LIMIT: fuz_auth::RateLimiterOptions =
 const FORGE_ACTION_IP_RATE_LIMIT: fuz_auth::RateLimiterOptions =
     fuz_auth::DEFAULT_ACTION_IP_RATE_LIMIT;
 
+/// The forge's per-account mutation budget.
+///
+/// An alias for the spine default, so the wiring reads one name. Not yet
+/// pinned against the TS twin, whose published fuz_app has no mutation limiter.
+const FORGE_ACTION_MUTATION_RATE_LIMIT: fuz_auth::RateLimiterOptions =
+    fuz_auth::DEFAULT_ACTION_MUTATION_RATE_LIMIT;
+
 /// `options` with `max_attempts` replaced by `cap` when one is given — the
 /// test binary's action-limiter cap
 /// ([`crate::runtime::RunAppOptions::action_rate_limit_max_attempts`]).
@@ -180,7 +187,8 @@ pub(super) fn compose_full_router(
     // `src/test/fixtures/parity/rate_limits.json`, read by
     // `tests::action_rate_limit_bounds_match_the_ts_twin` below and by the TS
     // twin in `src/test/server/action_rate_limit_bounds.test.ts`: a bound that
-    // moved on one side alone fails on both.
+    // moved on one side alone fails on both. The mutation bucket has no parity
+    // pin yet: the TS twin's published fuz_app has no mutation limiter.
     //
     // Their mode and cap are their own, not the auth limiters' — the test
     // binary gates them separately (`FUZ_ACTION_RATE_LIMIT_ENABLED`, plus a
@@ -193,6 +201,10 @@ pub(super) fn compose_full_router(
             action_rate_limit_max_attempts,
         ),
         with_action_rate_limit_cap(FORGE_ACTION_IP_RATE_LIMIT, action_rate_limit_max_attempts),
+        with_action_rate_limit_cap(
+            FORGE_ACTION_MUTATION_RATE_LIMIT,
+            action_rate_limit_max_attempts,
+        ),
     );
     let registry =
         build_action_registry(&app, extra_action_specs_factory, final_action_specs_factory)?;
@@ -472,11 +484,11 @@ mod tests {
     /// The **wiring** pin: the bounds above are only the forge's if the forge
     /// actually wires them.
     ///
-    /// The two consts alias the spine defaults, and the wiring reads the
+    /// The consts alias the spine defaults, and the wiring reads the
     /// consts, so a tuned bundle introduced at either wiring site — the
     /// dispatcher's limiters or the auth spec set's — either moves this
     /// assertion or moves the fixture, and moving the fixture fails the TS
-    /// twin. Without it the fixture pins two upstream constants that nothing
+    /// twin. Without it the fixture pins the ip/account pair of upstream constants that nothing
     /// in this repo is obliged to use.
     #[test]
     fn the_forge_wires_the_spine_action_rate_limits() {
@@ -498,6 +510,10 @@ mod tests {
         assert_eq!(
             fields(super::FORGE_ACTION_IP_RATE_LIMIT),
             fields(fuz_auth::DEFAULT_ACTION_IP_RATE_LIMIT)
+        );
+        assert_eq!(
+            fields(super::FORGE_ACTION_MUTATION_RATE_LIMIT),
+            fields(fuz_auth::DEFAULT_ACTION_MUTATION_RATE_LIMIT)
         );
         // no cap is what production passes, and it leaves the bounds alone
         assert_eq!(

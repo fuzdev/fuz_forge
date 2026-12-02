@@ -169,7 +169,7 @@ const LOGIN_RATE_LIMIT_ENABLED_ENV: &str = "FUZ_LOGIN_RATE_LIMIT_ENABLED";
 /// `testing_spine_stub` too.
 const ACTION_RATE_LIMIT_ENABLED_ENV: &str = "FUZ_ACTION_RATE_LIMIT_ENABLED";
 
-/// Env var replacing both action limiters' `max_attempts` — `fuz_app`'s
+/// Env var replacing every action limiter's `max_attempts` — `fuz_app`'s
 /// `ACTION_RATE_LIMIT_MAX_ATTEMPTS_ENV`, read by the TS testing server and
 /// `testing_spine_stub` too.
 const ACTION_RATE_LIMIT_MAX_ATTEMPTS_ENV: &str = "FUZ_ACTION_RATE_LIMIT_MAX_ATTEMPTS";

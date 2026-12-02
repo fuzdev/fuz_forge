@@ -163,9 +163,9 @@ pub struct BuildRouterOptions {
     pub extra_action_specs_factory: Option<ExtraActionSpecsFactory>,
     /// Specs built from the assembled spec list, appended last.
     pub final_action_specs_factory: Option<FinalActionSpecsFactory>,
-    /// Whether the two action rate limiters are built.
+    /// Whether the action rate limiters are built.
     pub action_rate_limiters: fuz_auth::RateLimiterMode,
-    /// Replaces both action limiters' `max_attempts` when set.
+    /// Replaces every action limiter's `max_attempts` when set.
     pub action_rate_limit_max_attempts: Option<u32>,
 }
 

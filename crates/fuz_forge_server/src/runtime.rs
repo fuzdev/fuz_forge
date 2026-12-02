@@ -78,7 +78,7 @@ pub struct RunAppOptions {
     /// `_testing_action_manifest`, which must enumerate every method mounted
     /// above it.
     pub final_action_specs_factory: Option<FinalActionSpecsFactory>,
-    /// Whether the two action rate limiters (per-IP and per-account, shared by
+    /// Whether the action rate limiters (per-IP, per-account and mutation, shared by
     /// the dispatcher on both transports and the spine's auth spec set) are
     /// built. Production: [`fuz_auth::RateLimiterMode::Enforced`]. Test
     /// binary: `DisabledForTesting` unless its action env gate asks for
@@ -86,7 +86,7 @@ pub struct RunAppOptions {
     /// `action_ip_rate_limiter` / `action_account_rate_limiter` to
     /// `create_app_server` from the same gate.
     pub action_rate_limiters: fuz_auth::RateLimiterMode,
-    /// Replaces both action limiters' `max_attempts` (the windows and key
+    /// Replaces every action limiter's `max_attempts` (the windows and key
     /// bounds stay the spine defaults). Production: `None` — the defaults
     /// pinned by `src/test/fixtures/parity/rate_limits.json`. Test binary: the
     /// action env cap, so a cross suite reaches the throttle in a few calls.
