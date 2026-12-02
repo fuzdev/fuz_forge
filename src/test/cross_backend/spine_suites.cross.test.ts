@@ -15,6 +15,7 @@
  */
 
 import { ROLE_ADMIN, ROLE_KEEPER } from '@fuzdev/fuz_app/auth/role_schema.ts';
+import { declare_skips } from '@fuzdev/fuz_app/testing/cross_backend/declared_skips.ts';
 import { inject_backend_handle } from '@fuzdev/fuz_app/testing/cross_backend/provided_context.ts';
 import {
 	describe_spine_cross_suites,
@@ -47,7 +48,8 @@ const round_trip_skip_routes = [
 ];
 
 const exclude: SpineCrossSuitesOptions['exclude'] = {
-	actor_lookup: 'the forge mounts no actor_lookup resolver'
+	actor_lookup: 'the forge mounts no actor_lookup resolver',
+	actor_search: 'the forge mounts no actor_search resolver'
 };
 
 const overrides: SuiteOverrides = {
@@ -63,10 +65,6 @@ const NO_ROLE_GATED_WS =
 	'the forge mounts no second, role-gated WS endpoint beside its admin-gated /api/ws (ws_role_gated)';
 const CONFERRAL_IS_ADMIN =
 	"the forge's registry holds only the builtins, so the conferral role is admin: global-only (no scoped case) and the audit stream's own gate (no other role to revoke)";
-
-/** `paths`, each declared skipped for `reason`. */
-const declare_skips = (reason: string, paths: Array<string>): Record<string, string> =>
-	Object.fromEntries(paths.map((path) => [path, reason]));
 
 describe_spine_cross_suites(handle, {
 	surface_source: create_fuz_forge_app_surface_spec(),

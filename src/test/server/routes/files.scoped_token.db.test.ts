@@ -518,7 +518,7 @@ describe_db('files.ts scoped-token gating', (get_db) => {
 
 		test('a failed checkout answers the flat 503 on every files route', async () => {
 			expect_logged_error(
-				'pool checkout failed: DbCheckoutError: database checkout failed: timeout exceeded when trying to connect'
+				'database unavailable: DbCheckoutError: database checkout failed: timeout exceeded when trying to connect'
 			);
 			// A narrowed token, so the old fall-through would have answered the
 			// 403 surface denial — the 503 is the checkout, not the scope.
