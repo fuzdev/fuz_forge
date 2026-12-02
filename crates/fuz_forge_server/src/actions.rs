@@ -96,13 +96,13 @@ pub fn all(app: &FuzForgeApp) -> Vec<ActionSpec> {
             "fuz_forge_repo_list",
             admin_auth(),
             InputShape::Object,
-            wrap(Arc::clone(&app), handlers::fuz_forge_repo_list),
+            Arc::new(handlers::fuz_forge_repo_list),
         ),
         ActionSpec::read_only(
             "fuz_forge_repo_get",
             admin_auth(),
             InputShape::Object,
-            wrap(Arc::clone(&app), handlers::fuz_forge_repo_get),
+            Arc::new(handlers::fuz_forge_repo_get),
         ),
         // ─── repo subprocess wrappers ───
         ActionSpec::read_only(
@@ -195,7 +195,8 @@ const fn session_admin_auth() -> AuthSpec {
     AuthSpec::authenticated_gated(CredentialGate::SESSION_ONLY, &[ROLE_ADMIN])
 }
 
-/// Wrap a typed handler fn into the type-erased [`ActionHandler`].
+/// Wrap a typed handler fn that reads the app into the type-erased
+/// [`ActionHandler`] (a handler that needs only its context is one already).
 ///
 /// Captures an [`Arc<FuzForgeApp>`] via clone so the closure stays `Send +
 /// Sync + 'static`. The handler fn signature is
@@ -386,19 +387,7 @@ mod tests {
             &crate::router::FUZ_FORGE_BACKEND_SPEC,
             "http://localhost:5173",
         );
-        let pool = backend.pool.clone();
-        let app = FuzForgeApp {
-            fact_store: crate::fact_store::FactStoreHandle::new(pool.clone(), None),
-            fuz_forge_token_state: Arc::new(crate::token_policy::FuzForgeTokenRouteState::new(
-                pool,
-            )),
-            repo_path: None,
-            git_path: crate::forge_git::read::DEFAULT_GIT_PATH.to_owned(),
-            callback_url_base: crate::repo_storage::build_callback_url_base(None),
-            seed_from_allow_private_hosts: false,
-            backend,
-        };
-        all(&app)
+        all(&FuzForgeApp::for_test(backend))
     }
 
     #[test]

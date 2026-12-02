@@ -364,8 +364,6 @@ mod tests {
     /// pool never connects (`fuz_testing::inert_app_backend`): every database
     /// read on this router fails.
     mod auth_answers {
-        use std::sync::Arc;
-
         use axum::body::Body;
         use axum::http::{Request, StatusCode, header};
         use base64::Engine as _;
@@ -380,19 +378,9 @@ mod tests {
                 &crate::router::FUZ_FORGE_BACKEND_SPEC,
                 "http://localhost:5173",
             );
-            let pool = backend.pool.clone();
-            let app = FuzForgeApp {
-                fact_store: crate::fact_store::FactStoreHandle::new(pool.clone(), None),
-                fuz_forge_token_state: Arc::new(crate::token_policy::FuzForgeTokenRouteState::new(
-                    pool,
-                )),
-                repo_path: None,
-                git_path: crate::forge_git::read::DEFAULT_GIT_PATH.to_owned(),
-                callback_url_base: crate::repo_storage::build_callback_url_base(None),
-                seed_from_allow_private_hosts: false,
-                backend,
-            };
-            forge_router(ForgeRouteState { app })
+            forge_router(ForgeRouteState {
+                app: FuzForgeApp::for_test(backend),
+            })
         }
 
         /// `(status, WWW-Authenticate, body)` for each git route, presenting

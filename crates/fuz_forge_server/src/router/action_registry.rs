@@ -10,11 +10,11 @@ use fuz_actions::{ActionRegistry, FinalActionSpecsFactory, PROTOCOL_ACTION_SPECS
 use crate::app::FuzForgeApp;
 use crate::runtime::ExtraActionSpecsFactory;
 
-pub(super) fn build_action_registry(
-    app: &FuzForgeApp,
-    extra_action_specs_factory: Option<ExtraActionSpecsFactory>,
-    final_action_specs_factory: Option<FinalActionSpecsFactory>,
-) -> Result<Arc<ActionRegistry>, StartupError> {
+/// Every production spec the forge mounts, in registry order — the protocol
+/// actions, the spine's auth surface, the forge's own specs, and the cell
+/// verbs — before the test binary's injection points. The one list the pool
+/// census below dispatches.
+fn mounted_specs(app: &FuzForgeApp) -> Vec<fuz_actions::ActionSpec> {
     let mut specs: Vec<fuz_actions::ActionSpec> = Vec::new();
 
     // Protocol actions (heartbeat + peer/ping). `cancel` is not among them —
@@ -68,6 +68,16 @@ pub(super) fn build_action_registry(
         },
     ));
 
+    specs
+}
+
+pub(super) fn build_action_registry(
+    app: &FuzForgeApp,
+    extra_action_specs_factory: Option<ExtraActionSpecsFactory>,
+    final_action_specs_factory: Option<FinalActionSpecsFactory>,
+) -> Result<Arc<ActionRegistry>, StartupError> {
+    let mut specs = mounted_specs(app);
+
     // Extra specs injection point — the test binary folds in `_testing_reset`
     // here via the factory, closing over `fuz_testing` types in its own
     // process so `fuz_forge_server` stays clean of the dep. Production: `None`.
@@ -92,4 +102,122 @@ pub(super) fn build_action_registry(
     // Fail loud: a compile error means duplicate / malformed method names, and
     // booting an empty registry would answer `method_not_found` to everything.
     compile_action_registry(specs)
+}
+
+#[cfg(test)]
+mod pool_census {
+    //! The pool census over `mounted_specs`, built over a backend whose pool
+    //! holds one client: each spec answers with the dispatcher holding that
+    //! client and its caller silent, so none waits on a second client of the
+    //! pool it captured before its first answer.
+
+    use crate::app::FuzForgeApp;
+    use crate::router::FUZ_FORGE_BACKEND_SPEC;
+
+    /// The forge's own specs that wait on the pool's one client,
+    /// `(method, reason)`. Empty: every one answers.
+    const FUZ_FORGE_POOL_CENSUS_EXEMPTIONS: &[(&str, &str)] = &[];
+
+    /// A well-formed repo id no cell has, so a repo verb reaches its cell
+    /// lookup and answers `not_found`.
+    const ABSENT_REPO_ID: &str = "00000000-0000-4000-8000-000000000000";
+
+    /// The params that carry each repo verb past its input checks to the
+    /// database.
+    fn inputs() -> Vec<(&'static str, serde_json::Value)> {
+        let id = serde_json::json!({ "id": ABSENT_REPO_ID });
+        vec![
+            ("fuz_forge_repo_get", id.clone()),
+            ("fuz_forge_repo_log", id.clone()),
+            (
+                "fuz_forge_repo_commit",
+                serde_json::json!({ "id": ABSENT_REPO_ID, "sha": "0".repeat(40) }),
+            ),
+            ("fuz_forge_repo_refs", id.clone()),
+            (
+                "fuz_forge_repo_tree",
+                serde_json::json!({ "id": ABSENT_REPO_ID, "ref": "main", "path": "" }),
+            ),
+            (
+                "fuz_forge_repo_blob",
+                serde_json::json!({ "id": ABSENT_REPO_ID, "ref": "main", "path": "README.md" }),
+            ),
+            ("fuz_forge_repo_resync", id.clone()),
+            ("fuz_forge_repo_rotate_secret", id),
+            (
+                "fuz_forge_repo_create",
+                serde_json::json!({ "slug": "pool-census/repo" }),
+            ),
+            (
+                "fuz_forge_token_create_scoped",
+                serde_json::json!({
+                    "name": "pool census",
+                    "template": { "kind": "admin" },
+                    "lifetime": { "kind": "eternal" },
+                }),
+            ),
+        ]
+    }
+
+    /// A scratch repo root under the system temp dir, removed on drop, so
+    /// `fuz_forge_repo_create` runs through its insert and the bare repo's
+    /// assembly.
+    struct ScratchRepoRoot(std::path::PathBuf);
+
+    impl ScratchRepoRoot {
+        fn create() -> Self {
+            let dir = std::env::temp_dir().join(format!(
+                "fuz_forge_pool_census_{}",
+                fuz_sys::rand::random_hex_suffix()
+            ));
+            std::fs::create_dir_all(&dir).expect("create the scratch repo root");
+            Self(dir)
+        }
+    }
+
+    impl Drop for ScratchRepoRoot {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[tokio::test]
+    async fn the_mounted_specs_pass_the_pool_census() {
+        let db = fuz_testing::TestingDbOptions {
+            suite: "fuz_forge_pool_census",
+            migrations: FUZ_FORGE_BACKEND_SPEC.migration_namespaces,
+            setup_sql: None,
+            engine: fuz_testing::TestEngine::Any,
+        }
+        .open()
+        .await;
+        let backend = fuz_testing::test_app_backend(
+            &FUZ_FORGE_BACKEND_SPEC,
+            fuz_testing::TestAppBackendOptions {
+                database_url: db.url(),
+                pool_max_size: std::num::NonZeroUsize::MIN,
+                ..fuz_testing::TestAppBackendOptions::inert(
+                    fuz_http::AllowedOrigins::parse("http://localhost:5173")
+                        .expect("the test allowlist parses"),
+                )
+            },
+        );
+        let inputs = inputs();
+        let repo_root = ScratchRepoRoot::create();
+        fuz_testing::assert_pool_census(
+            &backend,
+            |backend| {
+                super::mounted_specs(&FuzForgeApp {
+                    repo_path: Some(repo_root.0.clone()),
+                    ..FuzForgeApp::for_test(backend.clone())
+                })
+            },
+            &fuz_testing::PoolCensusOptions {
+                exemptions: FUZ_FORGE_POOL_CENSUS_EXEMPTIONS,
+                inputs: &inputs,
+                unexercised: &[],
+            },
+        )
+        .await;
+    }
 }

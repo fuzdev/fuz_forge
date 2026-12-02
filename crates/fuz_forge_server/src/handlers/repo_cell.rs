@@ -12,7 +12,7 @@
 //! Twin of the TS `src/lib/fuz_forge/repo/plan_repo.ts` narrow plus the
 //! cell-select helpers in `src/lib/server/routes/fuz_forge_repo_cell.ts`.
 
-use fuz_db::iso8601_timestamp_column;
+use fuz_db::{ActionDb, iso8601_timestamp_column};
 use fuz_forge_wire::is_valid_repo_id;
 use fuz_forge_wire::output::RepoOutput;
 use fuz_http::{
@@ -171,33 +171,28 @@ pub(super) fn repo_cell_select() -> String {
     )
 }
 
-/// Shared body for the repo-cell point lookups: acquire the pool, wrap
-/// `repo_cell_select()` in the `kind = 'repo' AND not-deleted` envelope under
-/// the caller's `where_clause`, and map both failures with the caller's
-/// `label`. The SQL envelope lives in one place so the two lookups can't drift.
+/// Shared body for the repo-cell point lookups: on the action's own database
+/// handle (`ctx.db` — a second client from the pool would wait on the one the
+/// dispatcher holds for the call), wrap `repo_cell_select()` in the
+/// `kind = 'repo' AND not-deleted` envelope under the caller's
+/// `where_clause`, and map the failure with the caller's `label`. The SQL
+/// envelope lives in one place so the two lookups can't drift.
 async fn query_repo_cell_where(
-    app: &FuzForgeApp,
+    db: &ActionDb<'_>,
     where_clause: &str,
     param: &(dyn tokio_postgres::types::ToSql + Sync),
     label: &str,
 ) -> Result<Option<tokio_postgres::Row>, JsonrpcError> {
-    let client = app
-        .backend
-        .pool
-        .get()
-        .await
-        .map_err(|e| fuz_http::db_unavailable_with_source(&format!("{label}: pool"), &e))?;
-    client
-        .query_opt(
-            &format!(
-                "{} WHERE {where_clause} AND c.kind = 'repo' AND c.deleted_at IS NULL \
+    db.query_opt(
+        &format!(
+            "{} WHERE {where_clause} AND c.kind = 'repo' AND c.deleted_at IS NULL \
                  LIMIT 1",
-                repo_cell_select()
-            ),
-            &[param],
-        )
-        .await
-        .map_err(|e| internal_error_with_source(&format!("{label}: query"), &e))
+            repo_cell_select()
+        ),
+        &[param],
+    )
+    .await
+    .map_err(|e| internal_error_with_source(&format!("{label}: query"), &e))
 }
 
 /// Resolve a repo cell by its cell-id UUID (the wire `id`).
@@ -210,7 +205,7 @@ async fn query_repo_cell_where(
 /// grammar-valid but absent id (including nil/max) resolves to `None`
 /// (404). The gate also keeps a Postgres cast error unreachable.
 pub(super) async fn query_repo_cell(
-    app: &FuzForgeApp,
+    db: &ActionDb<'_>,
     id: &str,
 ) -> Result<Option<tokio_postgres::Row>, JsonrpcError> {
     if !is_valid_repo_id(id) {
@@ -221,7 +216,7 @@ pub(super) async fn query_repo_cell(
         // which `parse_str` accepts.
         return Ok(None);
     };
-    query_repo_cell_where(app, "c.id = $1", &uuid, "query_repo_cell").await
+    query_repo_cell_where(db, "c.id = $1", &uuid, "query_repo_cell").await
 }
 
 /// Resolve a repo cell by its `org/repo` slug, mirrored into the
@@ -235,11 +230,11 @@ pub(super) async fn query_repo_cell(
 /// `to_lower_case`, so this keeps `repo_get`/`_resync`/`_rotate_secret`-by-slug at
 /// parity with the TS backend on mixed-case input.)
 pub(super) async fn query_repo_cell_by_slug(
-    app: &FuzForgeApp,
+    db: &ActionDb<'_>,
     slug: &str,
 ) -> Result<Option<tokio_postgres::Row>, JsonrpcError> {
     let path = format!("{REPO_PATH_PREFIX}{}", slug.to_lowercase());
-    query_repo_cell_where(app, "c.path = $1", &path, "query_repo_cell_by_slug").await
+    query_repo_cell_where(db, "c.path = $1", &path, "query_repo_cell_by_slug").await
 }
 
 /// The decoded columns of one [`repo_cell_select`] row. Split out so the
@@ -350,12 +345,14 @@ fn repo_cell_to_output(method: &str, message: &str, cell: RepoCellRow) -> Option
     })
 }
 
-/// Resolve the on-disk repo path + cell data for a repo `id`.
+/// Resolve the on-disk repo path + cell data for a repo `id`, reading the cell
+/// on the action's own database handle.
 pub(super) async fn resolve_repo_path(
     app: &FuzForgeApp,
+    db: &ActionDb<'_>,
     id: &str,
 ) -> Result<(std::path::PathBuf, RepoCellData), JsonrpcError> {
-    let row = query_repo_cell(app, id).await?;
+    let row = query_repo_cell(db, id).await?;
     let Some(row) = row else {
         return Err(not_found("repo", None));
     };

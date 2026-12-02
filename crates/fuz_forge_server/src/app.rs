@@ -86,4 +86,19 @@ impl FuzForgeApp {
             backend,
         }
     }
+
+    /// The forge's state over `backend` for a unit test: no facts or repo
+    /// root, the default git `PATH`, and the default callback base.
+    #[cfg(test)]
+    pub(crate) fn for_test(backend: AppBackend) -> Self {
+        Self {
+            fact_store: FactStoreHandle::new(backend.pool.clone(), None),
+            fuz_forge_token_state: Arc::new(FuzForgeTokenRouteState::new(backend.pool.clone())),
+            repo_path: None,
+            git_path: crate::forge_git::read::DEFAULT_GIT_PATH.to_owned(),
+            callback_url_base: crate::repo_storage::build_callback_url_base(None),
+            seed_from_allow_private_hosts: false,
+            backend,
+        }
+    }
 }

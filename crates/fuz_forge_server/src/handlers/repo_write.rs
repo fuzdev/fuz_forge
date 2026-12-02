@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use futures::future::BoxFuture;
 use fuz_actions::ActionContext;
-use fuz_db::iso8601_timestamp_column;
+use fuz_db::{ActionDb, iso8601_timestamp_column};
 use fuz_forge_wire::output::{OkResponse, RepoEnvelope, RepoOutput, RepoResyncOutput};
 use fuz_http::{
     JsonrpcError, conflict, internal_error, internal_error_with_source, not_found,
@@ -291,7 +291,7 @@ pub fn fuz_forge_repo_resync(
 ) -> BoxFuture<'_, Result<Value, JsonrpcError>> {
     Box::pin(async move {
         let input: RepoMutationInput = parse_strict_params(params)?;
-        let resolved = resolve_repo_mutation(&app, &input).await?;
+        let resolved = resolve_repo_mutation(&app, &ctx.db, &input).await?;
         // Both reads come from the narrow, never the raw JSON: a cell without a
         // `default_branch` is a 404 at `resolve_repo_mutation`, so there is
         // nothing to fall back to (the TS twin 404s the same cell).
@@ -331,7 +331,7 @@ pub fn fuz_forge_repo_rotate_secret(
 ) -> BoxFuture<'_, Result<Value, JsonrpcError>> {
     Box::pin(async move {
         let input: RepoMutationInput = parse_strict_params(params)?;
-        let resolved = resolve_repo_mutation(&app, &input).await?;
+        let resolved = resolve_repo_mutation(&app, &ctx.db, &input).await?;
         let cell_id = resolved.cell_id;
         let Some(repo_root) = app.repo_path.clone() else {
             return Err(service_unavailable("repo storage not configured"));
@@ -601,13 +601,16 @@ fn narrow_repo_mutation_cell(data_text: &str) -> Option<(Value, RepoCellData)> {
 /// reads `default_branch` / `hook_secret_hash` from a typed value instead of
 /// poking the raw JSON with a fallback — a partial cell is a 404 on both
 /// backends rather than a callback that invents `main` or an empty secret.
+/// The cell is read on `db`, the dispatcher's transaction the mutation then
+/// writes through.
 async fn resolve_repo_mutation(
     app: &FuzForgeApp,
+    db: &ActionDb<'_>,
     input: &RepoMutationInput,
 ) -> Result<ResolvedRepoMutation, JsonrpcError> {
     let row = match require_repo_selector(input.id.as_deref(), input.slug.as_deref())? {
-        RepoSelector::Id(id) => query_repo_cell(app, id).await?,
-        RepoSelector::Slug(slug) => query_repo_cell_by_slug(app, slug).await?,
+        RepoSelector::Id(id) => query_repo_cell(db, id).await?,
+        RepoSelector::Slug(slug) => query_repo_cell_by_slug(db, slug).await?,
     };
     let Some(row) = row else {
         return Err(not_found("repo", None));

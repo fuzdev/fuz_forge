@@ -76,9 +76,8 @@ struct RepoListInput {
 }
 
 pub fn fuz_forge_repo_list(
-    app: Arc<FuzForgeApp>,
     params: Value,
-    _ctx: ActionContext<'_>,
+    ctx: ActionContext<'_>,
 ) -> BoxFuture<'_, Result<Value, JsonrpcError>> {
     Box::pin(async move {
         // Absent params reach here as `Value::Null`, which `parse_strict_params`
@@ -95,11 +94,6 @@ pub fn fuz_forge_repo_list(
         // at 129 digits) — a `-32603` against a `200` on TS.
         require_opt_len("since", input.since.as_deref(), 0, SINCE_MAX_LENGTH)?;
         let since = require_iso8601_datetime(input.since.as_deref())?;
-        let client =
-            app.backend.pool.get().await.map_err(|e| {
-                fuz_http::db_unavailable_with_source("fuz_forge_repo_list: pool", &e)
-            })?;
-
         // Both filters apply in SQL with the exact TS semantics:
         //   - `slug_prefix`: exact CASE-SENSITIVE prefix on `data.slug`
         //     (`starts_with`, no LIKE-wildcard escaping needed). Slugs are
@@ -164,7 +158,8 @@ pub fn fuz_forge_repo_list(
         }
         sql.push_str(" ORDER BY c.created_at DESC");
 
-        let rows = client
+        let rows = ctx
+            .db
             .query(&sql, &bind)
             .await
             .map_err(|e| internal_error_with_source("fuz_forge_repo_list: query", &e))?;
@@ -198,15 +193,14 @@ struct RepoGetInput {
 }
 
 pub fn fuz_forge_repo_get(
-    app: Arc<FuzForgeApp>,
     params: Value,
-    _ctx: ActionContext<'_>,
+    ctx: ActionContext<'_>,
 ) -> BoxFuture<'_, Result<Value, JsonrpcError>> {
     Box::pin(async move {
         let input: RepoGetInput = parse_strict_params(params)?;
         let row = match require_repo_selector(input.id.as_deref(), input.slug.as_deref())? {
-            RepoSelector::Id(id) => query_repo_cell(&app, id).await?,
-            RepoSelector::Slug(slug) => query_repo_cell_by_slug(&app, slug).await?,
+            RepoSelector::Id(id) => query_repo_cell(&ctx.db, id).await?,
+            RepoSelector::Slug(slug) => query_repo_cell_by_slug(&ctx.db, slug).await?,
         };
         let Some(row) = row else {
             return Err(not_found("repo", None));
@@ -274,7 +268,7 @@ struct RepoCommitInput {
 pub fn fuz_forge_repo_log(
     app: Arc<FuzForgeApp>,
     params: Value,
-    _ctx: ActionContext<'_>,
+    ctx: ActionContext<'_>,
 ) -> BoxFuture<'_, Result<Value, JsonrpcError>> {
     Box::pin(async move {
         let input: RepoLogInput = parse_strict_params(params)?;
@@ -289,7 +283,7 @@ pub fn fuz_forge_repo_log(
             Some(ref value) => require_int_range("limit", value, 1, MAX_LOG_LIMIT)?,
             None => DEFAULT_LOG_LIMIT,
         };
-        let (repo_path, data) = resolve_repo_path(&app, &input.id).await?;
+        let (repo_path, data) = resolve_repo_path(&app, &ctx.db, &input.id).await?;
         // `default_branch` is a required cell field (see `RepoCellData`), so
         // it's the fallback when no explicit ref is requested.
         let ref_ = input
@@ -344,7 +338,7 @@ pub fn fuz_forge_repo_log(
 pub fn fuz_forge_repo_commit(
     app: Arc<FuzForgeApp>,
     params: Value,
-    _ctx: ActionContext<'_>,
+    ctx: ActionContext<'_>,
 ) -> BoxFuture<'_, Result<Value, JsonrpcError>> {
     Box::pin(async move {
         let input: RepoCommitInput = parse_strict_params(params)?;
@@ -356,7 +350,7 @@ pub fn fuz_forge_repo_commit(
         // `resolve_repo_cell` runs, and only `read_commit` maps the sha — so
         // guarding the sha ahead of the lookup here would answer
         // `commit not found` for a repo that does not exist.
-        let (repo_path, _data) = resolve_repo_path(&app, &input.id).await?;
+        let (repo_path, _data) = resolve_repo_path(&app, &ctx.db, &input.id).await?;
         if !is_full_sha(&input.sha) {
             // Bare `not_found('commit')` with `data: undefined` — matches the
             // TS handler's data-leak-minimal shape (`read.ts` maps an invalid
@@ -419,11 +413,11 @@ struct RepoBlobInput {
 pub fn fuz_forge_repo_refs(
     app: Arc<FuzForgeApp>,
     params: Value,
-    _ctx: ActionContext<'_>,
+    ctx: ActionContext<'_>,
 ) -> BoxFuture<'_, Result<Value, JsonrpcError>> {
     Box::pin(async move {
         let input: RepoRefsInput = parse_strict_params(params)?;
-        let (repo_path, data) = resolve_repo_path(&app, &input.id).await?;
+        let (repo_path, data) = resolve_repo_path(&app, &ctx.db, &input.id).await?;
         let refs = read_refs(&app.git_path, &repo_path).await?;
         // `default_branch` is a required cell field (see `RepoCellData`).
         to_value_out(
@@ -439,13 +433,13 @@ pub fn fuz_forge_repo_refs(
 pub fn fuz_forge_repo_tree(
     app: Arc<FuzForgeApp>,
     params: Value,
-    _ctx: ActionContext<'_>,
+    ctx: ActionContext<'_>,
 ) -> BoxFuture<'_, Result<Value, JsonrpcError>> {
     Box::pin(async move {
         let input: RepoTreeInput = parse_strict_params(params)?;
         require_len("ref", &input.ref_, 0, 255)?;
         require_len("path", &input.path, 0, 4096)?;
-        let (repo_path, _data) = resolve_repo_path(&app, &input.id).await?;
+        let (repo_path, _data) = resolve_repo_path(&app, &ctx.db, &input.id).await?;
         // Argv-shape validation lives in `read_tree` (as in the TS twin's
         // `read_tree`) — an unsafe ref/path is the same `not_found` there.
         let (entries, resolved_sha) =
@@ -463,13 +457,13 @@ pub fn fuz_forge_repo_tree(
 pub fn fuz_forge_repo_blob(
     app: Arc<FuzForgeApp>,
     params: Value,
-    _ctx: ActionContext<'_>,
+    ctx: ActionContext<'_>,
 ) -> BoxFuture<'_, Result<Value, JsonrpcError>> {
     Box::pin(async move {
         let input: RepoBlobInput = parse_strict_params(params)?;
         require_len("ref", &input.ref_, 0, 255)?;
         require_len("path", &input.path, 1, 4096)?;
-        let (repo_path, _data) = resolve_repo_path(&app, &input.id).await?;
+        let (repo_path, _data) = resolve_repo_path(&app, &ctx.db, &input.id).await?;
         // Argv-shape validation lives in `read_blob` (as in the TS twin's
         // `read_blob`) — an unsafe ref/path is the same `not_found` there.
         let blob = read_blob(&app.git_path, &repo_path, &input.ref_, &input.path).await?;
