@@ -8,6 +8,7 @@
 
 use std::net::SocketAddr;
 
+use fuz_actions::FinalActionSpecsFactory;
 use fuz_actions::server::{
     ServeOptions, SpineRunOptions, StartupError, UpkeepTask, serve_until_shutdown,
 };
@@ -33,23 +34,6 @@ pub const DEFAULT_ADDR: SocketAddr =
 /// its own process so the production graph stays clean
 /// (`cargo xtask check-release`).
 pub type ExtraActionSpecsFactory = fuz_actions::ExtraActionSpecsFactory<FuzForgeApp>;
-
-/// Factory that builds action specs over the **assembled** spec list, run
-/// after [`ExtraActionSpecsFactory`].
-///
-/// The seam `_testing_action_manifest` needs: that spec dumps the live RPC
-/// method set, so it must be built from every spec mounted above it —
-/// something [`ExtraActionSpecsFactory`] can't do (it sees only its own
-/// inputs). `testing_spine_stub` gets this for free by assembling its specs
-/// inline; a consumer server assembles them behind `build_router`, so the
-/// last-position hook is the equivalent. Twin of the TS
-/// `ServerTestingOptions.final_rpc_actions_factory`.
-///
-/// Production passes `None`; the `testing_fuz_forge_server` binary passes
-/// `Some(_)`, closing over `fuz_testing` in its own process so the production
-/// graph stays clean (`cargo xtask check-release`).
-pub type FinalActionSpecsFactory =
-    Box<dyn FnOnce(&[fuz_actions::ActionSpec]) -> Vec<fuz_actions::ActionSpec> + Send>;
 
 /// Options for [`run_app`].
 ///

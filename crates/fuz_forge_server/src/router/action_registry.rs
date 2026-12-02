@@ -5,10 +5,10 @@
 use std::sync::Arc;
 
 use fuz_actions::server::{StartupError, compile_action_registry};
-use fuz_actions::{ActionRegistry, PROTOCOL_ACTION_SPECS};
+use fuz_actions::{ActionRegistry, FinalActionSpecsFactory, PROTOCOL_ACTION_SPECS};
 
 use crate::app::FuzForgeApp;
-use crate::runtime::{ExtraActionSpecsFactory, FinalActionSpecsFactory};
+use crate::runtime::ExtraActionSpecsFactory;
 
 pub(super) fn build_action_registry(
     app: &FuzForgeApp,

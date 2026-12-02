@@ -46,6 +46,7 @@
 //! `fuz_cell` and the fact substrate (`fact`/`fact_ref`/`memo`/`fact_holder`) to
 //! `fuz_fact`.
 
+use fuz_actions::FinalActionSpecsFactory;
 use fuz_actions::server::{
     AppBackendSpec, BootedAppBackend, SpineBackendOptions, StartupError, boot_only,
     create_app_backend,
@@ -55,7 +56,7 @@ use fuz_http::GatedRouter;
 
 use crate::app::FuzForgeApp;
 use crate::env::FuzForgeEnv;
-use crate::runtime::{ExtraActionSpecsFactory, FinalActionSpecsFactory, SERVER_NAME};
+use crate::runtime::{ExtraActionSpecsFactory, SERVER_NAME};
 
 mod action_registry;
 mod compose;

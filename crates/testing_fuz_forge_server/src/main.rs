@@ -56,7 +56,7 @@ use fuz_actions::server::{
     ServerInvocation, SpineBackendOptions, SpineRunOptions, StartCommand, StartupError,
     server_invocation,
 };
-use fuz_actions::{ActionContext, ActionHandler, ActionSpec};
+use fuz_actions::{ActionContext, ActionHandler, ActionSpec, FinalActionSpecsFactory};
 use fuz_auth::{AuthSpec, CredentialGate};
 use fuz_http::{DEFAULT_DRAIN_TIMEOUT, InputShape};
 use fuz_testing::{
@@ -71,9 +71,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use fuz_forge_server::router::fuz_forge_migration_namespaces;
-use fuz_forge_server::runtime::{
-    ExtraActionSpecsFactory, FinalActionSpecsFactory, RunAppOptions, run_app,
-};
+use fuz_forge_server::runtime::{ExtraActionSpecsFactory, RunAppOptions, run_app};
 
 /// Default loopback bind for the testing binary. Distinct from the
 /// production default (`127.0.0.1:4041`) so both binaries can run
