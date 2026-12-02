@@ -103,6 +103,7 @@ async fn the_upkeep_tasks_sweep_at_startup_and_stop_on_shutdown() {
                 pool: pool.clone(),
                 audit: Arc::clone(&audit),
                 connection_closer,
+                audit_retention: fuz_auth::DEFAULT_AUDIT_RETENTION,
             },
             interval: fuz_auth::DEFAULT_AUTH_CLEANUP_INTERVAL,
         }

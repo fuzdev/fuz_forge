@@ -81,7 +81,10 @@ async fn main() -> ExitCode {
                 // `_testing_drain_effects` can await detached audit writes.
                 ..SpineBackendOptions::production(
                     password_hasher,
-                    fuz_auth::AuthCleanupSchedule::Every(fuz_auth::DEFAULT_AUTH_CLEANUP_INTERVAL),
+                    fuz_auth::AuthCleanupSchedule::Every {
+                        interval: fuz_auth::DEFAULT_AUTH_CLEANUP_INTERVAL,
+                        audit_retention: fuz_auth::DEFAULT_AUDIT_RETENTION,
+                    },
                 )
             },
             default_addr: DEFAULT_ADDR,
