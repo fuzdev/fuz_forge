@@ -52,6 +52,19 @@ test('every proxying location forwards the client scheme', () => {
 	}
 });
 
+test('every proxying location caps connections as the site does', () => {
+	const site = debian_nginx_spa_site(site_options).template;
+	const caps = '        limit_conn conn_address 200;\n        limit_conn conn_total 512;\n';
+	// /api, /health, /ready, the file store, and the git route
+	assert.equal(site.split(caps).length - 1, 5);
+	const proxying = forge_nginx_locations()
+		.split(/^ {4}(?=location |# )/m)
+		.filter((block) => block.includes('proxy_pass'));
+	for (const block of proxying) {
+		assert.ok(block.includes(caps), /location [^{]+/.exec(block)?.[0].trim());
+	}
+});
+
 test('the forge locations declare no add_header', () => {
 	// nginx drops every inherited `add_header` in a block that declares one of its
 	// own, so a single header here would silently strip the server-level security

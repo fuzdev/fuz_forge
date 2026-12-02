@@ -13,6 +13,16 @@
  * @module
  */
 
+import { limit_conn_directives } from '@fuzdev/zap/recipe_nginx.ts';
+
+/**
+ * The connection caps of the site's proxied locations (the recipe's defaults, which the
+ * site recipe writes in `/api`, `/health`, and `/ready`), at the location indent.
+ */
+const LIMIT_CONN = limit_conn_directives()
+	.map((directive) => `        ${directive}`)
+	.join('\n');
+
 /**
  * The file-store upload cap on a deployed host, in bytes: nginx's
  * `client_max_body_size` on the file-store location, and the host's
@@ -43,9 +53,9 @@ export const FORGE_FILE_STORE_MAX_BYTES = 900 * 1024 * 1024;
  * an org named `api`. Their bound is
  * the body-size cap plus the daemon's own auth, which refuses a git Basic
  * password without an API token's shape before any query, so junk credentials
- * cost no database work. If edge throttling is ever wanted
- * here it needs a connection limit (`limit_conn`, with its `limit_conn_zone`
- * at the `http` level, outside these blocks), not a request rate.
+ * cost no database work. The edge bound they do carry is the site's connection caps
+ * (`limit_conn_directives`), per address and in total, which count a push or clone for
+ * as long as it runs rather than per request.
  *
  * @returns the `extra_locations` text, indented to the server-block level with
  * no leading or trailing blank line.
@@ -71,6 +81,7 @@ export const forge_nginx_locations = (): string =>
         proxy_set_header X-Forwarded-For $remote_addr;
         proxy_set_header X-Forwarded-Proto $scheme;
         proxy_set_header Authorization $http_authorization;
+${LIMIT_CONN}
 
         # Large uploads, capped at the backend's FUZ_FORGE_FILE_STORE_MAX_BYTES
         client_max_body_size ${FORGE_FILE_STORE_MAX_BYTES};
@@ -95,6 +106,7 @@ export const forge_nginx_locations = (): string =>
         proxy_set_header X-Forwarded-For $remote_addr;
         proxy_set_header X-Forwarded-Proto $scheme;
         proxy_set_header Authorization $http_authorization;
+${LIMIT_CONN}
 
         client_max_body_size 5g;
         proxy_request_buffering off;

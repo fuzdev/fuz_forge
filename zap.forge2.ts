@@ -5,7 +5,7 @@
  * Same fuz_forge deployment, different host family: apk + OpenRC instead of
  * apt + systemd. It imports the `recipe_alpine_*` family (the Debian config
  * imports `recipe_debian_*`); the neutral recipes (`ssl_params`,
- * `rate_limit_zone`, `ssh_hardening`, `fuz_app_*`, the certbot issuance scripts)
+ * `limit_zones`, `ssh_hardening`, `fuz_app_*`, the certbot issuance scripts)
  * are shared verbatim.
  *
  * Apply it against a forge2-specific operator env (the `DEPLOY_*` /
@@ -50,13 +50,15 @@ import { alpine_ssh_service } from '@fuzdev/zap/recipe_alpine_ssh.ts';
 import {
 	ssl_params,
 	SSL_PARAMS_PATH,
-	rate_limit_zone,
+	limit_zones,
+	NGINX_CONF_PATH,
 	NGINX_VALIDATE,
 	nginx_config_verify
 } from '@fuzdev/zap/recipe_nginx.ts';
 import {
 	alpine_nginx_spa_site,
-	alpine_nginx_catch_all
+	alpine_nginx_catch_all,
+	alpine_nginx_conf
 } from '@fuzdev/zap/recipe_alpine_nginx.ts';
 import { hardened_openrc_service } from '@fuzdev/zap/recipe_alpine_openrc.ts';
 import { alpine_postgres_setup } from '@fuzdev/zap/recipe_alpine_postgres.ts';
@@ -454,7 +456,7 @@ export default (zap: ZapBuilder): void => {
 				user: DEPLOY_USER,
 				working_directory: CURRENT_LINK,
 				env_file: ENV_FILE,
-				ulimit_nofile: 65535,
+				limit_nofile: 65535,
 				uses: ['postgresql'],
 				isolation: {
 					// Bind read-write everything fuzfd writes at runtime: the config/state dir
@@ -573,11 +575,23 @@ export default (zap: ZapBuilder): void => {
 
 	zap.file({
 		id: 'nginx-rate-limit',
-		name: 'nginx rate limit zone',
+		name: 'nginx limit zones',
 		// http.d/ (http context), NOT conf.d/ — Alpine includes conf.d at the main
 		// context, where `limit_req_zone` is invalid.
-		path: '/etc/nginx/http.d/rate_limit.conf',
-		content: { type: 'inline', content: rate_limit_zone() },
+		path: '/etc/nginx/http.d/limits.conf',
+		content: { type: 'inline', content: limit_zones() },
+		validate: NGINX_VALIDATE,
+		depends_on: ['nginx']
+	});
+
+	// nginx.conf over the package's: the worker limits the site's connection caps
+	// need and the client timeouts, which bound the header phase the caps don't
+	// count.
+	zap.file({
+		id: 'nginx-main-conf',
+		name: 'nginx main config',
+		path: NGINX_CONF_PATH,
+		content: { type: 'inline', content: alpine_nginx_conf() },
 		validate: NGINX_VALIDATE,
 		depends_on: ['nginx']
 	});
@@ -589,7 +603,27 @@ export default (zap: ZapBuilder): void => {
 		path: `/etc/nginx/http.d/${zap.env('DEPLOY_DOMAIN')}.conf`,
 		content: nginx_config({ domain: zap.env('DEPLOY_DOMAIN'), port: '4040' }),
 		validate: NGINX_VALIDATE,
-		depends_on: ['nginx', 'ssl-certificate', 'nginx-ssl-params', 'nginx-rate-limit']
+		depends_on: [
+			'nginx',
+			'ssl-certificate',
+			'nginx-main-conf',
+			'nginx-ssl-params',
+			'nginx-rate-limit'
+		]
+	});
+
+	// The limits file's earlier name, whose `global` zone the new file's zones
+	// replace (nginx refuses a reload that re-keys a zone under its name), so the
+	// new file goes beside it and this one goes once the site has moved off it.
+	// TODO: drop once every host has converged off it
+	zap.script({
+		id: 'nginx-old-rate-limit-removed',
+		name: 'Remove the old rate_limit.conf',
+		check: "sudo test ! -e '/etc/nginx/http.d/rate_limit.conf'",
+		run: `set -e
+sudo rm -f -- '/etc/nginx/http.d/rate_limit.conf'
+${NGINX_VALIDATE}`,
+		depends_on: ['nginx-config']
 	});
 
 	// One-time: remove the stock http.d/default.conf and validate config.
@@ -614,8 +648,15 @@ export default (zap: ZapBuilder): void => {
 		service: 'nginx',
 		enabled: true,
 		running: true,
-		reload_on: ['nginx-config', 'nginx-ssl-params', 'nginx-rate-limit', 'nginx-catch-all'],
-		depends_on: ['nginx-catch-all']
+		reload_on: [
+			'nginx-main-conf',
+			'nginx-config',
+			'nginx-ssl-params',
+			'nginx-rate-limit',
+			'nginx-old-rate-limit-removed',
+			'nginx-catch-all'
+		],
+		depends_on: ['nginx-catch-all', 'nginx-old-rate-limit-removed']
 	});
 
 	// Re-check the on-disk config every plan — see `nginx_config_verify`.
