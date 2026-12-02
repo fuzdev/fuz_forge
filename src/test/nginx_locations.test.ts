@@ -88,3 +88,11 @@ test('the git location matches exactly the git route shape', () => {
 test('the file store is a `^~` prefix so no regex location takes its paths', () => {
 	assert.ok(forge_nginx_locations().includes('location ^~ /api/fuz_forge/files {'));
 });
+
+test('the file store streams its upload instead of spooling it', () => {
+	const locations = forge_nginx_locations();
+	const start = locations.indexOf('location ^~ /api/fuz_forge/files {');
+	const block = locations.slice(start, locations.indexOf('\n    }', start));
+	assert.ok(block.includes('proxy_request_buffering off;'));
+	assert.ok(block.includes('proxy_http_version 1.1;'), 'nginx streams a chunked body only on 1.1');
+});

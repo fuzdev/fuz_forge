@@ -74,6 +74,11 @@ export const forge_nginx_locations = (): string =>
 
         # Large uploads, capped at the backend's FUZ_FORGE_FILE_STORE_MAX_BYTES
         client_max_body_size ${FORGE_FILE_STORE_MAX_BYTES};
+
+        # Streamed, not spooled: buffered, nginx would write a whole anonymous body to
+        # disk before the daemon checked its credential and its free space. A refusal
+        # sent before the body is read can reach the client as a 502 instead.
+        proxy_request_buffering off;
     }
 
     # Forge smart-HTTP — \`/<org>/<repo>.git/*\` paths go to the daemon's git

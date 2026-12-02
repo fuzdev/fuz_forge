@@ -457,11 +457,11 @@ export default (zap: ZapBuilder): void => {
 				ulimit_nofile: 65535,
 				uses: ['postgresql'],
 				isolation: {
-					// Bind read-write everything fuzfd writes at runtime: the app/release tree,
-					// the config/state dir, and the (self-provisioned) log dir. Postgres is reached
+					// Bind read-write everything fuzfd writes at runtime: the config/state dir
+					// and the (self-provisioned) log dir; the app tree stays read-only. Postgres is reached
 					// over its Unix socket in /run/postgresql, which the read-only root bind already
 					// shows (connecting needs no write), so no extra bind is needed.
-					read_write_paths: [APP_DIR, CONFIG_DIR, `/var/log/${SERVICE_NAME}`]
+					read_write_paths: [CONFIG_DIR, `/var/log/${SERVICE_NAME}`]
 				},
 				// The recipe self-provisions this dir via its `start_pre()` checkpath hook
 				// (creating and chowning the parent to the service user, as root, before the

@@ -381,7 +381,8 @@ export default (zap: ZapBuilder): void => {
 				exec_start: `${CURRENT_LINK}/dist_artifacts/fuzfd start`,
 				user: DEPLOY_USER,
 				working_directory: CURRENT_LINK,
-				read_write_paths: [APP_DIR, `/home/${DEPLOY_USER}/.fuz_forge`],
+				// the app tree stays read-only: the service can't rewrite its own binary
+				read_write_paths: [`/home/${DEPLOY_USER}/.fuz_forge`],
 				env_file: `${SHARED_DIR}/.env.production`,
 				after: ['network.target', 'postgresql.service'],
 				wants: ['postgresql.service'],
