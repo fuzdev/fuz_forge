@@ -92,6 +92,10 @@ describe_spine_cross_suites(handle, {
 	// `id_access_census.test.ts` runs the same census in-process
 	id_access_exemptions: FUZ_FORGE_ID_ACCESS_EXEMPTIONS,
 	id_access_overrides: FUZ_FORGE_ID_ACCESS_OVERRIDES,
+	// the forge's own verbs are all admin-gated (`admin:role`), so it seeds none;
+	// the spine's seeders for the spine methods it mounts are inherited
+	id_seeders: {},
+	id_seeding_skips: {},
 	expected_skips: {
 		...declare_skips(NO_GATED_CREATE, [
 			'cell_gated_create authorizer parity (directory model) > a non-admin is denied a `space` root (admin-only), admin succeeds',
