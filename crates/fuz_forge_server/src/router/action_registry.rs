@@ -233,4 +233,43 @@ mod censuses {
         )
         .await;
     }
+
+    /// The spine's seeded-foreign runner over the same specs, on the pool
+    /// census's backend: forge mounts no masked verb of its own, so the
+    /// spine's inherited seeders run alone. Twin of the TS cross suite's
+    /// empty `id_seeders`.
+    #[tokio::test]
+    async fn the_mounted_specs_pass_id_seeding() {
+        let db = fuz_testing::TestingDbOptions {
+            suite: "fuz_forge_id_seeding",
+            migrations: FUZ_FORGE_BACKEND_SPEC.migration_namespaces,
+            setup_sql: None,
+            engine: fuz_testing::TestEngine::Any,
+        }
+        .open()
+        .await;
+        let backend = fuz_testing::test_app_backend(
+            &FUZ_FORGE_BACKEND_SPEC,
+            fuz_testing::TestAppBackendOptions {
+                database_url: db.url(),
+                pool_max_size: std::num::NonZeroUsize::MIN,
+                ..fuz_testing::TestAppBackendOptions::inert(
+                    fuz_http::AllowedOrigins::parse("http://localhost:5173")
+                        .expect("the test allowlist parses"),
+                )
+            },
+        );
+        let repo_root = ScratchRepoRoot::create();
+        fuz_testing::assert_id_seeding(
+            &backend,
+            |backend| {
+                super::mounted_specs(&FuzForgeApp {
+                    repo_path: Some(repo_root.0.clone()),
+                    ..FuzForgeApp::for_test(backend.clone())
+                })
+            },
+            &fuz_testing::IdSeedingOptions::default(),
+        )
+        .await;
+    }
 }
