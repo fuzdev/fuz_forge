@@ -9644,7 +9644,7 @@
 												"type": "null"
 											}
 										],
-										"description": "ISO timestamp when a cascade ended this pending offer: a sibling accept, a revoke of the recipient’s grant of its role and scope, an admin revoke of any grant of its grantor’s actor, the removal of either party’s account, or the teardown of its scope."
+										"description": "ISO timestamp when a cascade ended this pending offer: a sibling accept, a revoke of the recipient’s grant of its role and scope, a revoke that left its grantor unable to confer it, the removal of either party’s account, or the teardown of its scope."
 									},
 									"resulting_role_grant_id": {
 										"anyOf": [
@@ -9881,7 +9881,7 @@
 												"type": "null"
 											}
 										],
-										"description": "ISO timestamp when a cascade ended this pending offer: a sibling accept, a revoke of the recipient’s grant of its role and scope, an admin revoke of any grant of its grantor’s actor, the removal of either party’s account, or the teardown of its scope."
+										"description": "ISO timestamp when a cascade ended this pending offer: a sibling accept, a revoke of the recipient’s grant of its role and scope, a revoke that left its grantor unable to confer it, the removal of either party’s account, or the teardown of its scope."
 									},
 									"resulting_role_grant_id": {
 										"anyOf": [
@@ -10132,7 +10132,7 @@
 												"type": "null"
 											}
 										],
-										"description": "ISO timestamp when a cascade ended this pending offer: a sibling accept, a revoke of the recipient’s grant of its role and scope, an admin revoke of any grant of its grantor’s actor, the removal of either party’s account, or the teardown of its scope."
+										"description": "ISO timestamp when a cascade ended this pending offer: a sibling accept, a revoke of the recipient’s grant of its role and scope, a revoke that left its grantor unable to confer it, the removal of either party’s account, or the teardown of its scope."
 									},
 									"resulting_role_grant_id": {
 										"anyOf": [
@@ -10361,7 +10361,7 @@
 												"type": "null"
 											}
 										],
-										"description": "ISO timestamp when a cascade ended this pending offer: a sibling accept, a revoke of the recipient’s grant of its role and scope, an admin revoke of any grant of its grantor’s actor, the removal of either party’s account, or the teardown of its scope."
+										"description": "ISO timestamp when a cascade ended this pending offer: a sibling accept, a revoke of the recipient’s grant of its role and scope, a revoke that left its grantor unable to confer it, the removal of either party’s account, or the teardown of its scope."
 									},
 									"resulting_role_grant_id": {
 										"anyOf": [
@@ -10596,7 +10596,7 @@
 													"type": "null"
 												}
 											],
-											"description": "ISO timestamp when a cascade ended this pending offer: a sibling accept, a revoke of the recipient’s grant of its role and scope, an admin revoke of any grant of its grantor’s actor, the removal of either party’s account, or the teardown of its scope."
+											"description": "ISO timestamp when a cascade ended this pending offer: a sibling accept, a revoke of the recipient’s grant of its role and scope, a revoke that left its grantor unable to confer it, the removal of either party’s account, or the teardown of its scope."
 										},
 										"resulting_role_grant_id": {
 											"anyOf": [
@@ -10860,7 +10860,7 @@
 													"type": "null"
 												}
 											],
-											"description": "ISO timestamp when a cascade ended this pending offer: a sibling accept, a revoke of the recipient’s grant of its role and scope, an admin revoke of any grant of its grantor’s actor, the removal of either party’s account, or the teardown of its scope."
+											"description": "ISO timestamp when a cascade ended this pending offer: a sibling accept, a revoke of the recipient’s grant of its role and scope, a revoke that left its grantor unable to confer it, the removal of either party’s account, or the teardown of its scope."
 										},
 										"resulting_role_grant_id": {
 											"anyOf": [
@@ -10976,7 +10976,7 @@
 						"additionalProperties": false
 					},
 					"side_effects": true,
-					"description": "Revoke an active role_grant on a target actor. Admin-only. Refuses the keeper account's global admin grant and the last active admin's. Supersedes any pending offers for the same (account, role, scope), and every pending offer the target actor made. Fires role_grant_revoke + role_grant_offer_supersede notifications.",
+					"description": "Revoke an active role_grant on a target actor. Admin-only. Refuses the keeper account's global admin grant and the last active admin's. Supersedes any pending offers for the same (account, role, scope), and each pending offer the target actor made that its remaining grants no longer authorize. An admin revoke of a global grant also revokes the actor's grants of every role declared revoked with its role. Fires role_grant_revoke + role_grant_offer_supersede notifications.",
 					"rate_limit_key": "account"
 				},
 				{
@@ -13882,7 +13882,7 @@
 						"additionalProperties": false
 					},
 					"side_effects": true,
-					"description": "Grant view or edit access on a cell. Manage-tier only (admin / owner) — editor-grant holders cannot manage grants. Idempotent on `(cell_id, principal)`. Owner-as-principal rejected. Actor-shaped principals carry a pre-resolved `actor_id` (callers pick via `actor_search`); no name resolver on this verb.",
+					"description": "Grant view or edit access on a cell. Manage-tier only (admin / owner) — editor-grant holders cannot manage grants. Idempotent on `(cell_id, principal)`. Owner-as-principal rejected, and an actor that is missing or deleted is `not_found`. Actor-shaped principals carry a pre-resolved `actor_id` (callers pick via `actor_search`); no name resolver on this verb.",
 					"rate_limit_key": "mutation"
 				},
 				{
@@ -14630,6 +14630,18 @@
 								"pattern": "^(?:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|[fF]{8}-[fF]{4}-[fF]{4}-[fF]{4}-[fF]{12})$",
 								"description": "Cell whose audit trail to fetch."
 							},
+							"seq_before": {
+								"type": "integer",
+								"minimum": 1,
+								"maximum": 9007199254740991,
+								"description": "Exclusive cursor: return only events with `seq` below this. Page on with the last event of the previous page."
+							},
+							"limit": {
+								"type": "integer",
+								"minimum": 1,
+								"maximum": 200,
+								"description": "Max events to return (default 50, max 200)."
+							},
 							"acting": {
 								"type": "string",
 								"format": "uuid",
@@ -14708,8 +14720,8 @@
 						"additionalProperties": false
 					},
 					"side_effects": false,
-					"description": "List the most-recent audit events referencing the cell on any of `cell_id`, `source_id`, `parent_id`, `child_id`, `target_id`, or `new_id` metadata keys. Manage-tier only (admin / owner) — the timeline reveals who touched the cell, so viewers and editors get the IDOR-mask 404. 404 on miss or unauthorized — same shape as `cell_get` so private-cell existence does not leak.",
-					"rate_limit_key": null
+					"description": "List a page of the audit events referencing the cell on any of `cell_id`, `source_id`, `parent_id`, `child_id`, `target_id`, or `new_id` metadata keys, newest first; `seq_before` pages back. Manage-tier only (admin / owner) — the timeline reveals who touched the cell, so viewers and editors get the IDOR-mask 404. 404 on miss or unauthorized — same shape as `cell_get` so private-cell existence does not leak.",
+					"rate_limit_key": "account"
 				},
 				{
 					"name": "peer/ping",
@@ -18131,7 +18143,7 @@
 												"type": "null"
 											}
 										],
-										"description": "ISO timestamp when a cascade ended this pending offer: a sibling accept, a revoke of the recipient’s grant of its role and scope, an admin revoke of any grant of its grantor’s actor, the removal of either party’s account, or the teardown of its scope."
+										"description": "ISO timestamp when a cascade ended this pending offer: a sibling accept, a revoke of the recipient’s grant of its role and scope, a revoke that left its grantor unable to confer it, the removal of either party’s account, or the teardown of its scope."
 									},
 									"resulting_role_grant_id": {
 										"anyOf": [
@@ -18369,7 +18381,7 @@
 												"type": "null"
 											}
 										],
-										"description": "ISO timestamp when a cascade ended this pending offer: a sibling accept, a revoke of the recipient’s grant of its role and scope, an admin revoke of any grant of its grantor’s actor, the removal of either party’s account, or the teardown of its scope."
+										"description": "ISO timestamp when a cascade ended this pending offer: a sibling accept, a revoke of the recipient’s grant of its role and scope, a revoke that left its grantor unable to confer it, the removal of either party’s account, or the teardown of its scope."
 									},
 									"resulting_role_grant_id": {
 										"anyOf": [
@@ -18621,7 +18633,7 @@
 												"type": "null"
 											}
 										],
-										"description": "ISO timestamp when a cascade ended this pending offer: a sibling accept, a revoke of the recipient’s grant of its role and scope, an admin revoke of any grant of its grantor’s actor, the removal of either party’s account, or the teardown of its scope."
+										"description": "ISO timestamp when a cascade ended this pending offer: a sibling accept, a revoke of the recipient’s grant of its role and scope, a revoke that left its grantor unable to confer it, the removal of either party’s account, or the teardown of its scope."
 									},
 									"resulting_role_grant_id": {
 										"anyOf": [
@@ -18851,7 +18863,7 @@
 												"type": "null"
 											}
 										],
-										"description": "ISO timestamp when a cascade ended this pending offer: a sibling accept, a revoke of the recipient’s grant of its role and scope, an admin revoke of any grant of its grantor’s actor, the removal of either party’s account, or the teardown of its scope."
+										"description": "ISO timestamp when a cascade ended this pending offer: a sibling accept, a revoke of the recipient’s grant of its role and scope, a revoke that left its grantor unable to confer it, the removal of either party’s account, or the teardown of its scope."
 									},
 									"resulting_role_grant_id": {
 										"anyOf": [
@@ -19087,7 +19099,7 @@
 													"type": "null"
 												}
 											],
-											"description": "ISO timestamp when a cascade ended this pending offer: a sibling accept, a revoke of the recipient’s grant of its role and scope, an admin revoke of any grant of its grantor’s actor, the removal of either party’s account, or the teardown of its scope."
+											"description": "ISO timestamp when a cascade ended this pending offer: a sibling accept, a revoke of the recipient’s grant of its role and scope, a revoke that left its grantor unable to confer it, the removal of either party’s account, or the teardown of its scope."
 										},
 										"resulting_role_grant_id": {
 											"anyOf": [
@@ -19352,7 +19364,7 @@
 													"type": "null"
 												}
 											],
-											"description": "ISO timestamp when a cascade ended this pending offer: a sibling accept, a revoke of the recipient’s grant of its role and scope, an admin revoke of any grant of its grantor’s actor, the removal of either party’s account, or the teardown of its scope."
+											"description": "ISO timestamp when a cascade ended this pending offer: a sibling accept, a revoke of the recipient’s grant of its role and scope, a revoke that left its grantor unable to confer it, the removal of either party’s account, or the teardown of its scope."
 										},
 										"resulting_role_grant_id": {
 											"anyOf": [
@@ -19468,7 +19480,7 @@
 						],
 						"additionalProperties": false
 					},
-					"description": "Revoke an active role_grant on a target actor. Admin-only. Refuses the keeper account's global admin grant and the last active admin's. Supersedes any pending offers for the same (account, role, scope), and every pending offer the target actor made. Fires role_grant_revoke + role_grant_offer_supersede notifications.",
+					"description": "Revoke an active role_grant on a target actor. Admin-only. Refuses the keeper account's global admin grant and the last active admin's. Supersedes any pending offers for the same (account, role, scope), and each pending offer the target actor made that its remaining grants no longer authorize. An admin revoke of a global grant also revokes the actor's grants of every role declared revoked with its role. Fires role_grant_revoke + role_grant_offer_supersede notifications.",
 					"side_effects": true,
 					"rate_limit_key": "account"
 				},
@@ -22391,7 +22403,7 @@
 						],
 						"additionalProperties": false
 					},
-					"description": "Grant view or edit access on a cell. Manage-tier only (admin / owner) — editor-grant holders cannot manage grants. Idempotent on `(cell_id, principal)`. Owner-as-principal rejected. Actor-shaped principals carry a pre-resolved `actor_id` (callers pick via `actor_search`); no name resolver on this verb.",
+					"description": "Grant view or edit access on a cell. Manage-tier only (admin / owner) — editor-grant holders cannot manage grants. Idempotent on `(cell_id, principal)`. Owner-as-principal rejected, and an actor that is missing or deleted is `not_found`. Actor-shaped principals carry a pre-resolved `actor_id` (callers pick via `actor_search`); no name resolver on this verb.",
 					"side_effects": true,
 					"rate_limit_key": "mutation"
 				},
@@ -23150,6 +23162,18 @@
 								"pattern": "^(?:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|[fF]{8}-[fF]{4}-[fF]{4}-[fF]{4}-[fF]{12})$",
 								"description": "Cell whose audit trail to fetch."
 							},
+							"seq_before": {
+								"type": "integer",
+								"minimum": 1,
+								"maximum": 9007199254740991,
+								"description": "Exclusive cursor: return only events with `seq` below this. Page on with the last event of the previous page."
+							},
+							"limit": {
+								"type": "integer",
+								"minimum": 1,
+								"maximum": 200,
+								"description": "Max events to return (default 50, max 200)."
+							},
 							"acting": {
 								"type": "string",
 								"format": "uuid",
@@ -23227,9 +23251,9 @@
 						],
 						"additionalProperties": false
 					},
-					"description": "List the most-recent audit events referencing the cell on any of `cell_id`, `source_id`, `parent_id`, `child_id`, `target_id`, or `new_id` metadata keys. Manage-tier only (admin / owner) — the timeline reveals who touched the cell, so viewers and editors get the IDOR-mask 404. 404 on miss or unauthorized — same shape as `cell_get` so private-cell existence does not leak.",
+					"description": "List a page of the audit events referencing the cell on any of `cell_id`, `source_id`, `parent_id`, `child_id`, `target_id`, or `new_id` metadata keys, newest first; `seq_before` pages back. Manage-tier only (admin / owner) — the timeline reveals who touched the cell, so viewers and editors get the IDOR-mask 404. 404 on miss or unauthorized — same shape as `cell_get` so private-cell existence does not leak.",
 					"side_effects": false,
-					"rate_limit_key": null
+					"rate_limit_key": "account"
 				},
 				{
 					"name": "role_grant_offer_received",
@@ -23390,7 +23414,7 @@
 												"type": "null"
 											}
 										],
-										"description": "ISO timestamp when a cascade ended this pending offer: a sibling accept, a revoke of the recipient’s grant of its role and scope, an admin revoke of any grant of its grantor’s actor, the removal of either party’s account, or the teardown of its scope."
+										"description": "ISO timestamp when a cascade ended this pending offer: a sibling accept, a revoke of the recipient’s grant of its role and scope, a revoke that left its grantor unable to confer it, the removal of either party’s account, or the teardown of its scope."
 									},
 									"resulting_role_grant_id": {
 										"anyOf": [
@@ -23597,7 +23621,7 @@
 												"type": "null"
 											}
 										],
-										"description": "ISO timestamp when a cascade ended this pending offer: a sibling accept, a revoke of the recipient’s grant of its role and scope, an admin revoke of any grant of its grantor’s actor, the removal of either party’s account, or the teardown of its scope."
+										"description": "ISO timestamp when a cascade ended this pending offer: a sibling accept, a revoke of the recipient’s grant of its role and scope, a revoke that left its grantor unable to confer it, the removal of either party’s account, or the teardown of its scope."
 									},
 									"resulting_role_grant_id": {
 										"anyOf": [
@@ -23804,7 +23828,7 @@
 												"type": "null"
 											}
 										],
-										"description": "ISO timestamp when a cascade ended this pending offer: a sibling accept, a revoke of the recipient’s grant of its role and scope, an admin revoke of any grant of its grantor’s actor, the removal of either party’s account, or the teardown of its scope."
+										"description": "ISO timestamp when a cascade ended this pending offer: a sibling accept, a revoke of the recipient’s grant of its role and scope, a revoke that left its grantor unable to confer it, the removal of either party’s account, or the teardown of its scope."
 									},
 									"resulting_role_grant_id": {
 										"anyOf": [
@@ -24011,7 +24035,7 @@
 												"type": "null"
 											}
 										],
-										"description": "ISO timestamp when a cascade ended this pending offer: a sibling accept, a revoke of the recipient’s grant of its role and scope, an admin revoke of any grant of its grantor’s actor, the removal of either party’s account, or the teardown of its scope."
+										"description": "ISO timestamp when a cascade ended this pending offer: a sibling accept, a revoke of the recipient’s grant of its role and scope, a revoke that left its grantor unable to confer it, the removal of either party’s account, or the teardown of its scope."
 									},
 									"resulting_role_grant_id": {
 										"anyOf": [
@@ -24218,7 +24242,7 @@
 												"type": "null"
 											}
 										],
-										"description": "ISO timestamp when a cascade ended this pending offer: a sibling accept, a revoke of the recipient’s grant of its role and scope, an admin revoke of any grant of its grantor’s actor, the removal of either party’s account, or the teardown of its scope."
+										"description": "ISO timestamp when a cascade ended this pending offer: a sibling accept, a revoke of the recipient’s grant of its role and scope, a revoke that left its grantor unable to confer it, the removal of either party’s account, or the teardown of its scope."
 									},
 									"resulting_role_grant_id": {
 										"anyOf": [

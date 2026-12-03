@@ -105,11 +105,12 @@ pub(super) fn build_action_registry(
 }
 
 #[cfg(test)]
-mod pool_census {
-    //! The pool census over `mounted_specs`, built over a backend whose pool
-    //! holds one client: each spec answers with the dispatcher holding that
-    //! client and its caller silent, so none waits on a second client of the
-    //! pool it captured before its first answer.
+mod censuses {
+    //! The spine's censuses over `mounted_specs`. The pool census runs over a
+    //! backend whose pool holds one client: each spec answers with the
+    //! dispatcher holding that client and its caller silent, so none waits on
+    //! a second client of the pool it captured before its first answer. The
+    //! id-access census reads the specs alone.
 
     use crate::app::FuzForgeApp;
     use crate::router::FUZ_FORGE_BACKEND_SPEC;
@@ -179,6 +180,18 @@ mod pool_census {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.0);
         }
+    }
+
+    /// Every id field a mounted spec takes declares how its access is
+    /// checked; the TS in-process census holds the declared surface to the
+    /// same rule, and the manifest parity test holds the two columns equal.
+    #[tokio::test]
+    async fn the_mounted_specs_pass_the_id_access_census() {
+        let backend =
+            fuz_testing::inert_app_backend(&FUZ_FORGE_BACKEND_SPEC, "http://localhost:5173");
+        fuz_testing::assert_id_access_census(&super::mounted_specs(&FuzForgeApp::for_test(
+            backend,
+        )));
     }
 
     #[tokio::test]

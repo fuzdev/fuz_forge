@@ -67,7 +67,7 @@ use std::sync::Arc;
 
 use futures::future::FutureExt;
 use fuz_actions::{ActionContext, ActionHandler, ActionSpec};
-use fuz_auth::{AuthSpec, CredentialGate, ROLE_ADMIN, RateLimitClass};
+use fuz_auth::{AuthSpec, CredentialGate, IdAccess, IdAccessAdminGate, ROLE_ADMIN, RateLimitClass};
 use fuz_http::{InputShape, JsonrpcError};
 use serde_json::Value;
 
@@ -103,38 +103,44 @@ pub fn all(app: &FuzForgeApp) -> Vec<ActionSpec> {
             admin_auth(),
             InputShape::Object,
             Arc::new(handlers::fuz_forge_repo_get),
-        ),
+        )
+        .with_id_access(&[("id", IdAccess::Admin(IdAccessAdminGate::Role))]),
         // ─── repo subprocess wrappers ───
         ActionSpec::read_only(
             "fuz_forge_repo_log",
             admin_auth(),
             InputShape::Object,
             wrap(Arc::clone(&app), handlers::fuz_forge_repo_log),
-        ),
+        )
+        .with_id_access(&[("id", IdAccess::Admin(IdAccessAdminGate::Role))]),
         ActionSpec::read_only(
             "fuz_forge_repo_commit",
             admin_auth(),
             InputShape::Object,
             wrap(Arc::clone(&app), handlers::fuz_forge_repo_commit),
-        ),
+        )
+        .with_id_access(&[("id", IdAccess::Admin(IdAccessAdminGate::Role))]),
         ActionSpec::read_only(
             "fuz_forge_repo_refs",
             admin_auth(),
             InputShape::Object,
             wrap(Arc::clone(&app), handlers::fuz_forge_repo_refs),
-        ),
+        )
+        .with_id_access(&[("id", IdAccess::Admin(IdAccessAdminGate::Role))]),
         ActionSpec::read_only(
             "fuz_forge_repo_tree",
             admin_auth(),
             InputShape::Object,
             wrap(Arc::clone(&app), handlers::fuz_forge_repo_tree),
-        ),
+        )
+        .with_id_access(&[("id", IdAccess::Admin(IdAccessAdminGate::Role))]),
         ActionSpec::read_only(
             "fuz_forge_repo_blob",
             admin_auth(),
             InputShape::Object,
             wrap(Arc::clone(&app), handlers::fuz_forge_repo_blob),
-        ),
+        )
+        .with_id_access(&[("id", IdAccess::Admin(IdAccessAdminGate::Role))]),
         // ─── repo mutations ───
         ActionSpec::with_side_effects(
             "fuz_forge_repo_create",
@@ -149,6 +155,7 @@ pub fn all(app: &FuzForgeApp) -> Vec<ActionSpec> {
             InputShape::Object,
             wrap(Arc::clone(&app), handlers::fuz_forge_repo_resync),
         )
+        .with_id_access(&[("id", IdAccess::Admin(IdAccessAdminGate::Role))])
         .with_rate_limit(RateLimitClass::Account),
         // Session-only: a leaked api_token must not rotate the hook secret
         // and lock the daemon out (mirrors `fuz_forge_token_create_scoped`).
@@ -158,6 +165,7 @@ pub fn all(app: &FuzForgeApp) -> Vec<ActionSpec> {
             InputShape::Object,
             wrap(Arc::clone(&app), handlers::fuz_forge_repo_rotate_secret),
         )
+        .with_id_access(&[("id", IdAccess::Admin(IdAccessAdminGate::Role))])
         .with_rate_limit(RateLimitClass::Account),
         // ─── scoped token CRUD (session-only) ───
         ActionSpec::with_side_effects(
@@ -166,6 +174,10 @@ pub fn all(app: &FuzForgeApp) -> Vec<ActionSpec> {
             InputShape::Object,
             wrap(Arc::clone(&app), handlers::fuz_forge_token_create_scoped),
         )
+        .with_id_access(&[(
+            "template.repo_ids[]",
+            IdAccess::Admin(IdAccessAdminGate::Role),
+        )])
         .with_rate_limit(RateLimitClass::Account),
         ActionSpec::read_only(
             "fuz_forge_token_policy_list",

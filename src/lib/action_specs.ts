@@ -46,6 +46,7 @@ import { ERROR_TOKEN_LIFETIME_INVALID } from '@fuzdev/fuz_app/auth/account_actio
 import { TokenLifetimeInput } from '@fuzdev/fuz_app/auth/token_lifetime.ts';
 // brings in the `invalid_reason` meta key, merged into fuz_schema's `SchemaMeta`
 import type {} from '@fuzdev/fuz_app/schema_meta.ts';
+import type {} from '@fuzdev/fuz_app/id_access.ts';
 import type {} from '@fuzdev/fuz_app/sensitivity.ts';
 
 // Re-export so codegen (which builds `import * as specs from './action_specs'`)
@@ -192,7 +193,7 @@ export const fuz_forge_repo_list_action_spec = {
  */
 export const FuzForgeRepoGetInput = pipe(
 	object({
-		id: optional(RepoId),
+		id: meta(optional(RepoId), { id_access: { kind: 'admin', gate: 'role' } }),
 		slug: optional(RepoSlug),
 		acting: ActingActor
 	}),
@@ -224,7 +225,7 @@ export const fuz_forge_repo_get_action_spec = {
  */
 export const FuzForgeRepoMutationInput = pipe(
 	object({
-		id: optional(RepoId),
+		id: meta(optional(RepoId), { id_access: { kind: 'admin', gate: 'role' } }),
 		slug: optional(RepoSlug),
 		acting: ActingActor
 	}),
@@ -408,7 +409,7 @@ export const LOG_SINCE_MAX_LENGTH = 64;
  * to keep the per-request output bounded under `MAX_LOG_BYTES`.
  */
 export const FuzForgeRepoLogInput = object({
-	id: RepoId,
+	id: meta(RepoId, { id_access: { kind: 'admin', gate: 'role' } }),
 	ref: optional(pipe(string, max_length(255))),
 	limit: optional(pipe(number, integer, min_value(1), max_value(200))),
 	cursor: optional(pipe(string, max_length(64))),
@@ -491,7 +492,7 @@ export type FuzForgeRepoCommitDiff = Infer<typeof FuzForgeRepoCommitDiff>;
  * cursor validation.
  */
 export const FuzForgeRepoCommitInput = object({
-	id: RepoId,
+	id: meta(RepoId, { id_access: { kind: 'admin', gate: 'role' } }),
 	sha: pipe(string, max_length(64)),
 	acting: ActingActor
 });
@@ -531,7 +532,10 @@ export const FuzForgeRepoRefEntry = object({
 });
 export type FuzForgeRepoRefEntry = Infer<typeof FuzForgeRepoRefEntry>;
 
-export const FuzForgeRepoRefsInput = object({ id: RepoId, acting: ActingActor });
+export const FuzForgeRepoRefsInput = object({
+	id: meta(RepoId, { id_access: { kind: 'admin', gate: 'role' } }),
+	acting: ActingActor
+});
 export type FuzForgeRepoRefsInput = Infer<typeof FuzForgeRepoRefsInput>;
 
 export const FuzForgeRepoRefsOutput = object({
@@ -574,7 +578,7 @@ export type FuzForgeRepoTreeEntry = Infer<typeof FuzForgeRepoTreeEntry>;
  * paths) before spawning git.
  */
 export const FuzForgeRepoTreeInput = object({
-	id: RepoId,
+	id: meta(RepoId, { id_access: { kind: 'admin', gate: 'role' } }),
 	ref: pipe(string, max_length(255)),
 	path: with_default(pipe(string, max_length(4096)), ''),
 	acting: ActingActor
@@ -617,7 +621,7 @@ export const FuzForgeRepoBlobBody = variant('kind', [
 export type FuzForgeRepoBlobBody = Infer<typeof FuzForgeRepoBlobBody>;
 
 export const FuzForgeRepoBlobInput = object({
-	id: RepoId,
+	id: meta(RepoId, { id_access: { kind: 'admin', gate: 'role' } }),
 	ref: pipe(string, max_length(255)),
 	path: pipe(string, min_length(1), max_length(4096)),
 	acting: ActingActor
@@ -672,7 +676,9 @@ export const fuz_forge_repo_blob_action_spec = {
  * `id` as, with its grammar — rather than an inline `uuid`, so the forge has one
  * repo-id grammar on this side.
  */
-const FuzForgeTokenTemplateRepoIds = pipe(array(RepoId), min_length(1), max_length(64));
+const FuzForgeTokenTemplateRepoIds = meta(pipe(array(RepoId), min_length(1), max_length(64)), {
+	id_access: { kind: 'admin', gate: 'role' }
+});
 
 /** The `filenames` a `files_*` template names: `'*'` for every file, or a list. */
 const FuzForgeTokenTemplateFilenames = union([

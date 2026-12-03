@@ -49,9 +49,12 @@ Rust-side suites:
   connection); `request_reads_census.rs`, the spine's shared request-reads
   census (`fuz_testing`'s `assert_*` checks) over this workspace's
   `clippy.toml`, with its positive controls; `fuzfd_args.rs`, `fuzfd`'s
-  command parsing and exit codes. The spine's pool census runs in-crate, the
-  `pool_census` module of `router/action_registry.rs`, over `mounted_specs`
-  on a pool of one client with a silent caller.
+  command parsing and exit codes. The spine's pool and id-access censuses
+  run in-crate, the `censuses` module of `router/action_registry.rs`, over
+  `mounted_specs`: the pool census on a pool of one client with a silent
+  caller. The TS id-access census runs in `src/test/id_access_census.test.ts`
+  and in the spine suites, with the tables in
+  `cross_backend/fuz_forge_id_access_tables.ts`.
 - `crates/fuz_forge/tests/` — the real `fuzf` binary, offline: home
   resolution, `tool publish`'s key loading, `repo clone`'s flag rules.
 - `crates/testing_fuz_forge_server/tests/` — `testing_fuzfd_args.rs`, the test

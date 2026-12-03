@@ -27,6 +27,10 @@ import { FUZ_FORGE_SESSION_COOKIE_NAME } from '#lib/server/routes/account.ts';
 import { fuz_forge_roles } from '#lib/server/fuz_forge_roles.ts';
 import { create_fuz_forge_app_surface_spec } from '../server/routes/auth_attack_surface_helpers.ts';
 import { fuz_forge_param_values } from '../server/routes/fuz_forge_test_helpers.ts';
+import {
+	FUZ_FORGE_ID_ACCESS_EXEMPTIONS,
+	FUZ_FORGE_ID_ACCESS_OVERRIDES
+} from './fuz_forge_id_access_tables.ts';
 import { fuz_forge_rpc_endpoints } from './fuz_forge_rpc_mount.ts';
 
 const handle = inject_backend_handle();
@@ -49,7 +53,9 @@ const round_trip_skip_routes = [
 
 const exclude: SpineCrossSuitesOptions['exclude'] = {
 	actor_lookup: 'the forge mounts no actor_lookup resolver',
-	actor_search: 'the forge mounts no actor_search resolver'
+	actor_search: 'the forge mounts no actor_search resolver',
+	self_service_role:
+		"the forge mounts no self_service_role_set, and its registry holds only the builtins, none of the spine's self-service or revoked_with roles"
 };
 
 const overrides: SuiteOverrides = {
@@ -83,6 +89,9 @@ describe_spine_cross_suites(handle, {
 	// every forge method with side effects declares a rate class on both
 	// backends, and none is callable without an account
 	rate_limit_exemptions: {},
+	// `id_access_census.test.ts` runs the same census in-process
+	id_access_exemptions: FUZ_FORGE_ID_ACCESS_EXEMPTIONS,
+	id_access_overrides: FUZ_FORGE_ID_ACCESS_OVERRIDES,
 	expected_skips: {
 		...declare_skips(NO_GATED_CREATE, [
 			'cell_gated_create authorizer parity (directory model) > a non-admin is denied a `space` root (admin-only), admin succeeds',
