@@ -9,8 +9,9 @@
  * and nothing structural forces the two declarations to agree. This suite is
  * the gate: the table set is pinned **literally** (not imported from either
  * source constant), so each backend is measured against the same fixed list
- * and a drifted declaration on either side fails its project's run. The same
- * transitivity covers the paging-400 spellings (the strict `[+-]?digits`
+ * and a drifted declaration on either side fails its project's run. The
+ * spine's delete floor (TS `NON_DELETABLE_TABLES`, its Rust twin) is pinned
+ * the same way. The same transitivity covers the paging-400 spellings (the strict `[+-]?digits`
  * TS preprocess twinning Rust's raw-string `i64` parse), the query-shape
  * contract (strict keys, first-occurrence duplicates, `acting` validated on
  * every route, query-before-auth phase order), and the detail response
@@ -64,6 +65,22 @@ const EXPECTED_TABLES = [
 
 /** The credential floor — masked even though the tables exist in the schema. */
 const FLOOR_TABLES = ['account', 'auth_session', 'api_token', 'bootstrap_lock'] as const;
+
+/**
+ * The browsable tables on the spine's delete floor, pinned literally like
+ * `EXPECTED_TABLES`: TS `NON_DELETABLE_TABLES` and Rust's twin are declared
+ * apart, so this is where the two floors are held to one set. Every other
+ * browsable table reports `deletable` by its key shape alone.
+ */
+const NON_DELETABLE_BROWSABLE_TABLES = [
+	'actor',
+	'app_settings',
+	'audit_log',
+	'invite',
+	'role_grant',
+	'role_grant_offer',
+	'schema_version'
+] as const;
 
 describe('db-admin parity (cross-process, both backends)', () => {
 	test('GET /api/db/tables lists exactly the pinned browsable set', async () => {
@@ -159,6 +176,28 @@ describe('db-admin parity (cross-process, both backends)', () => {
 		});
 		assert.strictEqual(double_floor.status, 404);
 		assert.deepStrictEqual(await double_floor.json(), missing_body);
+	});
+
+	test('the delete floor refuses the same tables on both backends', async () => {
+		const fixture = await setup_test();
+		const headers = fixture.create_session_headers();
+		for (const name of NON_DELETABLE_BROWSABLE_TABLES) {
+			const detail = await fetch(`${base_url}/api/db/tables/${name}`, { headers });
+			assert.strictEqual(detail.status, 200, `${name} detail`);
+			const { deletable } = (await detail.json()) as { deletable: boolean };
+			assert.strictEqual(deletable, false, `${name} reports not deletable`);
+			// the floor answers before any row lookup, so a made-up id hears it too
+			const res = await fetch(`${base_url}/api/db/tables/${name}/rows/x`, {
+				method: 'DELETE',
+				headers
+			});
+			assert.strictEqual(res.status, 400, `${name} delete status`);
+			assert.strictEqual(
+				((await res.json()) as { error: string }).error,
+				'table_not_deletable',
+				`${name} delete error`
+			);
+		}
 	});
 
 	test('query shape is validated before auth on both backends', async () => {
