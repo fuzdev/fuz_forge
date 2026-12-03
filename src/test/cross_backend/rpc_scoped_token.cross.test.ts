@@ -168,11 +168,11 @@ describe('rpc_subset scoped-token method gate (cross-process, both backends)', (
 			'a fresh account that minted no scoped tokens should have an empty policy list'
 		);
 	});
-	test('a ttl scoped mint stores a bounded expiry through the inlined INSERT (both backends)', async () => {
-		// The Rust backend mints through an inlined `INSERT INTO api_token`
-		// (not `fuz_auth::query_create_api_token`), so a widened query signature
-		// alone can't prove it threads `expires_at`. Mint with a ttl, then read
-		// the row back over the spine's `account_token_list` — a backend that
+	test('a ttl scoped mint stores a bounded expiry (both backends)', async () => {
+		// Both backends parse `lifetime` in the forge handler, not the spine's
+		// `account_token_create`, so the spine's own lifetime cases can't prove
+		// the forge mint threads `expires_at`. Mint with a ttl, then read the
+		// row back over the spine's `account_token_list` — a backend that
 		// dropped the lifetime reports `expires_at: null` and fails here.
 		const fixture = await setup_test();
 

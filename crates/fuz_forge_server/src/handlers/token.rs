@@ -4,7 +4,8 @@
 //! `fuz_forge_token_create_scoped` / `fuz_forge_token_policy_list`. Maps the
 //! wire `template` discriminated union onto the [`FuzForgeTokenTemplate`]
 //! grammar, derives the policy doc via the shared [`policy_from_template`], and
-//! writes the `api_token` + `fuz_forge_api_token_policy` rows in one tx.
+//! writes the `api_token` + `fuz_forge_api_token_policy` rows in one tx, after
+//! the account lock and session re-read the spine's own mint takes.
 
 #![expect(
     clippy::empty_enums,
@@ -16,12 +17,15 @@ use std::sync::Arc;
 
 use futures::future::BoxFuture;
 use fuz_actions::ActionContext;
+use fuz_auth::account_queries::query_account_lock_live;
 use fuz_auth::api_token::generate_api_token;
+use fuz_auth::api_token_queries::query_create_api_token;
+use fuz_auth::session_queries::query_session_is_live;
 use fuz_auth::token_scope::TokenScopeDocument;
 use fuz_forge_wire::output::{TokenCreateScopedOutput, TokenPolicyEntry, TokenPolicyListOutput};
 use fuz_http::{
     JsonrpcError, internal_error, internal_error_with_source, invalid_params, parse_strict_params,
-    parse_strict_params_allowing_null, validation_error,
+    parse_strict_params_allowing_null, unauthenticated, validation_error,
 };
 use serde::Deserialize;
 use serde_json::Value;
@@ -352,61 +356,76 @@ pub fn fuz_forge_token_create_scoped(
         };
         let account_id: Uuid = auth.account.id;
 
-        // Generate the api_token + hash via fuz_auth.
-        let generated = generate_api_token();
+        // `side_effects: true`, so the dispatcher hands a transaction; the
+        // account lock below means nothing outside one.
+        let fuz_db::ActionDb::Tx(tx) = ctx.db else {
+            return Err(internal_error(
+                "fuz_forge_token_create_scoped: no transaction",
+            ));
+        };
 
-        // Insert api_token row + fuz_forge_api_token_policy row in the same
-        // tx (ctx.db is a Tx because the spec is `side_effects: true`).
-        // TODO: swap the inlined INSERT to `fuz_auth::query_create_api_token`,
-        // run over `ctx.db` with `fuz_db::action_db_dispatch!`.
-        ctx.db
-            .execute(
-                // `$5::text::jsonb` for the same reason as the policy insert
-                // below: a bare `::jsonb` makes Postgres infer the parameter as
-                // jsonb, which tokio-postgres can't serialize a `String` into.
-                "INSERT INTO api_token (id, account_id, name, token_hash, scope, expires_at) \
-                 VALUES ($1, $2, $3, $4, $5::text::jsonb, $6)",
-                &[
-                    &generated.id,
-                    &account_id,
-                    &input.name,
-                    &generated.token_hash,
-                    &token_scope_json,
-                    &expires_at,
-                ],
-            )
+        // The session that authorized this was read before the transaction,
+        // as in the spine's `account_token_create`: a delete or a password
+        // change committed since mints nothing, and one still to commit waits
+        // on the account lock and then revokes the token.
+        if !query_account_lock_live(tx, &account_id)
             .await
             .map_err(|e| {
-                internal_error_with_source("fuz_forge_token_create_scoped: api_token", &e)
-            })?;
+                internal_error_with_source("fuz_forge_token_create_scoped: account lock", &e)
+            })?
+        {
+            return Err(unauthenticated());
+        }
+        let Some(session_hash) = ctx.session_hash else {
+            return Err(unauthenticated());
+        };
+        if !query_session_is_live(tx, session_hash, &account_id)
+            .await
+            .map_err(|e| {
+                internal_error_with_source("fuz_forge_token_create_scoped: session read", &e)
+            })?
+        {
+            return Err(unauthenticated());
+        }
+
+        // The api_token row and the policy row commit together.
+        let generated = generate_api_token();
+        query_create_api_token(
+            tx,
+            &generated.id,
+            &account_id,
+            &input.name,
+            &generated.token_hash,
+            &token_scope_json,
+            expires_at,
+        )
+        .await
+        .map_err(|e| internal_error_with_source("fuz_forge_token_create_scoped: api_token", &e))?;
 
         if let Some(policy) = &policy_doc {
             let policy_text = serde_json::to_string(policy).map_err(|e| {
                 internal_error_with_source("fuz_forge_token_create_scoped: policy json", &e)
             })?;
-            ctx.db
-                .execute(
-                    // `$2::text::jsonb`, not `$2::jsonb`: a bare `::jsonb` cast
-                    // makes Postgres infer the bound parameter's type as `jsonb`,
-                    // and tokio-postgres can't serialize a Rust `String` into a
-                    // jsonb parameter (`error serializing parameter 1`). The
-                    // double cast keeps the parameter `text` (which `String`
-                    // serializes to) and casts text→jsonb server-side — the same
-                    // idiom the spine audit-log insert uses.
-                    "INSERT INTO fuz_forge_api_token_policy \
+            tx.execute(
+                // `$2::text::jsonb`, not `$2::jsonb`: a bare `::jsonb` cast
+                // makes Postgres infer the bound parameter's type as `jsonb`,
+                // and tokio-postgres can't serialize a Rust `String` into a
+                // jsonb parameter (`error serializing parameter 1`). The
+                // double cast keeps the parameter `text` (which `String`
+                // serializes to) and casts text→jsonb server-side — the same
+                // idiom the spine audit-log insert uses.
+                "INSERT INTO fuz_forge_api_token_policy \
                        (api_token_id, policy, policy_version, template) \
                      VALUES ($1, $2::text::jsonb, $3, $4)",
-                    &[
-                        &generated.id,
-                        &policy_text,
-                        &policy.version.number(),
-                        &template_kind,
-                    ],
-                )
-                .await
-                .map_err(|e| {
-                    internal_error_with_source("fuz_forge_token_create_scoped: policy", &e)
-                })?;
+                &[
+                    &generated.id,
+                    &policy_text,
+                    &policy.version.number(),
+                    &template_kind,
+                ],
+            )
+            .await
+            .map_err(|e| internal_error_with_source("fuz_forge_token_create_scoped: policy", &e))?;
         }
 
         to_value_out(

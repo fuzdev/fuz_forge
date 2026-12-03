@@ -11,6 +11,8 @@
  *   - issued token is usable (raw token resolves via api_token table)
  *   - oversize policy → validation_error
  *   - every template stamps the spine `api_token.scope` it implies
+ *   - a session or account that dies before the mint's transaction mints
+ *     nothing (the account lock and session re-read)
  *
  * That last one covers the *other* axis. The mint writes two records from one
  * template — the forge policy row and the spine scope — and the forge's rule for
@@ -28,7 +30,7 @@
 import { assert, test, beforeEach } from 'vitest';
 import { ROLE_ADMIN } from '@fuzdev/fuz_app/auth/role_schema.ts';
 import { rpc_call } from '@fuzdev/fuz_app/testing/rpc_helpers.ts';
-import type { Db } from '@fuzdev/fuz_app/db/db.ts';
+import { Db } from '@fuzdev/fuz_app/db/db.ts';
 import type { TestApp, TestAccount } from '@fuzdev/fuz_app/testing/test_app.ts';
 import { parse_stored_token_scope, type TokenScope } from '@fuzdev/fuz_app/auth/token_scope.ts';
 import { parse } from '@fuzdev/fuz_schema/schema.ts';
@@ -391,3 +393,79 @@ describe_db('fuz_forge_token_create_scoped handler', (get_db) => {
 		}
 	});
 });
+
+/** The account-delete case leaves a state no wire path does, on purpose. */
+const RACED_EXCLUSIONS = {
+	credential_of_tombstoned_account:
+		'tombstones an account under its live session, a state no wire path leaves, so only the account lock can refuse the mint'
+};
+
+describe_db(
+	'fuz_forge_token_create_scoped racing a revoke',
+	(get_db) => {
+		/**
+		 * The session was resolved before the mint's transaction. A revoke or an
+		 * account delete that commits in between must mint nothing, as the spine's
+		 * `account_token_create` refuses: the handler takes the account lock and
+		 * reads the session again. The revoke runs as the transaction is about to
+		 * begin, so the race is exact. Twin: the Rust handler's same two reads.
+		 */
+		test('a session or account that dies before the transaction mints nothing', async () => {
+			const cases: Array<{ name: string; kill: (db: Db, account_id: string) => Promise<void> }> = [
+				{
+					name: 'session revoked',
+					kill: async (db, account_id) => {
+						await db.query(`DELETE FROM auth_session WHERE account_id = $1`, [account_id]);
+					}
+				},
+				{
+					name: 'account deleted',
+					kill: async (db, account_id) => {
+						await db.query(`UPDATE account SET deleted_at = NOW() WHERE id = $1`, [account_id]);
+						await db.query(`UPDATE actor SET deleted_at = NOW() WHERE account_id = $1`, [
+							account_id
+						]);
+						// the session row stays, so only the account lock can refuse
+					}
+				}
+			];
+			const inner = get_db();
+			let before_begin: (() => Promise<void>) | null = null;
+			const raced = new Db({
+				client: inner.client,
+				transaction: async (fn) => {
+					const hook = before_begin;
+					before_begin = null;
+					if (hook) await hook();
+					return inner.transaction(fn);
+				}
+			});
+			const raced_app = await create_fuz_forge_admin_test_app(() => raced, {
+				exclude_db_invariants: RACED_EXCLUSIONS
+			});
+			for (const { name, kill } of cases) {
+				const issuer = await raced_app.create_account({
+					roles: [ROLE_ADMIN],
+					username: name.replaceAll(' ', '_')
+				});
+				before_begin = () => kill(inner, issuer.account.id);
+				const res = await rpc_call({
+					app: raced_app.app,
+					path: '/api/rpc',
+					method: 'fuz_forge_token_create_scoped',
+					params: { name: 'raced', template: { kind: 'admin' }, lifetime: { kind: 'eternal' } },
+					headers: issuer.create_session_headers()
+				});
+				assert.isNull(before_begin, `${name}: the hook ran`);
+				assert.isFalse(res.ok, name);
+				assert.strictEqual(res.error.code, -32001, `${name}: unauthenticated`);
+				const minted = await inner.query<{ id: string }>(
+					`SELECT id FROM api_token WHERE account_id = $1 AND name = 'raced'`,
+					[issuer.account.id]
+				);
+				assert.lengthOf(minted, 0, `${name}: no token row`);
+			}
+		});
+	},
+	{ exclude_db_invariants: RACED_EXCLUSIONS }
+);

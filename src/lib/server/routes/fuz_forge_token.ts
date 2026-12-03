@@ -27,6 +27,9 @@ import { jsonrpc_errors } from '@fuzdev/fuz_app/http/jsonrpc_errors.ts';
 import type { QueryDeps } from '@fuzdev/fuz_app/db/query_deps.ts';
 import { generate_api_token } from '@fuzdev/fuz_app/auth/api_token.ts';
 import { query_create_api_token } from '@fuzdev/fuz_app/auth/api_token_queries.ts';
+import { query_account_lock_live } from '@fuzdev/fuz_app/auth/account_queries.ts';
+import { query_session_is_live } from '@fuzdev/fuz_app/auth/session_queries.ts';
+import { ERROR_AUTHENTICATION_REQUIRED } from '@fuzdev/fuz_app/http/error_schemas.ts';
 import { token_lifetime_to_expires_at } from '@fuzdev/fuz_app/auth/token_lifetime.ts';
 import {
 	token_scope_full,
@@ -102,8 +105,23 @@ export const create_fuz_forge_token_rpc_actions = (): Array<RpcAction> => {
 				// Same transaction for both writes (`side_effects: true` wraps the
 				// handler in db.transaction). Token creation MUST roll back if
 				// the policy insert fails — otherwise an "admin token" leaks.
-				const { token, id: token_id, token_hash } = generate_api_token();
 				const tx_deps: QueryDeps = { db: ctx.db };
+				// The session that authorized this was read before the
+				// transaction, as in the spine's `account_token_create`: a delete
+				// or a password change committed since mints nothing, and one
+				// still to commit waits on the account lock and then revokes
+				// the token.
+				const session_hash = ctx.session_hash;
+				if (
+					!(await query_account_lock_live(tx_deps, ctx.auth.account.id)) ||
+					session_hash === null ||
+					!(await query_session_is_live(tx_deps, session_hash, ctx.auth.account.id))
+				) {
+					throw jsonrpc_errors.unauthenticated('unauthenticated', {
+						reason: ERROR_AUTHENTICATION_REQUIRED
+					});
+				}
+				const { token, id: token_id, token_hash } = generate_api_token();
 				// `lifetime` is required — an omitted lifetime is a 400 upstream,
 				// never an eternal token. Mirrors the spine's `account_token_create`.
 				const expires_at = token_lifetime_to_expires_at(input.lifetime);
