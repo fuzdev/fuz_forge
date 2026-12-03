@@ -109,6 +109,10 @@ cargo step skips without `fuz` and `pglet`) and the Rust commands below, with `f
 and `pglet` checked out beside the repo. `cargo test` runs the DB suites on
 an in-process pglet; CI runs them again on a Postgres service, the
 Postgres-only ones included (src/test/CLAUDE.md § Running).
+`.github/workflows/cross-backend.yml` runs `npm run test:cross` nightly and by
+hand, on pglet and then on a Postgres service, over `fuz` and `pglet` at
+`main` and the fuz_app the lockfile pins, so it reads red while `fuz` `main`
+is ahead of the released fuz_app.
 
 Here `gro check` and `gro gen` run on the Node gro (`npm run check`,
 `node_modules/.bin/gro gen`): on gro,

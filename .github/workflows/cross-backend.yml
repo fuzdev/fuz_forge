@@ -1,0 +1,145 @@
+# Runs the cross-backend conformance harness (`npm run test:cross`): the
+# `cross_backend_ts_node` and `cross_backend_rust` vitest projects and their
+# login-security twins, against the TS forge server on Node and
+# `testing_fuzfd`, built from this checkout over the spine crates of `fuz` at
+# `main`.
+#
+# `cross-backend` — prebuilds the test binary and its `pglet_server`, then runs
+# the suite twice: on a `pglet_server` of its own (the default), then on a
+# fresh database on the PostgreSQL service (`FUZ_TEST_POSTGRES_URL`).
+#
+# Nightly and by hand, not on push or pull_request: that is a deliberate call
+# about Actions cost. The suites come from the `@fuzdev/fuz_app` that
+# package-lock.json pins and the Rust spine from `fuz` `main`, so a red run
+# means the wire moved under the forge — in this repo, in `fuz` `main`, or
+# between `fuz` `main` and the pinned fuz_app. When `fuz` `main` has moved past
+# the pinned fuz_app, the run is expected red until fuz_app's next release and
+# the forge's bump to it. Reproduce it locally with the sibling `../fuz` and
+# `../pglet` checkouts at `main`: `npm run test:cross`, then
+# `FUZ_TEST_POSTGRES_URL=postgres://localhost/postgres npm run test:cross` for
+# the PostgreSQL leg.
+#
+# Layout: as in `check.yml`'s `rust` job, the Rust workspace path-depends on
+# the sibling `fuz` and `pglet` checkouts, and `actions/checkout` can't write
+# outside `$GITHUB_WORKSPACE`, so every checkout goes into a subdirectory
+# (`fuz_forge/`, `fuz/`, `pglet/`) and every `run` step works in `fuz_forge/` unless it
+# says otherwise.
+#
+# Run it by hand from the Actions tab with `workflow_dispatch`.
+
+name: cross-backend
+
+on:
+  schedule:
+    # Daily 06:57 UTC; GitHub may start a scheduled run hours late
+    - cron: '57 6 * * *'
+  # Allow running it by hand from the Actions tab.
+  workflow_dispatch:
+
+# Least privilege: the run only reads the repos.
+permissions:
+  contents: read
+
+jobs:
+  cross-backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: fuz_forge_test
+          POSTGRES_PASSWORD: fuz_forge_test
+          POSTGRES_DB: fuz_forge_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    # `FUZ_REF` and `PGLET_REF` are the `fuz` and `pglet` commits the forge is
+    # checked against, as in `check.yml`.
+    env:
+      FUZ_REF: main
+      PGLET_REF: main
+
+    defaults:
+      run:
+        working-directory: fuz_forge
+
+    steps:
+      # persist-credentials: false keeps the GITHUB_TOKEN out of .git/config (no step here pushes via git).
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          path: fuz_forge
+          persist-credentials: false
+
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          repository: fuzdev/fuz
+          ref: ${{ env.FUZ_REF }}
+          path: fuz
+          persist-credentials: false
+
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          repository: fuzdev/pglet
+          ref: ${{ env.PGLET_REF }}
+          path: pglet
+          persist-credentials: false
+
+      # Installs the toolchain pinned in rust-toolchain.toml (see `check.yml`).
+      - name: Install Rust
+        run: |
+          rustup toolchain install --no-self-update
+          rustup show active-toolchain
+          cargo --version
+
+      - uses: Swatinem/rust-cache@c19371144df3bb44fab255c43d04cbc2ab54d1c4 # v2.9.1
+        with:
+          # Runs are often red while fuz main is ahead of the released fuz_app,
+          # and rust-cache saves only on success by default.
+          cache-on-failure: true
+          workspaces: fuz_forge -> target
+
+      - name: Use Node.js 24.14
+        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        with:
+          node-version: '24.14'
+          cache: npm
+          cache-dependency-path: fuz_forge/package-lock.json
+
+      # The two builds the suite's global setup runs (fuz_app's
+      # `prepare_cargo_binary`: the `FORGE_CARGO_BINARY` entry, then the
+      # `pglet_server` its database spawns), each on its own so feature
+      # resolution matches, in the `dev` profile. Prebuilt with `--locked` so a
+      # `Cargo.lock` that trails `FUZ_REF` or `PGLET_REF` fails loud here; the
+      # suites then skip their own builds (`FUZ_TESTING_NO_REBUILD`).
+      - name: Build the test binaries
+        run: |
+          cargo build --locked -p testing_fuz_forge_server --bin testing_fuzfd
+          cargo build --locked -p pglet_server --bin pglet_server
+
+      - name: Install dependencies
+        id: ready
+        run: npm ci
+
+      # The second leg runs whatever the first reported, so one red leg doesn't
+      # hide the other, but only once every setup step passed.
+      - name: Cross-backend suite (pglet)
+        env:
+          FUZ_TESTING_NO_REBUILD: '1'
+        run: npm run test:cross
+
+      # The global setup creates a database of its own through this server and
+      # role and drops it after the run; the service's user is a superuser, so
+      # it has `CREATEDB`. No `pglet_server` runs on this leg.
+      - name: Cross-backend suite (Postgres)
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        env:
+          FUZ_TESTING_NO_REBUILD: '1'
+          FUZ_TEST_POSTGRES_URL: postgres://fuz_forge_test:fuz_forge_test@localhost:5432/fuz_forge_test
+        run: npm run test:cross

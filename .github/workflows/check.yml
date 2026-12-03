@@ -12,7 +12,8 @@
 #   against a Postgres service for the DB-backed tests.
 #
 # Not run here: the cross-backend vitest projects, which spawn both backends
-# (`FUZ_TEST_CROSS_BACKEND=1`, src/test/CLAUDE.md).
+# (`FUZ_TEST_CROSS_BACKEND=1`, src/test/CLAUDE.md); `cross-backend.yml` runs
+# `npm run test:cross` nightly.
 #
 # Layout: the Rust workspace path-depends on the spine crates in the sibling
 # `fuz` repository (`../fuz/crates/*`), and `fuz_testing` path-depends on the
