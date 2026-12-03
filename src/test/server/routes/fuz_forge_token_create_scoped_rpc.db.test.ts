@@ -11,6 +11,7 @@
  *   - issued token is usable (raw token resolves via api_token table)
  *   - oversize policy → validation_error
  *   - every template stamps the spine `api_token.scope` it implies
+ *   - a mint counts toward the account's token cap and writes `token_create`
  *   - a session or account that dies before the mint's transaction mints
  *     nothing (the account lock and session re-read)
  *
@@ -29,6 +30,7 @@
 
 import { assert, test, beforeEach } from 'vitest';
 import { ROLE_ADMIN } from '@fuzdev/fuz_app/auth/role_schema.ts';
+import { DEFAULT_MAX_TOKENS } from '@fuzdev/fuz_app/auth/account_route_schema.ts';
 import { rpc_call } from '@fuzdev/fuz_app/testing/rpc_helpers.ts';
 import { Db } from '@fuzdev/fuz_app/db/db.ts';
 import type { TestApp, TestAccount } from '@fuzdev/fuz_app/testing/test_app.ts';
@@ -286,6 +288,55 @@ describe_db('fuz_forge_token_create_scoped handler', (get_db) => {
 		assert.isFalse(res.ok);
 		// Invalid params (validation error before handler runs).
 		assert.strictEqual(res.error.code, -32602);
+	});
+
+	/**
+	 * A mint counts toward the account's one token cap and writes a
+	 * `token_create` row, as the spine's `account_token_create` does. Past the
+	 * cap the oldest token goes, its policy row with it.
+	 */
+	test('a mint past the token cap evicts the oldest and writes token_create', async () => {
+		const mint = async (name: string): Promise<FuzForgeTokenCreateScopedOutput> => {
+			const res = await rpc_call({
+				app: test_app.app,
+				path: '/api/rpc',
+				method: 'fuz_forge_token_create_scoped',
+				params: {
+					name,
+					template: { kind: 'files_read', filenames: '*' },
+					lifetime: { kind: 'eternal' }
+				},
+				headers: admin.create_session_headers()
+			});
+			assert.isTrue(res.ok, name);
+			return res.result as FuzForgeTokenCreateScopedOutput;
+		};
+		const minted: Array<FuzForgeTokenCreateScopedOutput> = [];
+		for (let i = 0; i <= DEFAULT_MAX_TOKENS; i++) minted.push(await mint(`cap ${i}`));
+
+		const db = get_db();
+		const remaining = await db.query<{ id: string }>(
+			`SELECT id FROM api_token WHERE account_id = $1`,
+			[admin.account.id]
+		);
+		assert.strictEqual(remaining.length, DEFAULT_MAX_TOKENS, 'the account sits at the cap');
+		const ids = new Set(remaining.map((r) => r.id));
+		assert.isTrue(ids.has(minted.at(-1)!.id), 'the newest survives');
+		assert.isFalse(ids.has(minted[0]!.id), 'the oldest scoped token was evicted');
+		assert.isNull(await get_policy_row(db, minted[0]!.id), 'its policy row went with it');
+
+		const audit = await db.query<{ metadata: Record<string, unknown> }>(
+			`SELECT metadata FROM audit_log WHERE event_type = 'token_create' AND account_id = $1`,
+			[admin.account.id]
+		);
+		const audited = new Set(audit.map((r) => r.metadata.token_id));
+		for (const { id } of minted) assert.isTrue(audited.has(id), `token_create row for ${id}`);
+		const newest = audit.find((r) => r.metadata.token_id === minted.at(-1)!.id);
+		assert.deepStrictEqual(newest?.metadata, {
+			token_id: minted.at(-1)!.id,
+			name: `cap ${DEFAULT_MAX_TOKENS}`,
+			credential_type: 'session'
+		});
 	});
 
 	test('non-admin issuer is rejected by auth gate', async () => {

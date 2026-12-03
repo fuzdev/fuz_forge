@@ -36,6 +36,7 @@ import { inject_backend_handle } from '@fuzdev/fuz_app/testing/cross_backend/pro
 import { default_cross_process_setup } from '@fuzdev/fuz_app/testing/cross_backend/setup.ts';
 import { rpc_call } from '@fuzdev/fuz_app/testing/rpc_helpers.ts';
 import { ROLE_ADMIN } from '@fuzdev/fuz_app/auth/role_schema.ts';
+import { DEFAULT_MAX_TOKENS } from '@fuzdev/fuz_app/auth/account_route_schema.ts';
 
 import { post_rpc_bearer, type RpcPostResult } from './rpc_helpers.ts';
 import { JSONRPC_ERROR_CODES } from '@fuzdev/fuz_app/http/jsonrpc_errors.ts';
@@ -203,7 +204,56 @@ describe('rpc_subset scoped-token method gate (cross-process, both backends)', (
 		assert.ok(row, 'the ttl-minted token must appear in account_token_list');
 		assert.ok(
 			row.expires_at !== null,
-			'the inlined mint must store the ttl expiry — null means the lifetime was dropped'
+			'the mint must store the ttl expiry — null means the lifetime was dropped'
 		);
+	});
+
+	test('a mint past the token cap evicts the oldest and writes token_create (both backends)', async () => {
+		// The forge mint shares the account's one token cap with the spine's
+		// `account_token_create` and writes the same `token_create` row.
+		const fixture = await setup_test();
+		const minted: Array<string> = [];
+		for (let i = 0; i <= DEFAULT_MAX_TOKENS; i++) {
+			const res = await rpc_call({
+				app: fixture.transport,
+				path: SPINE_RPC_PATH,
+				method: 'fuz_forge_token_create_scoped',
+				params: {
+					name: `cap ${i}`,
+					template: { kind: 'files_read', filenames: '*' },
+					lifetime: { kind: 'eternal' }
+				},
+				headers: fixture.create_session_headers()
+			});
+			assert.isTrue(res.ok, `mint ${i} failed: ${JSON.stringify(res)}`);
+			minted.push((res.result as { id: string }).id);
+		}
+
+		const list_res = await rpc_call({
+			app: fixture.transport,
+			path: SPINE_RPC_PATH,
+			method: 'account_token_list',
+			headers: fixture.create_session_headers()
+		});
+		assert.isTrue(list_res.ok, `token list failed: ${JSON.stringify(list_res)}`);
+		const ids = (list_res.result as { tokens: Array<{ id: string }> }).tokens.map((t) => t.id);
+		assert.strictEqual(ids.length, DEFAULT_MAX_TOKENS, 'the account sits at the cap');
+		assert.include(ids, minted.at(-1), 'the newest survives');
+		assert.notInclude(ids, minted[0], 'the oldest was evicted');
+
+		const audit_res = await rpc_call({
+			app: fixture.transport,
+			path: SPINE_RPC_PATH,
+			method: 'audit_log_list',
+			params: { event_type: 'token_create' },
+			headers: fixture.create_session_headers()
+		});
+		assert.isTrue(audit_res.ok, `audit list failed: ${JSON.stringify(audit_res)}`);
+		const audited = new Set(
+			(
+				audit_res.result as { events: Array<{ metadata: { token_id?: string } | null }> }
+			).events.map((e) => e.metadata?.token_id)
+		);
+		for (const id of minted) assert.isTrue(audited.has(id), `token_create row for ${id}`);
 	});
 });

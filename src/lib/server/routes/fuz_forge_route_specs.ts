@@ -207,7 +207,7 @@ const create_fuz_forge_mount_actions = (
 ): Array<RpcAction> => [
 	...create_fuz_forge_repo_read_rpc_actions(fuz_forge_deps),
 	...create_fuz_forge_repo_write_rpc_actions(fuz_forge_deps),
-	...create_fuz_forge_token_rpc_actions(),
+	...create_fuz_forge_token_rpc_actions(ctx.deps),
 	// An offer made over either transport fans out to the parties' live sockets
 	// through `ctx.deps.notification_sender`, and the revoking actions among
 	// these queue their closes through `ctx.deps.connection_closer` — both hold

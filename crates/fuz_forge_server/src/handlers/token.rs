@@ -5,7 +5,8 @@
 //! wire `template` discriminated union onto the [`FuzForgeTokenTemplate`]
 //! grammar, derives the policy doc via the shared [`policy_from_template`], and
 //! writes the `api_token` + `fuz_forge_api_token_policy` rows in one tx, after
-//! the account lock and session re-read the spine's own mint takes.
+//! the account lock and session re-read the spine's own mint takes; like that
+//! mint, it enforces the account's token cap and writes a `token_create` row.
 
 #![expect(
     clippy::empty_enums,
@@ -17,9 +18,13 @@ use std::sync::Arc;
 
 use futures::future::BoxFuture;
 use fuz_actions::ActionContext;
+use fuz_auth::account_action_specs::DEFAULT_MAX_TOKENS;
 use fuz_auth::account_queries::query_account_lock_live;
 use fuz_auth::api_token::generate_api_token;
-use fuz_auth::api_token_queries::query_create_api_token;
+use fuz_auth::api_token_queries::{query_api_token_enforce_limit, query_create_api_token};
+use fuz_auth::audit_emitter::{AuditLogInput, credential_type_value};
+use fuz_auth::audit_event_type::AuditEventType;
+use fuz_auth::connection_closer::ConnectionCloseTarget;
 use fuz_auth::session_queries::query_session_is_live;
 use fuz_auth::token_scope::TokenScopeDocument;
 use fuz_forge_wire::output::{TokenCreateScopedOutput, TokenPolicyEntry, TokenPolicyListOutput};
@@ -311,7 +316,7 @@ fn parse_token_create_params(
 }
 
 pub fn fuz_forge_token_create_scoped(
-    _app: Arc<FuzForgeApp>,
+    app: Arc<FuzForgeApp>,
     params: Value,
     ctx: ActionContext<'_>,
 ) -> BoxFuture<'_, Result<Value, JsonrpcError>> {
@@ -427,6 +432,32 @@ pub fn fuz_forge_token_create_scoped(
             .await
             .map_err(|e| internal_error_with_source("fuz_forge_token_create_scoped: policy", &e))?;
         }
+
+        // The account's tokens count toward one cap, however they were
+        // minted. The evicted rows are deleted here; their connections close
+        // only after the commit, as the spine's mint closes them.
+        let evicted = query_api_token_enforce_limit(tx, &account_id, DEFAULT_MAX_TOKENS)
+            .await
+            .map_err(|e| {
+                internal_error_with_source("fuz_forge_token_create_scoped: token cap", &e)
+            })?;
+        let closer = app.backend.connection_closer();
+        for token_id in evicted {
+            ctx.post_commit_effects
+                .push_close(&closer, ConnectionCloseTarget::Token(token_id));
+        }
+        ctx.audit_emit(
+            tx,
+            AuditLogInput::for_event(AuditEventType::TokenCreate)
+                .account(account_id)
+                .ip(ctx.client_ip.clone())
+                .metadata(serde_json::json!({
+                    "token_id": generated.id,
+                    "name": input.name,
+                    "credential_type": credential_type_value(ctx.credential_type),
+                })),
+        )
+        .await?;
 
         to_value_out(
             &TokenCreateScopedOutput {
