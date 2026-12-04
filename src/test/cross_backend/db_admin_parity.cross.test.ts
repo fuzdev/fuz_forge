@@ -76,6 +76,8 @@ const NON_DELETABLE_BROWSABLE_TABLES = [
 	'actor',
 	'app_settings',
 	'audit_log',
+	'cell',
+	'cell_grant',
 	'invite',
 	'role_grant',
 	'role_grant_offer',
@@ -94,7 +96,7 @@ describe('db-admin parity (cross-process, both backends)', () => {
 		assert.deepStrictEqual(
 			names,
 			[...EXPECTED_TABLES],
-			'the browsable set must match the pinned 16-table list on both backends'
+			'the browsable set must match the pinned list on both backends'
 		);
 		for (const floored of FLOOR_TABLES) {
 			assert.notInclude(names, floored, `credential-floor table ${floored} must stay masked`);
@@ -272,23 +274,17 @@ describe('db-admin parity (cross-process, both backends)', () => {
 		assert.ok(Array.isArray(body.rows), 'rows is an array');
 		assert.strictEqual(typeof body.total, 'number');
 		assert.strictEqual(body.primary_key, 'id', 'cell exposes its single-column PK');
-		assert.strictEqual(body.deletable, true, 'cell is row-deletable');
+		assert.strictEqual(body.deletable, false, 'cell is on the delete floor');
 	});
 
-	test('a mistyped row id deletes nothing and masks as row_not_found on both backends', async () => {
+	test('an unencodable row id deletes nothing and masks as row_not_found on both backends', async () => {
 		const fixture = await setup_test();
-		// `cell.id` is uuid — the typed PK compare fails coercion (22P02) and
-		// both backends answer with the same masked 404 as a typed miss.
-		const res = await fetch(`${base_url}/api/db/tables/cell/rows/not-a-uuid`, {
-			method: 'DELETE',
-			headers: fixture.create_session_headers()
-		});
-		assert.strictEqual(res.status, 404);
-		const body = (await res.json()) as { error: string };
-		assert.strictEqual(body.error, 'row_not_found');
-		// a NUL byte (22021, rejected by the server encoding before any
-		// coercion) masks the same way — previously a 500 on both backends
-		const nul = await fetch(`${base_url}/api/db/tables/cell/rows/%00abc`, {
+		// a NUL byte (22021 on PostgreSQL, rejected before any compare)
+		// answers the same masked 404 as a miss. `fact` is the subject: every
+		// uuid-keyed browsable table is on the delete floor, so the uuid
+		// coercion miss (22P02) has no subject here and is held by the spines'
+		// own suites.
+		const nul = await fetch(`${base_url}/api/db/tables/fact/rows/%00abc`, {
 			method: 'DELETE',
 			headers: fixture.create_session_headers()
 		});

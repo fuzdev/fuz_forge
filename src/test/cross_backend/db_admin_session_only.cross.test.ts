@@ -8,7 +8,8 @@
  * browsable table — the credential tables sit behind the browser's
  * unoverridable `NON_BROWSABLE_TABLES` floor, but the browsable set still
  * includes `cell` with per-repo `hook_secret_hash`es in `cell.data` — and
- * `DELETE /tables/:name/rows/:id` deletes any browsable row by id. The admin
+ * `DELETE /tables/:name/rows/:id` deletes a browsable row by id from any
+ * table off the delete floor (the probe below targets `fact`). The admin
  * dashboard is the sole consumer, so the gate is the **credential channel**:
  * `credential_types: ['session']` on the TS wrapper,
  * `CredentialGate::SESSION_ONLY` on the Rust mount. Every bearer — narrowed
@@ -50,7 +51,7 @@ const DB_ADMIN_PROBES = [
 	{ name: 'GET /api/db/tables/:name', path: '/api/db/tables/cell', method: 'GET' },
 	{
 		name: 'DELETE /api/db/tables/:name/rows/:id',
-		path: '/api/db/tables/cell/rows/00000000-0000-4000-8000-000000000000',
+		path: '/api/db/tables/fact/rows/probe',
 		method: 'DELETE'
 	}
 ] as const;
