@@ -60,12 +60,12 @@ fn mounted_specs(app: &FuzForgeApp) -> Vec<fuz_actions::ActionSpec> {
     // every policy write is still refused `cell_policy_unsupported`. Twin:
     // `cell_bundle.ts`.
     specs.extend(fuz_cell_actions::build_cell_spec_set(
-        fuz_cell_actions::CellSpecSetOptions {
-            create_authorizer: Some(Arc::new(
+        fuz_cell_actions::CellSpecSetOptions::new(
+            Arc::new(fuz_auth::RoleRegistry::default()),
+            Some(Arc::new(
                 crate::cell_create_authorize::ReservedKindCreateAuthorize,
             )),
-            ..fuz_cell_actions::CellSpecSetOptions::default()
-        },
+        ),
     ));
 
     specs
