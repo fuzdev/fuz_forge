@@ -2976,7 +2976,7 @@
 				"request_context",
 				"bearer_auth"
 			],
-			"description": "Serve content-addressed fact bytes through a named referencing cell. 404 unless the cell admits the caller via can_view_cell (or the steward arm: the governing root's manager reading a pending or rejected contribution) AND references the hash (per-reference, never union-of-referrers).",
+			"description": "Serve content-addressed fact bytes through a named referencing cell. 404 unless the cell admits the caller via can_view_cell (or the steward arm: a reviewer of the governing root, its manager or a moderator, reading a pending or rejected contribution) AND references the hash (per-reference, never union-of-referrers).",
 			"is_mutation": false,
 			"transaction": false,
 			"raw_body": false,
@@ -13640,7 +13640,7 @@
 						"additionalProperties": false
 					},
 					"side_effects": true,
-					"description": "Review a gated contribution (`admit` or `reject` a pending one, `reject` an admitted one — the takedown) at the revision reviewed (`expected_revision`), with an optional `reason`. Gated on review authority over the governing root (admin / root owner), not the contribution — so the author cannot self-admit. Records a decision and writes the outcome the cell's decisions add up to as `review_state`; never touches visibility. 404 on a target the caller neither views nor stewards (a root manager reads a pending or rejected contribution), 403 for a viewable target whose caller is not a root manager, 400 `cell_not_pending` for a verdict the target does not allow, 409 `cell_review_stale` when the contribution has moved past `expected_revision`. The output carries `cell` only to a caller who reads it (`can_view_cell` or the steward arm).",
+					"description": "Review a gated contribution (`admit` or `reject` a pending one, `reject` an admitted one — the takedown) at the revision reviewed (`expected_revision`), with an optional `reason`. Gated on review authority over the governing root (admin, root owner, or a moderator of the root), not the contribution — so the author cannot self-admit. Records a decision and writes the outcome the cell's decisions add up to as `review_state`; never touches visibility. 404 on a target the caller neither views nor stewards (a root reviewer reads a pending or rejected contribution), 403 `cell_review_forbidden` for a viewable target whose caller is not a root reviewer, 403 `cell_review_own_contribution` for a moderator whose account authored the contribution, 400 `cell_not_pending` for a verdict the target does not allow, 409 `cell_review_stale` when the contribution has moved past `expected_revision`. The output carries `cell` only to a caller who reads it (`can_view_cell` or the steward arm).",
 					"rate_limit_key": "account"
 				},
 				{
@@ -14078,7 +14078,7 @@
 						"additionalProperties": false
 					},
 					"side_effects": false,
-					"description": "List the proposals the caller may see — its own, and every one under a root it manages (a global admin: all) — oldest first; `state` defaults to `open`. Narrow by `cell_id` or `root_id` (the review queue).",
+					"description": "List the proposals the caller may see — its own, and every one under a root it manages or moderates (a global admin: all) — oldest first; `state` defaults to `open`. Narrow by `cell_id` or `root_id` (the review queue).",
 					"rate_limit_key": "account"
 				},
 				{
@@ -14603,7 +14603,7 @@
 						"additionalProperties": false
 					},
 					"side_effects": true,
-					"description": "Review an open proposal at the amendment read (`expected_revision`), with an optional `reason`; the governing root's manager only. Records a decision; when the proposal's decisions add up to admitted its ops replay on the cell in one transaction and `revision` moves once. 404 mask, 403 `cell_review_forbidden`, 409 `cell_proposal_not_open`, 409 `cell_proposal_stale` (amended since), 409 `cell_proposal_base_stale` (the cell moved since it opened; admit only), 409 `cell_proposal_author_forbidden` (the author no longer edits the cell; admit only), 409 `cell_proposal_conflict` (an op failed on replay; `data.op_index`, `data.op_reason`). The output carries `cell` only to a caller who reads it.",
+					"description": "Review an open proposal at the amendment read (`expected_revision`), with an optional `reason`; the governing root's reviewers only (its manager, or a moderator of it). Records a decision; when the proposal's decisions add up to admitted its ops replay on the cell in one transaction and `revision` moves once. 404 mask, 403 `cell_review_forbidden`, 403 `cell_review_own_contribution` (a moderator whose account authored the proposal or the contribution), 409 `cell_proposal_not_open`, 409 `cell_proposal_stale` (amended since), 409 `cell_proposal_base_stale` (the cell moved since it opened; admit only), 409 `cell_proposal_author_forbidden` (the author no longer edits the cell; admit only), 409 `cell_proposal_conflict` (an op failed on replay; `data.op_index`, `data.op_reason`). The output carries `cell` only to a caller who reads it.",
 					"rate_limit_key": "account"
 				},
 				{
@@ -14733,7 +14733,7 @@
 						"additionalProperties": false
 					},
 					"side_effects": false,
-					"description": "A cell's review decisions with their reasons, newest first: all of them to its owner and its root's managers, a proposal author's own proposals' to anyone else. 404 on a cell the caller neither views nor stewards.",
+					"description": "A cell's review decisions with their reasons, newest first: all of them to its owner and its root's reviewers (managers and moderators), a proposal author's own proposals' to anyone else. 404 on a cell the caller neither views nor stewards.",
 					"rate_limit_key": "account"
 				},
 				{
@@ -23737,7 +23737,7 @@
 						},
 						"additionalProperties": false
 					},
-					"description": "Review a gated contribution (`admit` or `reject` a pending one, `reject` an admitted one — the takedown) at the revision reviewed (`expected_revision`), with an optional `reason`. Gated on review authority over the governing root (admin / root owner), not the contribution — so the author cannot self-admit. Records a decision and writes the outcome the cell's decisions add up to as `review_state`; never touches visibility. 404 on a target the caller neither views nor stewards (a root manager reads a pending or rejected contribution), 403 for a viewable target whose caller is not a root manager, 400 `cell_not_pending` for a verdict the target does not allow, 409 `cell_review_stale` when the contribution has moved past `expected_revision`. The output carries `cell` only to a caller who reads it (`can_view_cell` or the steward arm).",
+					"description": "Review a gated contribution (`admit` or `reject` a pending one, `reject` an admitted one — the takedown) at the revision reviewed (`expected_revision`), with an optional `reason`. Gated on review authority over the governing root (admin, root owner, or a moderator of the root), not the contribution — so the author cannot self-admit. Records a decision and writes the outcome the cell's decisions add up to as `review_state`; never touches visibility. 404 on a target the caller neither views nor stewards (a root reviewer reads a pending or rejected contribution), 403 `cell_review_forbidden` for a viewable target whose caller is not a root reviewer, 403 `cell_review_own_contribution` for a moderator whose account authored the contribution, 400 `cell_not_pending` for a verdict the target does not allow, 409 `cell_review_stale` when the contribution has moved past `expected_revision`. The output carries `cell` only to a caller who reads it (`can_view_cell` or the steward arm).",
 					"side_effects": true,
 					"rate_limit_key": "account"
 				},
@@ -24177,7 +24177,7 @@
 						],
 						"additionalProperties": false
 					},
-					"description": "List the proposals the caller may see — its own, and every one under a root it manages (a global admin: all) — oldest first; `state` defaults to `open`. Narrow by `cell_id` or `root_id` (the review queue).",
+					"description": "List the proposals the caller may see — its own, and every one under a root it manages or moderates (a global admin: all) — oldest first; `state` defaults to `open`. Narrow by `cell_id` or `root_id` (the review queue).",
 					"side_effects": false,
 					"rate_limit_key": "account"
 				},
@@ -24704,7 +24704,7 @@
 						],
 						"additionalProperties": false
 					},
-					"description": "Review an open proposal at the amendment read (`expected_revision`), with an optional `reason`; the governing root's manager only. Records a decision; when the proposal's decisions add up to admitted its ops replay on the cell in one transaction and `revision` moves once. 404 mask, 403 `cell_review_forbidden`, 409 `cell_proposal_not_open`, 409 `cell_proposal_stale` (amended since), 409 `cell_proposal_base_stale` (the cell moved since it opened; admit only), 409 `cell_proposal_author_forbidden` (the author no longer edits the cell; admit only), 409 `cell_proposal_conflict` (an op failed on replay; `data.op_index`, `data.op_reason`). The output carries `cell` only to a caller who reads it.",
+					"description": "Review an open proposal at the amendment read (`expected_revision`), with an optional `reason`; the governing root's reviewers only (its manager, or a moderator of it). Records a decision; when the proposal's decisions add up to admitted its ops replay on the cell in one transaction and `revision` moves once. 404 mask, 403 `cell_review_forbidden`, 403 `cell_review_own_contribution` (a moderator whose account authored the proposal or the contribution), 409 `cell_proposal_not_open`, 409 `cell_proposal_stale` (amended since), 409 `cell_proposal_base_stale` (the cell moved since it opened; admit only), 409 `cell_proposal_author_forbidden` (the author no longer edits the cell; admit only), 409 `cell_proposal_conflict` (an op failed on replay; `data.op_index`, `data.op_reason`). The output carries `cell` only to a caller who reads it.",
 					"side_effects": true,
 					"rate_limit_key": "account"
 				},
@@ -24835,7 +24835,7 @@
 						],
 						"additionalProperties": false
 					},
-					"description": "A cell's review decisions with their reasons, newest first: all of them to its owner and its root's managers, a proposal author's own proposals' to anyone else. 404 on a cell the caller neither views nor stewards.",
+					"description": "A cell's review decisions with their reasons, newest first: all of them to its owner and its root's reviewers (managers and moderators), a proposal author's own proposals' to anyone else. 404 on a cell the caller neither views nor stewards.",
 					"side_effects": false,
 					"rate_limit_key": "account"
 				},

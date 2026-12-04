@@ -27,6 +27,7 @@ import { create_signup_route_specs } from '@fuzdev/fuz_app/auth/signup_routes.ts
 import { create_standard_rpc_actions } from '@fuzdev/fuz_app/auth/standard_rpc_actions.ts';
 import { peer_ping_action } from '@fuzdev/fuz_app/actions/peer_ping.ts';
 import { create_cell_bundle_actions } from '../cell_bundle.ts';
+import { fuz_forge_roles } from '../fuz_forge_roles.ts';
 import type { FinalRpcActionsFactory } from '../app_assembly.ts';
 import {
 	create_audit_log_route_specs,
@@ -136,9 +137,12 @@ export const create_fuz_forge_app_route_specs = (
 	// means building a validated `XAccelConfig` whose nginx facts `location` is
 	// `internal;` and passing it as `x_accel` — the same fail-loud boot check the
 	// Rust twin makes structural.
+	// `roles` is the registry the cell actions take (`cell_bundle.ts`), so the
+	// route's steward read arm agrees with theirs.
 	create_serve_cell_fact_route_spec({
 		facts_dir: fuz_forge_deps.facts_dir,
-		log: ctx.deps.log
+		log: ctx.deps.log,
+		roles: fuz_forge_roles
 	}),
 	create_serve_fact_route_spec({
 		facts_dir: fuz_forge_deps.facts_dir,

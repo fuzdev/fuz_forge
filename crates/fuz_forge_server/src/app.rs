@@ -36,6 +36,12 @@ pub struct FuzForgeApp {
     // ─── fuz_forge-specific ───
     pub fact_store: FactStoreHandle,
     pub fuz_forge_token_state: Arc<FuzForgeTokenRouteState>,
+    /// The forge's role registry — the spine builtins only (the forge defines
+    /// no role of its own). One instance for every reader of it: the auth
+    /// spec set, the cell spec set, and the cell-scoped fact route, so a role
+    /// one of them admits the others agree on. Twin of the TS
+    /// `fuz_forge_roles` (`src/lib/server/fuz_forge_roles.ts`).
+    pub roles: Arc<fuz_auth::RoleRegistry>,
 
     // ─── filesystem paths ───
     pub repo_path: Option<std::path::PathBuf>,
@@ -73,12 +79,13 @@ impl std::fmt::Debug for FuzForgeApp {
 impl FuzForgeApp {
     /// Compose the forge's state over a booted spine core and the validated
     /// env: the fact store over the facts root, the token-policy state, the
-    /// repo root, and the git subprocess env.
+    /// builtin role registry, the repo root, and the git subprocess env.
     #[must_use]
     pub fn new(backend: AppBackend, env: &FuzForgeEnv) -> Self {
         Self {
             fact_store: FactStoreHandle::new(backend.pool.clone(), Some(env.fact_store_root())),
             fuz_forge_token_state: Arc::new(FuzForgeTokenRouteState::new(backend.pool.clone())),
+            roles: Arc::new(fuz_auth::RoleRegistry::default()),
             repo_path: Some(env.repo_store_root()),
             git_path: env.git_path.clone(),
             callback_url_base: crate::repo_storage::build_callback_url_base(env.base.port),
@@ -94,6 +101,7 @@ impl FuzForgeApp {
         Self {
             fact_store: FactStoreHandle::new(backend.pool.clone(), None),
             fuz_forge_token_state: Arc::new(FuzForgeTokenRouteState::new(backend.pool.clone())),
+            roles: Arc::new(fuz_auth::RoleRegistry::default()),
             repo_path: None,
             git_path: crate::forge_git::read::DEFAULT_GIT_PATH.to_owned(),
             callback_url_base: crate::repo_storage::build_callback_url_base(None),

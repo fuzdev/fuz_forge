@@ -335,12 +335,17 @@ own. Each suite gates its cases on the backend's capabilities
 stated in that file, never as a backend branch:
 
 - **excluded**, with its reason, shown in the run as a skipped test:
-  `actor_lookup` (no resolver mounted).
-- **capability skips**: `cell_gated_create: false` (the forge's create
+  `actor_lookup` and `actor_search` (no resolver mounted), and
+  `self_service_role` (no `self_service_role_set`; the registry holds only
+  the builtins).
+- **capability skips**, declared once per missing flag in
+  `expected_capability_skips`: `cell_gated_create: false` (the forge's create
   authorizer reserves its own kinds, not the suite's test policy) skips the
-  gated-create, review, steward and clone-authorizer cases;
+  gated-create, review, steward, moderator and clone-authorizer cases;
+  `rooms: false` (no room verbs) skips the rooms suite;
   `ws_role_gated: false` (no second, role-gated WS endpoint) skips the
-  role-gated WebSocket suite.
+  role-gated WebSocket suite. `expected_skips` keeps only the skips no flag
+  explains (the conferral role being the global-only `admin`).
 - **`ws_required_roles: [ROLE_ADMIN]`**: the forge's `/api/ws` upgrade is
   admin-gated (`ws_role_gate`: roleless → 403), so the suites that open sockets
   for accounts they create (`credential_deadline`, `session_cap`,

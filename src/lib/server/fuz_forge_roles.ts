@@ -3,8 +3,9 @@
  *
  * The forge defines no custom roles — it leans on the builtin
  * `admin` / `keeper` tiers — so `create_role_registry([])` yields the
- * `RoleRegistry` the cell grant actions validate role-shaped
- * principals against.
+ * `RoleRegistry` the cell actions validate role-shaped principals against
+ * and the cell-scoped fact route reads its moderator roles from — one
+ * instance for both.
  *
  * @module
  */

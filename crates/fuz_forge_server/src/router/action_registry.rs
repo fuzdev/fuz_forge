@@ -36,7 +36,7 @@ fn mounted_specs(app: &FuzForgeApp) -> Vec<fuz_actions::ActionSpec> {
     // charge them alongside consumer-owned specs — one budget per account.
     specs.extend(app.backend.auth_spec_set(
         Arc::new(fuz_auth::AdminOfferAuthorize),
-        Arc::new(fuz_auth::RoleRegistry::default()),
+        Arc::clone(&app.roles),
     ));
 
     // fuz_forge-specific specs (repo reads + subprocess wrappers + scoped
@@ -51,9 +51,11 @@ fn mounted_specs(app: &FuzForgeApp) -> Vec<fuz_actions::ActionSpec> {
     // calling the per-domain builders too would double-register (mirrors
     // `testing_spine_stub`).
     //
-    // The builtin role registry (role-shaped `cell_grant`s validate against
-    // it — an app role joins it if/when a forge cell-grant cross suite needs
-    // one, mirroring the TS forge config), no data validator, and no grant
+    // The app's builtin role registry (`app.roles`, the instance the auth
+    // spec set and the cell fact route share; role-shaped `cell_grant`s
+    // validate against it — an app role joins it if/when a forge cell-grant
+    // cross suite needs one, mirroring the TS forge config), no data
+    // validator, and no grant
     // authorizers = open grant. The create authorizer reserves the kinds the
     // forge's own routes trust (`repo`, `file`) to the global admin, for
     // `cell_create` and `cell_clone` alike; it accepts no root `policy`, so
@@ -61,7 +63,7 @@ fn mounted_specs(app: &FuzForgeApp) -> Vec<fuz_actions::ActionSpec> {
     // `cell_bundle.ts`.
     specs.extend(fuz_cell_actions::build_cell_spec_set(
         fuz_cell_actions::CellSpecSetOptions::new(
-            Arc::new(fuz_auth::RoleRegistry::default()),
+            Arc::clone(&app.roles),
             Some(Arc::new(
                 crate::cell_create_authorize::ReservedKindCreateAuthorize,
             )),
