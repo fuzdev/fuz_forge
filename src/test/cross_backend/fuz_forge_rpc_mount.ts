@@ -44,8 +44,6 @@ const fuz_forge_stub_deps = {
  */
 const RESOLUTION_ONLY_DAEMON_TOKEN_STATE: DaemonTokenState = {
 	current_token: 'resolution_only',
-	previous_token: null,
-	rotated_at: new Date(0),
 	keeper_account_id: null
 };
 

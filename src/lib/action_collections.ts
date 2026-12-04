@@ -44,6 +44,7 @@ export const ActionSpecs: ActionSpecs = {
 	account_delete: admin_specs.account_delete_action_spec,
 	account_purge: admin_specs.account_purge_action_spec,
 	account_undelete: admin_specs.account_undelete_action_spec,
+	account_lockout_clear: admin_specs.account_lockout_clear_action_spec,
 	app_settings_get: admin_specs.app_settings_get_action_spec,
 	app_settings_update: admin_specs.app_settings_update_action_spec,
 	role_grant_offer_create: role_grant_offer_specs.role_grant_offer_create_action_spec,
@@ -91,6 +92,7 @@ export type ActionSpecs = {
 	readonly account_delete: typeof admin_specs.account_delete_action_spec;
 	readonly account_purge: typeof admin_specs.account_purge_action_spec;
 	readonly account_undelete: typeof admin_specs.account_undelete_action_spec;
+	readonly account_lockout_clear: typeof admin_specs.account_lockout_clear_action_spec;
 	readonly app_settings_get: typeof admin_specs.app_settings_get_action_spec;
 	readonly app_settings_update: typeof admin_specs.app_settings_update_action_spec;
 	readonly role_grant_offer_create: typeof role_grant_offer_specs.role_grant_offer_create_action_spec;
@@ -153,6 +155,7 @@ export interface ActionInputs {
 	account_delete: Infer<typeof admin_specs.account_delete_action_spec.input>;
 	account_purge: Infer<typeof admin_specs.account_purge_action_spec.input>;
 	account_undelete: Infer<typeof admin_specs.account_undelete_action_spec.input>;
+	account_lockout_clear: Infer<typeof admin_specs.account_lockout_clear_action_spec.input>;
 	app_settings_get: Infer<typeof admin_specs.app_settings_get_action_spec.input>;
 	app_settings_update: Infer<typeof admin_specs.app_settings_update_action_spec.input>;
 	role_grant_offer_create: Infer<
@@ -231,6 +234,7 @@ export interface ActionCallInputs {
 	account_delete: InferInput<typeof admin_specs.account_delete_action_spec.input>;
 	account_purge: InferInput<typeof admin_specs.account_purge_action_spec.input>;
 	account_undelete: InferInput<typeof admin_specs.account_undelete_action_spec.input>;
+	account_lockout_clear: InferInput<typeof admin_specs.account_lockout_clear_action_spec.input>;
 	app_settings_get: InferInput<typeof admin_specs.app_settings_get_action_spec.input>;
 	app_settings_update: InferInput<typeof admin_specs.app_settings_update_action_spec.input>;
 	role_grant_offer_create: InferInput<
@@ -305,6 +309,7 @@ export interface ActionOutputs {
 	account_delete: Infer<typeof admin_specs.account_delete_action_spec.output>;
 	account_purge: Infer<typeof admin_specs.account_purge_action_spec.output>;
 	account_undelete: Infer<typeof admin_specs.account_undelete_action_spec.output>;
+	account_lockout_clear: Infer<typeof admin_specs.account_lockout_clear_action_spec.output>;
 	app_settings_get: Infer<typeof admin_specs.app_settings_get_action_spec.output>;
 	app_settings_update: Infer<typeof admin_specs.app_settings_update_action_spec.output>;
 	role_grant_offer_create: Infer<
@@ -478,6 +483,11 @@ export interface ActionEventDatas {
 		'account_undelete',
 		ActionInputs['account_undelete'],
 		ActionOutputs['account_undelete']
+	>;
+	account_lockout_clear: ActionEventRequestResponseData<
+		'account_lockout_clear',
+		ActionInputs['account_lockout_clear'],
+		ActionOutputs['account_lockout_clear']
 	>;
 	app_settings_get: ActionEventRequestResponseData<
 		'app_settings_get',

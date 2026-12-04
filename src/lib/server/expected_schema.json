@@ -33,7 +33,12 @@
 		"scope",
 		"token_hash"
 	],
-	"app_settings": ["id", "open_signup", "updated_at", "updated_by"],
+	"app_settings": [
+		"id",
+		"open_signup",
+		"updated_at",
+		"updated_by"
+	],
 	"audit_log": [
 		"account_id",
 		"actor_id",
@@ -47,8 +52,16 @@
 		"target_account_id",
 		"target_actor_id"
 	],
-	"auth_session": ["account_id", "created_at", "expires_at", "id"],
-	"bootstrap_lock": ["bootstrapped", "id"],
+	"auth_session": [
+		"account_id",
+		"created_at",
+		"expires_at",
+		"id"
+	],
+	"bootstrap_lock": [
+		"bootstrapped",
+		"id"
+	],
 	"cell": [
 		"created_at",
 		"created_by",
@@ -67,7 +80,12 @@
 		"updated_by",
 		"visibility"
 	],
-	"cell_field": ["created_at", "name", "source_id", "target_id"],
+	"cell_field": [
+		"created_at",
+		"name",
+		"source_id",
+		"target_id"
+	],
 	"cell_grant": [
 		"actor_id",
 		"cell_id",
@@ -78,7 +96,12 @@
 		"role",
 		"scope_id"
 	],
-	"cell_item": ["child_id", "created_at", "parent_id", "position"],
+	"cell_item": [
+		"child_id",
+		"created_at",
+		"parent_id",
+		"position"
+	],
 	"cell_proposal": [
 		"base_revision",
 		"cell_id",
@@ -101,9 +124,23 @@
 		"reason",
 		"verdict"
 	],
-	"fact": ["bytes", "content_type", "created_at", "external_url", "hash", "size"],
-	"fact_holder": ["actor_id", "created_at", "hash"],
-	"fact_ref": ["source_hash", "target_hash"],
+	"fact": [
+		"bytes",
+		"content_type",
+		"created_at",
+		"external_url",
+		"hash",
+		"size"
+	],
+	"fact_holder": [
+		"actor_id",
+		"created_at",
+		"hash"
+	],
+	"fact_ref": [
+		"source_hash",
+		"target_hash"
+	],
 	"fuz_forge_api_token_policy": [
 		"api_token_id",
 		"created_at",
@@ -111,8 +148,21 @@
 		"policy_version",
 		"template"
 	],
-	"invite": ["claimed_at", "claimed_by", "created_at", "created_by", "email", "id", "username"],
-	"memo": ["created_at", "fn_id", "input_hash", "output_hash"],
+	"invite": [
+		"claimed_at",
+		"claimed_by",
+		"created_at",
+		"created_by",
+		"email",
+		"id",
+		"username"
+	],
+	"memo": [
+		"created_at",
+		"fn_id",
+		"input_hash",
+		"output_hash"
+	],
 	"role_grant": [
 		"actor_id",
 		"created_at",
@@ -146,5 +196,10 @@
 		"to_account_id",
 		"to_actor_id"
 	],
-	"schema_version": ["applied_at", "name", "namespace", "sequence"]
+	"schema_version": [
+		"applied_at",
+		"name",
+		"namespace",
+		"sequence"
+	]
 }

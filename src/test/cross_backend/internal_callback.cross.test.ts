@@ -445,10 +445,10 @@ describe('only a served repo cell names a hook secret (cross-process, both backe
 		if (!admitted.ok) return;
 
 		// Mounting an authorizer moves one answer: an admitted contribution (a
-		// create under a parent) is born `moderation: 'approved'`, where the
+		// create under a parent) is born `review_state: 'admitted'`, where the
 		// spine's open create leaves it `null`. A root stays unmarked.
-		const root = (admitted.result as { cell: { id: string; moderation: unknown } }).cell;
-		assert.isNull(root.moderation, 'a root carries no moderation marker');
+		const root = (admitted.result as { cell: { id: string; review_state: unknown } }).cell;
+		assert.isNull(root.review_state, 'a root carries no review marker');
 		const child = await cell_create(fixture, headers, {
 			kind: 'note',
 			parent_id: root.id,
@@ -457,9 +457,9 @@ describe('only a served repo cell names a hook secret (cross-process, both backe
 		assert.isTrue(child.ok, `child: ${JSON.stringify(child)}`);
 		if (!child.ok) return;
 		assert.strictEqual(
-			(child.result as { cell: { moderation: unknown } }).cell.moderation,
-			'approved',
-			'a contribution under an authorizer is born approved'
+			(child.result as { cell: { review_state: unknown } }).cell.review_state,
+			'admitted',
+			'a contribution under an authorizer is born admitted'
 		);
 	});
 

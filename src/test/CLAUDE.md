@@ -338,7 +338,7 @@ stated in that file, never as a backend branch:
   `actor_lookup` (no resolver mounted).
 - **capability skips**: `cell_gated_create: false` (the forge's create
   authorizer reserves its own kinds, not the suite's test policy) skips the
-  gated-create, moderation, steward and clone-authorizer cases;
+  gated-create, review, steward and clone-authorizer cases;
   `ws_role_gated: false` (no second, role-gated WS endpoint) skips the
   role-gated WebSocket suite.
 - **`ws_required_roles: [ROLE_ADMIN]`**: the forge's `/api/ws` upgrade is

@@ -213,7 +213,9 @@ const create_fuz_forge_mount_actions = (
 	// these queue their closes through `ctx.deps.connection_closer` — both hold
 	// every WS registry `create_app_server` mounts, so a revocation closes its
 	// sockets (and the audit streams) once the transaction commits.
-	...create_standard_rpc_actions(ctx.deps),
+	...create_standard_rpc_actions(ctx.deps, {
+		login_account_rate_limiter: ctx.login_account_rate_limiter
+	}),
 	// Full unified cell surface (CRUD + grant ACL + field/item relations
 	// + per-cell audit). The forge's repos/files read the de-hubbed cell
 	// table directly; these generic verbs round out the consumer.

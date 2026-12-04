@@ -1,5 +1,5 @@
 /**
- * Tests for the forge's create authorizer — the reserved-kind predicate and its
+ * Tests for the forge's contribution authorizer — the reserved-kind predicate and its
  * wiring over the caller's global `admin` grant.
  *
  * @module
@@ -7,7 +7,10 @@
 
 import { assert, test, describe } from 'vitest';
 import type { RequestActorContext } from '@fuzdev/fuz_app/auth/request_context.ts';
-import type { CellCreateAuthorizeInput } from '@fuzdev/fuz_app/auth/cell_actions.ts';
+import type {
+	CellContributionAuthorizeInput,
+	CellContributionOp
+} from '@fuzdev/fuz_app/auth/cell_contribution_authorize.ts';
 import type { ActionContext } from '@fuzdev/fuz_app/actions/action_types.ts';
 
 import {
@@ -52,7 +55,11 @@ describe('reserved_kind_create_authorize', () => {
 			role_grants: grants.map((g) => ({ expires_at: null, revoked_at: null, ...g }))
 		}) as unknown as RequestActorContext;
 
-	const input = (kind: string | null): CellCreateAuthorizeInput => ({
+	const input = (
+		kind: string | null,
+		op: CellContributionOp = 'create'
+	): CellContributionAuthorizeInput => ({
+		op,
 		kind,
 		data: {},
 		parent_id: null,
@@ -69,7 +76,7 @@ describe('reserved_kind_create_authorize', () => {
 			await reserved_kind_create_authorize.authorize(auth, input('repo'), ctx),
 			{
 				allow: true,
-				moderation_required: false
+				review_required: false
 			}
 		);
 	});
@@ -88,14 +95,30 @@ describe('reserved_kind_create_authorize', () => {
 		}
 	});
 
-	test('a roleless caller creates any other kind, unmoderated', async () => {
+	test('a roleless caller creates any other kind, unreviewed', async () => {
 		assert.deepStrictEqual(
 			await reserved_kind_create_authorize.authorize(context([]), input('note'), ctx),
-			{ allow: true, moderation_required: false }
+			{ allow: true, review_required: false }
 		);
 		assert.deepStrictEqual(
 			await reserved_kind_create_authorize.authorize(context([]), input('repo'), ctx),
 			{ allow: false }
 		);
+	});
+
+	test('an edit is answered as a create of the same kind', async () => {
+		for (const [grants, kind] of [
+			[[{ role: 'admin', scope_id: null }], 'repo'],
+			[[], 'note'],
+			[[], 'repo'],
+			[[], null]
+		] as const) {
+			const auth = context([...grants]);
+			assert.deepStrictEqual(
+				await reserved_kind_create_authorize.authorize(auth, input(kind, 'edit'), ctx),
+				await reserved_kind_create_authorize.authorize(auth, input(kind, 'create'), ctx),
+				JSON.stringify({ grants, kind })
+			);
+		}
 	});
 });

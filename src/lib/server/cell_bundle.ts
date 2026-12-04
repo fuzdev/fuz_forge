@@ -8,27 +8,31 @@
  * Delegates to fuz_app's `create_all_cell_actions` so the forge can't drift
  * from the upstream cell surface (a new cell verb lands here automatically);
  * this wrapper role-binds the bundle to `fuz_forge_roles` and mounts
- * `reserved_kind_create_authorize`, which keeps the `repo` and `file` kinds the
- * global admin's to create (`fuz_forge_cell_create_authorize.ts`). Twin:
+ * `reserved_kind_create_authorize` as the contribution authorizer, which
+ * keeps the `repo` and `file` kinds the global admin's to create
+ * (`fuz_forge_cell_create_authorize.ts`). Twin:
  * `router/action_registry.rs`.
  *
  * @module
  */
 
 import type { RpcAction } from '@fuzdev/fuz_app/actions/action_types.ts';
-import { create_all_cell_actions } from '@fuzdev/fuz_app/auth/all_cell_actions.ts';
+import {
+	create_all_cell_actions,
+	type AllCellActionDeps
+} from '@fuzdev/fuz_app/auth/all_cell_actions.ts';
 
 import { fuz_forge_roles } from './fuz_forge_roles.ts';
 import { reserved_kind_create_authorize } from './fuz_forge_cell_create_authorize.ts';
 
 /**
  * Assemble the unified-cell action bundle for `deps` (the `{log, audit}` set),
- * role-bound to the forge, with the forge's create authorizer mounted.
+ * role-bound to the forge, with the forge's contribution authorizer mounted.
  */
 export const create_cell_bundle_actions = (
-	deps: Parameters<typeof create_all_cell_actions>[0]
+	deps: Omit<AllCellActionDeps, 'authorize_contribution'>
 ): Array<RpcAction> =>
 	create_all_cell_actions(
-		{ ...deps, authorize_create: reserved_kind_create_authorize },
+		{ ...deps, authorize_contribution: reserved_kind_create_authorize },
 		{ roles: fuz_forge_roles }
 	);

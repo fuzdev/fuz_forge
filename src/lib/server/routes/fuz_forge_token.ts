@@ -161,6 +161,7 @@ export const create_fuz_forge_token_rpc_actions = (
 				const evicted = await query_api_token_enforce_limit(
 					tx_deps,
 					ctx.auth.account.id,
+					token_id,
 					DEFAULT_MAX_TOKENS
 				);
 				for (const api_token_id of evicted) {

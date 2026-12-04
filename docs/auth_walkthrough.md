@@ -56,7 +56,7 @@ fuz_forge operations dispatch through `/api/rpc` (HTTP) and `/api/ws` (WebSocket
 - [ ] The `admin` role grants all of the above
 - [ ] Session-only RPCs (`fuz_forge_repo_rotate_secret`, `fuz_forge_token_create_scoped`, `fuz_forge_token_policy_list`) reject bearer/api-token callers with 403 `credential_type_required` + `required_credential_types: ['session']`, even when the account has `admin`
 - [ ] Unauthenticated requests get 401 on protected `/api/*` routes (public endpoints: `/health`, `/ready`, `/api/account/status`, `/api/account/login`, `/api/account/signup`, `/api/account/bootstrap`; on `/api/rpc`, the generic cell bundle's reads (`cell_get`, `cell_list`, …) and `peer/ping` also answer anonymous callers)
-- [ ] A non-admin `cell_create` or `cell_clone` of a `repo` or `file` cell gets 403 `cell_create_forbidden` — those kinds are the forge's own (repos and file-store entries); every other kind stays open to any account; a child created under a root with the authorizer mounted is born `moderation: approved`, so the root's owner can reject it with `cell_moderate`
+- [ ] A non-admin `cell_create` or `cell_clone` of a `repo` or `file` cell gets 403 `cell_create_forbidden` — those kinds are the forge's own (repos and file-store entries); every other kind stays open to any account; a child created under a root with the authorizer mounted is born `review_state: admitted`, so the root's owner can reject it with `cell_review`
 - [ ] `/api/ws` WebSocket upgrade requires authentication (cookie session or bearer token) and the `admin` role; per-action `admin` is still enforced on each dispatched message
 
 ## API tokens (bearer)

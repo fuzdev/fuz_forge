@@ -410,7 +410,7 @@ pub(super) async fn handle_upload(
             Some(&cell_path),
             None, // parent_id — files are unparented (no containment tree)
             None, // root_id
-            None, // moderation — not a gated contribution
+            None, // review_state — not a gated contribution
             None, // policy
             Some(actor_id),
         )
