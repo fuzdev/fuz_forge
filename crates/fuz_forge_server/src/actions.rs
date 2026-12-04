@@ -81,7 +81,7 @@ use crate::handlers;
 /// ```ignore
 /// let specs = build_account_specs(audit, closer)
 ///     .into_iter()
-///     .chain(build_admin_specs(audit, closer, roles))
+///     .chain(build_admin_specs(audit, closer, roles, login_account_rate_limiter))
 ///     .chain(PROTOCOL_ACTION_SPECS.iter().map(...))
 ///     .chain(fuz_forge_action_specs::all(&app))
 ///     .collect();
