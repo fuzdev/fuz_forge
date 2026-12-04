@@ -436,11 +436,12 @@ pub fn fuz_forge_token_create_scoped(
         // The account's tokens count toward one cap, however they were
         // minted. The evicted rows are deleted here; their connections close
         // only after the commit, as the spine's mint closes them.
-        let evicted = query_api_token_enforce_limit(tx, &account_id, DEFAULT_MAX_TOKENS)
-            .await
-            .map_err(|e| {
-                internal_error_with_source("fuz_forge_token_create_scoped: token cap", &e)
-            })?;
+        let evicted =
+            query_api_token_enforce_limit(tx, &account_id, &generated.id, DEFAULT_MAX_TOKENS)
+                .await
+                .map_err(|e| {
+                    internal_error_with_source("fuz_forge_token_create_scoped: token cap", &e)
+                })?;
         let closer = app.backend.connection_closer();
         for token_id in evicted {
             ctx.post_commit_effects
