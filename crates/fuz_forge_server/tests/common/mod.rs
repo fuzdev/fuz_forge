@@ -14,6 +14,8 @@
     reason = "test helpers outside `#[test]` fns panic on a failed setup or check"
 )]
 
+pub mod files;
+
 use fuz_forge_server::router::fuz_forge_migration_namespaces;
 use fuz_testing::{TestDb, TestEngine, TestingDbOptions, fresh_test_db};
 

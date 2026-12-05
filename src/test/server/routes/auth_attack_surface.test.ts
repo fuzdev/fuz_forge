@@ -19,13 +19,18 @@ import {
 	resolve_fuz_forge_fixture_path
 } from './auth_attack_surface_helpers.ts';
 
-// The surface spec wires the file-store routes over the throwing `stub` query
-// deps, so in "correct auth passes guard" their handlers reach the stub past
-// the guard and answer the 500 — the harness asserts only the gates' statuses
-// there, by design.
+// The surface spec wires the file-store routes over the throwing `stub` deps,
+// so in "correct auth passes guard" their handlers reach a stub past the guard
+// and answer the 500 — the harness asserts only the gates' statuses there, by
+// design. The upload reaches the stub fact store first (it streams before any
+// cell read), the others the stub query deps.
 allow_logged_error(
 	"Unhandled handler error Error: Throwing stub 'stub' — unexpected access to 'db'.",
 	'the file-store handlers run on the stub deps once the guard passes'
+);
+allow_logged_error(
+	"Unhandled handler error Error: Throwing stub 'stub' — unexpected access to 'put_stream'.",
+	'the file upload streams into the stub fact store once the guard passes'
 );
 
 describe_standard_attack_surface_tests({

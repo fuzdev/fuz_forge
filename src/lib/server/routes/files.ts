@@ -15,10 +15,29 @@
  * fact may land on disk, and a stream must not hold a connection). The cell
  * write that follows — the upload's create or update, the delete's soft-delete
  * — runs in a transaction of its own (`transaction_with_post_commit_rollback`),
- * so the spine's pre-commit role snapshot reconfirm holds it to the admin
- * grants the route was admitted on: a revoke that commits while the upload
- * streams refuses the cell write 403 `role_revoked`, and the fact it streamed
- * is left unreferenced, as a refused upload's always is.
+ * so the spine's pre-commit role snapshot reconfirm holds it to the authority
+ * the route was admitted on: a revoke that commits while the upload streams
+ * refuses the cell write 403 `role_revoked`, and the fact it streamed is left
+ * unreferenced, as a refused upload's always is.
+ *
+ * ## Concurrency
+ *
+ * The cell is read inside the write's transaction, never before the stream, so
+ * a write is decided against the cell as it stands when it lands. An upload
+ * reads the cell by path and answers `unchanged` (same hash, no write), updates
+ * it, or creates it — and creates it as well when its update matches no row
+ * because a delete committed since the read: the read takes no lock (one
+ * engine has no row locks), so nothing holds the row between the two. Two
+ * first uploads of one name can both read no cell, and with no row there is
+ * nothing to lock on any engine: the second create fails on the live-path
+ * unique index, and the upload retries once in a fresh transaction, which
+ * reads the winner's cell and updates it or answers `unchanged`. A second
+ * conflict answers 409 `cell_path_taken`. A delete reads and soft-deletes in
+ * one transaction, and answers 404 `file_not_found` when the read finds no
+ * cell or the delete matches no row (a concurrent delete won). Every
+ * transaction that commits ends with the role snapshot reconfirm, whatever it
+ * wrote; one rolled back on a lost create commits nothing and skips it.
+ * The Rust twin does the same.
  *
  * ## Authority
  *
@@ -56,9 +75,14 @@ import {
 	REST_TOKEN_SCOPE_REQUIRED,
 	rest_error
 } from '@fuzdev/fuz_app/http/error_schemas.ts';
-import { ActingActor } from '@fuzdev/fuz_app/primitive_schemas.ts';
+import { ActingActor, type Uuid } from '@fuzdev/fuz_app/primitive_schemas.ts';
 import type { QueryDeps } from '@fuzdev/fuz_app/db/query_deps.ts';
-import { transaction_with_post_commit_rollback } from '@fuzdev/fuz_app/http/pending_effects.ts';
+import {
+	transaction_with_post_commit_rollback,
+	type RequestEffectsContext
+} from '@fuzdev/fuz_app/http/pending_effects.ts';
+import { is_pg_unique_violation } from '@fuzdev/fuz_app/db/pg_error.ts';
+import { ERROR_CELL_PATH_TAKEN } from '@fuzdev/fuz_app/auth/cell_action_specs.ts';
 import type { JsonObject } from '@fuzdev/fuz_util/json.ts';
 import type { AsyncSemaphore } from '@fuzdev/fuz_util/async.ts';
 import type { Logger } from '@fuzdev/fuz_util/log.ts';
@@ -112,6 +136,13 @@ export const REST_FILE_TOO_LARGE = rest_error(413, ERROR_PAYLOAD_TOO_LARGE, { me
 
 /** An upload the fact-store volume can't hold, at 507. */
 export const REST_STORAGE_FULL = rest_error(507, ERROR_STORAGE_FULL);
+
+/**
+ * An upload whose create lost the file's path to concurrent writers twice —
+ * the first conflict is retried (module doc §Concurrency) — at 409, the
+ * spine's `cell_path_taken` code.
+ */
+export const REST_CELL_PATH_TAKEN = rest_error(409, ERROR_CELL_PATH_TAKEN);
 
 /** The answer to a file-store miss, the body every per-file route shares. */
 const file_not_found = (): RouteFailOf<typeof REST_FILE_NOT_FOUND> =>
@@ -262,7 +293,8 @@ export const create_file_route_specs = (deps: FileRoutesDeps): Array<RouteSpec> 
 				REST_TOKEN_SCOPE_REQUIRED,
 				REST_FORBIDDEN,
 				REST_FILE_TOO_LARGE,
-				REST_STORAGE_FULL
+				REST_STORAGE_FULL,
+				REST_CELL_PATH_TAKEN
 			],
 			// The fact-store and cell writes can't share a single PG transaction
 			// (the fact bytes may land on a different substrate, and the stream
@@ -333,15 +365,6 @@ export const create_file_route_specs = (deps: FileRoutesDeps): Array<RouteSpec> 
 					const content_type = infer_content_type(filename);
 					const cell_path = file_cell_path(filename);
 
-					// Look up the existing cell before streaming so the post-stream
-					// blake3 decides Created / Updated / Unchanged. The hash isn't known
-					// until the stream ends, so (unlike a buffering handler) an
-					// unchanged re-upload streams-then-dedups rather than
-					// short-circuiting up front — the CAS dedups the bytes; only the
-					// cell write is skipped.
-					const existing = await query_cell_get_by_path(query_deps, cell_path);
-					const existing_data = existing ? narrow_file_cell_data(existing.data) : null;
-
 					// Stream the body into the fact store: bounded memory,
 					// content-addressed, cap enforced mid-stream. An absent body (e.g. a
 					// GET-shaped request) is treated as an empty upload → 400 below.
@@ -372,48 +395,32 @@ export const create_file_route_specs = (deps: FileRoutesDeps): Array<RouteSpec> 
 					}
 
 					const blake3_hash = outcome.hash.slice(FACT_HASH_PREFIX.length);
-
-					// Idempotent: identical bytes → no cell write (the fact deduped).
-					if (existing_data?.blake3 === outcome.hash) {
-						return route_ok({
-							filename,
-							blake3_hash,
-							size_bytes: outcome.size,
-							content_type,
-							status: 'unchanged'
-						});
-					}
-
 					const cell_data: FileCellData = {
 						content_type,
 						size: outcome.size,
 						blake3: outcome.hash
 					};
 
-					// The cell write in a transaction of its own, so the spine's
-					// role snapshot reconfirm runs last before its commit: an admin
+					// The cell write in a transaction of its own, decided against the
+					// cell as it stands inside it (module doc §Concurrency), so the
+					// spine's role snapshot reconfirm runs last before its commit: a
 					// grant revoked while the body streamed refuses it.
-					const status = await transaction_with_post_commit_rollback(
-						route,
-						async (tx_ctx): Promise<'created' | 'updated'> => {
-							if (existing) {
-								await query_cell_update(tx_ctx, existing.id, {
-									data: cell_data,
-									updated_by: actor_id
-								});
-								return 'updated';
-							}
-							await query_cell_create(tx_ctx, {
-								path: cell_path,
-								data: cell_data,
-								// `kind` is the write-once top-level `cell.kind` column — not a
-								// `data` field (a `kind` inside `data` is rejected upstream).
-								kind: 'file',
-								created_by: actor_id
-							});
-							return 'created';
+					const write_cell = (tx_ctx: RequestEffectsContext): Promise<UploadStatus> =>
+						write_file_cell(tx_ctx, cell_path, cell_data, actor_id);
+					let status: UploadStatus;
+					try {
+						status = await transaction_with_post_commit_rollback(route, write_cell);
+					} catch (err) {
+						if (!is_pg_unique_violation(err)) throw err;
+						// a concurrent upload created the path first: once more, in a
+						// fresh transaction, which reads the winner's cell
+						try {
+							status = await transaction_with_post_commit_rollback(route, write_cell);
+						} catch (retry_err) {
+							if (!is_pg_unique_violation(retry_err)) throw retry_err;
+							return route_fail(REST_CELL_PATH_TAKEN);
 						}
-					);
+					}
 
 					return route_ok({
 						filename,
@@ -606,24 +613,67 @@ export const create_file_route_specs = (deps: FileRoutesDeps): Array<RouteSpec> 
 				);
 				if (denied) return denied;
 
-				const cell = await query_cell_get_by_path(query_deps, file_cell_path(filename));
-				if (!cell) {
-					return file_not_found();
-				}
-
-				// Soft-delete the cell; the fact is intentionally left in the
-				// store (the forge runs no sweep of unreferenced facts).
-				// The soft-delete runs in a transaction of its own, so the role
-				// snapshot reconfirm holds it to the admin grant it was admitted on.
+				// Read and soft-delete in one transaction, which the role snapshot
+				// reconfirm closes: no cell, or a delete that matches no row (a
+				// concurrent delete won), is a miss (module doc §Concurrency). The
+				// fact is intentionally left in the store (the forge runs no sweep
+				// of unreferenced facts).
 				const actor_id = route.auth.actor.id;
-				await transaction_with_post_commit_rollback(route, (tx_ctx) =>
-					query_cell_delete(tx_ctx, cell.id, { deleted_by: actor_id })
-				);
+				const deleted = await transaction_with_post_commit_rollback(route, async (tx_ctx) => {
+					const cell = await query_cell_get_by_path(tx_ctx, file_cell_path(filename));
+					return cell !== null && query_cell_delete(tx_ctx, cell.id, { deleted_by: actor_id });
+				});
+				if (!deleted) return file_not_found();
 
 				return route_ok({ deleted: true, filename });
 			}
 		})
 	];
+};
+
+/** What an upload did to its file's cell. */
+type UploadStatus = 'created' | 'updated' | 'unchanged';
+
+/**
+ * An upload's cell write, in its transaction: read the cell at `cell_path` as
+ * it stands there, then answer `unchanged` on the same hash (no write), update
+ * it, or create it — a create as well when the update matches no row, a
+ * delete having committed since the read. A create that loses the path to a
+ * concurrent upload throws the unique violation, for the caller's retry
+ * (module doc §Concurrency).
+ *
+ * @param tx_ctx - the write's transaction
+ * @param cell_path - the file's `files/<filename>` cell path
+ * @param cell_data - the uploaded file's cell data
+ * @param actor_id - the acting admin, stamped on the write
+ * @returns what the write did
+ * @throws Error the create's unique violation when the path was taken concurrently
+ */
+const write_file_cell = async (
+	tx_ctx: RequestEffectsContext,
+	cell_path: string,
+	cell_data: FileCellData,
+	actor_id: Uuid
+): Promise<UploadStatus> => {
+	const existing = await query_cell_get_by_path(tx_ctx, cell_path);
+	if (existing) {
+		// Idempotent: identical bytes → no cell write (the fact deduped).
+		if (narrow_file_cell_data(existing.data)?.blake3 === cell_data.blake3) return 'unchanged';
+		const updated = await query_cell_update(tx_ctx, existing.id, {
+			data: cell_data,
+			updated_by: actor_id
+		});
+		if (updated) return 'updated';
+	}
+	await query_cell_create(tx_ctx, {
+		path: cell_path,
+		data: cell_data,
+		// `kind` is the write-once top-level `cell.kind` column — not a `data`
+		// field (a `kind` inside `data` is rejected upstream).
+		kind: 'file',
+		created_by: actor_id
+	});
+	return 'created';
 };
 
 /**

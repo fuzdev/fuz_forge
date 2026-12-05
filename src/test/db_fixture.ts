@@ -54,11 +54,15 @@ export const TRUNCATE_TABLES = [
  * set, each `create()` on a `fuz_testing_fuz_forge_*` database it drops on
  * `close()`.
  */
+const pg_factory = create_pg_factory(
+	init_fuz_forge_schema,
+	process.env[FUZ_TEST_POSTGRES_URL_ENV],
+	{ suite: 'fuz_forge' }
+);
+
 export const db_factories: Array<DbFactory> = [
 	create_default_db_factory(init_fuz_forge_schema),
-	create_pg_factory(init_fuz_forge_schema, process.env[FUZ_TEST_POSTGRES_URL_ENV], {
-		suite: 'fuz_forge'
-	})
+	pg_factory
 ];
 
 log_db_factory_status(db_factories);
@@ -90,3 +94,11 @@ log_db_factory_status(db_factories);
  * ```
  */
 export const describe_db = create_describe_db(db_factories, TRUNCATE_TABLES);
+
+/**
+ * `describe_db` on Postgres alone, skipped unless `FUZ_TEST_POSTGRES_URL` is
+ * set — for a test that needs two connections at once, a write committed on
+ * the pool while a request's transaction is open, which the single-connection
+ * pglet-wasm engine refuses.
+ */
+export const describe_pg = create_describe_db(pg_factory, TRUNCATE_TABLES);

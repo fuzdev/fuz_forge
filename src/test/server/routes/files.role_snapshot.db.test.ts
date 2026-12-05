@@ -13,12 +13,13 @@
  * itself reads the acting actor's own grants, so a persona without `admin` is
  * refused beside an admin sibling.
  *
- * The revoke lands through a seam each route already crosses between
- * admission and the cell write: the upload's `put_stream` (the injected fact
- * store), and the delete's cell lookup (the injected `query_deps`, a `Db` over
- * the same client that revokes after the lookup answers). The revoke commits
- * before the cell write's transaction opens, so no row-lock contention is
- * needed and the suite runs on every driver.
+ * The revoke lands through the file store's seams (`files_seams.ts`): the
+ * upload's after its bytes are stored, and the delete's as its write
+ * transaction is asked for — each after admission and before that transaction
+ * opens, so no row-lock contention is needed and both run on every driver. A
+ * second delete case commits its revoke after the in-transaction cell read,
+ * while the delete's transaction is open, which needs a second connection, so
+ * it runs on Postgres alone.
  *
  * @module
  */
@@ -30,24 +31,16 @@ import { join } from 'node:path';
 
 import { assert, test, beforeAll, afterAll } from 'vitest';
 import { ROLE_ADMIN } from '@fuzdev/fuz_app/auth/role_schema.ts';
-import { create_test_app, type TestApp } from '@fuzdev/fuz_app/testing/test_app.ts';
 import { create_test_extra_actor } from '@fuzdev/fuz_app/testing/db_entities.ts';
-import { create_node_runtime } from '@fuzdev/fuz_app/runtime/node.ts';
-import type { AppServerContext } from '@fuzdev/fuz_app/server/app_server_context.ts';
-import { Db } from '@fuzdev/fuz_app/db/db.ts';
-import type { QueryDeps } from '@fuzdev/fuz_app/db/query_deps.ts';
-import { PgFactStore } from '@fuzdev/fuz_app/db/fact_store.ts';
 import { query_cell_get_by_path } from '@fuzdev/fuz_app/db/cell_queries.ts';
 import { ERROR_ROLE_REVOKED } from '@fuzdev/fuz_app/http/error_schemas.ts';
-import { Logger } from '@fuzdev/fuz_util/log.ts';
 
-import { FUZ_FORGE_SESSION_COOKIE_NAME } from '#lib/server/routes/account.ts';
-import { create_fuz_forge_app_route_specs } from '#lib/server/routes/fuz_forge_route_specs.ts';
+import type { TestApp } from '@fuzdev/fuz_app/testing/test_app.ts';
+import type { Db } from '@fuzdev/fuz_app/db/db.ts';
 
-import { describe_db } from '../../db_fixture.ts';
-import { test_file_route_deps, test_audit_sse_deps } from './fuz_forge_test_helpers.ts';
+import { describe_db, describe_pg } from '../../db_fixture.ts';
+import { build_seamed_files_app, FILES_PATH, type FileSeam } from './files_seams.ts';
 
-const FILES_PATH = '/api/fuz_forge/files';
 const FILE_ROUTE_PATTERN = `${FILES_PATH}/:filename{.+}`;
 
 let disk_root: string;
@@ -60,80 +53,6 @@ beforeAll(async () => {
 afterAll(async () => {
 	if (disk_root) await rm(disk_root, { recursive: true, force: true });
 });
-
-const runtime = create_node_runtime([]);
-const log = new Logger('test-files-role-snapshot', { level: 'off' });
-
-/** Where a seam fires: after the upload's `put_stream`, or after a file-cell lookup. */
-type SeamPoint = 'put_stream' | 'cell_lookup';
-
-/** The seam the test arms: run once, between the route's admission and its cell write. */
-interface RevokeSeam {
-	at: SeamPoint;
-	armed: (() => Promise<void>) | null;
-}
-
-const fire = async (seam: RevokeSeam, point: SeamPoint): Promise<void> => {
-	if (seam.at !== point) return;
-	const revoke = seam.armed;
-	seam.armed = null;
-	if (revoke) await revoke();
-};
-
-/**
- * The forge app with its file store's two seams: `put_stream` fires after the
- * bytes are stored, and the files' `query_deps` fires after the file-cell lookup.
- */
-const build_test_app = async (get_db: () => Db, seam: RevokeSeam): Promise<TestApp> => {
-	const create_route_specs = (ctx: AppServerContext) => {
-		const query_deps: QueryDeps = { db: ctx.deps.db };
-		const fact_store = new PgFactStore({ deps: query_deps, disk_root, fs: runtime, log });
-		const put_stream = fact_store.put_stream.bind(fact_store);
-		fact_store.put_stream = async (...args) => {
-			const outcome = await put_stream(...args);
-			await fire(seam, 'put_stream');
-			return outcome;
-		};
-		const pool = ctx.deps.db;
-		const seamed_db = new Db({
-			client: {
-				query: async (text, values) => {
-					const result = await pool.client.query(text, values);
-					if (/FROM cell\s+WHERE path = \$1/.test(text)) await fire(seam, 'cell_lookup');
-					return result as never;
-				}
-			},
-			transaction: (fn) => pool.transaction(fn)
-		});
-		return create_fuz_forge_app_route_specs(ctx, {
-			audit_sse: test_audit_sse_deps(),
-			fuz_forge: { runtime, query_deps, seed_from_allow_private_hosts: false, log },
-			files: test_file_route_deps({
-				query_deps: { db: seamed_db },
-				max_upload_bytes: 16 * 1024 * 1024,
-				fact_store
-			}),
-			repo_git: { runtime, query_deps, spawn_streaming: undefined, log },
-			repo_internal: {
-				query_deps,
-				broadcast: {
-					fuz_forge_run_created: async () => undefined,
-					fuz_forge_run_updated: async () => undefined,
-					fuz_forge_repo_updated: async () => undefined
-				} as never,
-				log
-			},
-			version: '0.0.0-test',
-			get_uptime_ms: () => 0,
-			facts_dir: disk_root
-		});
-	};
-	return create_test_app({
-		session_cookie_name: FUZ_FORGE_SESSION_COOKIE_NAME,
-		create_route_specs,
-		db: get_db()
-	});
-};
 
 /** The admin actor's active grant of `role` and a revoke of it, as a spine writes one. */
 const prepare_revoke = async (
@@ -180,8 +99,8 @@ const OTHER_ROLE = 'participant';
 describe_db("file store mutations held to the acting actor's role snapshot", (get_db) => {
 	test('an upload whose admin grant is revoked while it streams is refused 403 role_revoked, no cell', async () => {
 		const db = get_db();
-		const seam: RevokeSeam = { at: 'put_stream', armed: null };
-		const test_app = await build_test_app(get_db, seam);
+		const seam: FileSeam = { at: 'put_stream', armed: null };
+		const test_app = await build_seamed_files_app(db, disk_root, seam);
 		const admin = await test_app.create_account({ roles: [ROLE_ADMIN] });
 		const { grant_id, revoke } = await prepare_revoke(db, test_app, admin);
 
@@ -222,8 +141,8 @@ describe_db("file store mutations held to the acting actor's role snapshot", (ge
 		// only the `admin` one the role gate read — the Rust twin's
 		// `an_upload_across_a_revoke_of_another_grant_of_the_acting_actor_is_refused`
 		const db = get_db();
-		const seam: RevokeSeam = { at: 'put_stream', armed: null };
-		const test_app = await build_test_app(get_db, seam);
+		const seam: FileSeam = { at: 'put_stream', armed: null };
+		const test_app = await build_seamed_files_app(db, disk_root, seam);
 		const admin = await test_app.create_account({ roles: [ROLE_ADMIN] });
 		await db.query(`INSERT INTO role_grant (actor_id, role) VALUES ($1, $2)`, [
 			admin.actor.id,
@@ -262,10 +181,10 @@ describe_db("file store mutations held to the acting actor's role snapshot", (ge
 		]);
 	});
 
-	test('a delete whose admin grant is revoked after its lookup is refused 403 role_revoked, the cell kept', async () => {
+	test('a delete whose admin grant is revoked before its write transaction opens is refused 403 role_revoked, the cell kept', async () => {
 		const db = get_db();
-		const seam: RevokeSeam = { at: 'cell_lookup', armed: null };
-		const test_app = await build_test_app(get_db, seam);
+		const seam: FileSeam = { at: 'transaction_open', armed: null };
+		const test_app = await build_seamed_files_app(db, disk_root, seam);
 		const admin = await test_app.create_account({ roles: [ROLE_ADMIN] });
 
 		const bytes = new TextEncoder().encode('kept across a revoke');
@@ -305,13 +224,61 @@ describe_db("file store mutations held to the acting actor's role snapshot", (ge
 			}
 		]);
 	});
+	test('an identical re-upload by an admin revoked while it streams is refused 403 role_revoked', async () => {
+		// the `unchanged` answer commits its transaction too, so it is held to
+		// the snapshot as a write is — it answered 200 before the cell read moved
+		// into the transaction
+		const db = get_db();
+		const seam: FileSeam = { at: 'put_stream', armed: null };
+		const test_app = await build_seamed_files_app(db, disk_root, seam);
+		const admin = await test_app.create_account({ roles: [ROLE_ADMIN] });
+		const bytes = new TextEncoder().encode('the same bytes twice');
+		const send = (): Promise<Response> =>
+			Promise.resolve(
+				test_app.app.request(`${FILES_PATH}/same.txt`, {
+					method: 'POST',
+					headers: admin.create_session_headers({
+						'Content-Type': 'application/octet-stream',
+						'Content-Length': String(bytes.length)
+					}),
+					body: bytes as unknown as BodyInit
+				})
+			);
+		assert.strictEqual((await send()).status, 200);
+		const before = await query_cell_get_by_path({ db }, 'files/same.txt');
+		assert.ok(before);
+
+		const { grant_id, revoke } = await prepare_revoke(db, test_app, admin);
+		seam.armed = revoke;
+		const res = await send();
+		assert.isNull(seam.armed, 'the seam fired');
+		const body = await res.json();
+		assert.strictEqual(res.status, 403, JSON.stringify(body));
+		assert.deepStrictEqual(body, { error: ERROR_ROLE_REVOKED });
+		assert.deepStrictEqual(
+			await query_cell_get_by_path({ db }, 'files/same.txt'),
+			before,
+			'the cell is as it was'
+		);
+		assert.deepStrictEqual(await refusal_rows(db), [
+			{
+				outcome: 'failure',
+				account_id: admin.account.id,
+				metadata: {
+					surface: 'route',
+					name: `POST ${FILE_ROUTE_PATTERN}`,
+					revoked_grant_ids: [grant_id]
+				}
+			}
+		]);
+	});
 
 	test('a persona without admin is refused 403 beside an admin sibling, and the sibling acts', async () => {
 		// the role gate reads the resolved acting actor's own grants — the Rust
 		// twin's `a_persona_without_admin_is_refused_though_a_sibling_holds_it`
 		const db = get_db();
-		const seam: RevokeSeam = { at: 'put_stream', armed: null };
-		const test_app = await build_test_app(get_db, seam);
+		const seam: FileSeam = { at: 'put_stream', armed: null };
+		const test_app = await build_seamed_files_app(db, disk_root, seam);
 		const admin = await test_app.create_account({ roles: [ROLE_ADMIN] });
 		const persona = await create_test_extra_actor(db, admin.account.id, 'persona');
 		const send = (method: string, filename: string, acting: string): Promise<Response> =>
@@ -339,5 +306,53 @@ describe_db("file store mutations held to the acting actor's role snapshot", (ge
 		assert.ok(cell);
 		assert.isNull(cell.deleted_at);
 		assert.deepStrictEqual(await refusal_rows(db), []);
+	});
+});
+
+// The delete's seam commits a revoke on the pool while its transaction is open,
+// which needs a second connection: Postgres only.
+describe_pg('a file delete across a revoke of its role snapshot', (get_db) => {
+	test('a delete whose admin grant is revoked after its lookup is refused 403 role_revoked, the cell kept', async () => {
+		const db = get_db();
+		const seam: FileSeam = { at: 'cell_lookup', armed: null };
+		const test_app = await build_seamed_files_app(db, disk_root, seam);
+		const admin = await test_app.create_account({ roles: [ROLE_ADMIN] });
+
+		const bytes = new TextEncoder().encode('kept across a revoke');
+		const uploaded = await test_app.app.request(`${FILES_PATH}/kept.txt`, {
+			method: 'POST',
+			headers: admin.create_session_headers({
+				'Content-Type': 'application/octet-stream',
+				'Content-Length': String(bytes.length)
+			}),
+			body: bytes as unknown as BodyInit
+		});
+		assert.strictEqual(uploaded.status, 200);
+
+		const { grant_id, revoke } = await prepare_revoke(db, test_app, admin);
+		seam.armed = revoke;
+		const res = await test_app.app.request(`${FILES_PATH}/kept.txt`, {
+			method: 'DELETE',
+			headers: admin.create_session_headers()
+		});
+		assert.isNull(seam.armed, 'the seam fired');
+		const body = await res.json();
+		assert.strictEqual(res.status, 403, JSON.stringify(body));
+		assert.deepStrictEqual(body, { error: ERROR_ROLE_REVOKED });
+
+		const cell = await query_cell_get_by_path({ db }, 'files/kept.txt');
+		assert.ok(cell, 'the soft-delete rolled back');
+		assert.isNull(cell.deleted_at);
+		assert.deepStrictEqual(await refusal_rows(db), [
+			{
+				outcome: 'failure',
+				account_id: admin.account.id,
+				metadata: {
+					surface: 'route',
+					name: `DELETE ${FILE_ROUTE_PATTERN}`,
+					revoked_grant_ids: [grant_id]
+				}
+			}
+		]);
 	});
 });

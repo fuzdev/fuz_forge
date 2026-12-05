@@ -76,6 +76,25 @@
 //! `<METHOD> /api/fuz_forge/files/:filename{.+}`, as the TS twin's route
 //! runner does.
 //!
+//! ## Concurrency
+//!
+//! The cell is read inside the write's transaction, never before the stream, so
+//! a write is decided against the cell as it stands when it lands. An upload
+//! reads the cell by path and answers `unchanged` (same hash, no write), updates
+//! it, or creates it — and creates it as well when its update matches no row
+//! because a delete committed since the read: the read takes no lock (one
+//! engine has no row locks), so nothing holds the row between the two. Two
+//! first uploads of one name can both read no cell, and with no row there is
+//! nothing to lock on any engine: the second create fails on the live-path
+//! unique index, and the upload retries once in a fresh transaction, which
+//! reads the winner's cell and updates it or answers `unchanged`. A second
+//! conflict answers 409 `{"error": "cell_path_taken"}`. A delete reads and soft-deletes in
+//! one transaction, and answers 404 `file_not_found` when the read finds no
+//! cell or the delete matches no row (a concurrent delete won). Every
+//! transaction that commits ends with the role snapshot reconfirm, whatever it
+//! wrote; one rolled back on a lost create commits nothing and skips it.
+//! The TS twin does the same.
+//!
 //! ## Module layout
 //!
 //! The concern splits by stage:

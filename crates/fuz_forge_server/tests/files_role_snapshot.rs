@@ -18,35 +18,22 @@
 
 #![expect(
     clippy::expect_used,
-    clippy::panic,
     reason = "test helpers outside `#[test]` fns panic on a failed setup or check"
 )]
 
 mod common;
 
-use std::net::SocketAddr;
-use std::sync::Arc;
-
-use axum::Router;
 use axum::body::{Body, Bytes};
-use axum::extract::ConnectInfo;
-use axum::http::{Request, StatusCode, header};
-use axum::response::Response;
+use axum::http::StatusCode;
+use common::files::{Booted, COOKIE_KEYS, body_json, boot};
 use futures::StreamExt as _;
-use fuz_forge_server::FuzForgeEnv;
-use fuz_forge_server::app::FuzForgeApp;
-use fuz_forge_server::router::{BuildRouterOptions, BuiltRouter, FUZ_FORGE_SESSION_COOKIE_NAME};
-use fuz_sys::fs::CleanupGuard;
-use fuz_sys::rand::random_hex_suffix;
+use fuz_forge_server::router::FUZ_FORGE_SESSION_COOKIE_NAME;
 use fuz_testing::{
-    TestDb, grant_role, grant_scoped_role, mint_session_cookie, seed_account_actor,
-    seed_extra_actor,
+    grant_role, grant_scoped_role, mint_session_cookie, seed_account_actor, seed_extra_actor,
 };
 use serde_json::{Value, json};
-use tower::ServiceExt as _;
 use uuid::Uuid;
 
-const COOKIE_KEYS: &str = "0123456789abcdef0123456789abcdef";
 const FILE_ROUTE_PATTERN: &str = "/api/fuz_forge/files/:filename{.+}";
 
 /// A role the acting admin also holds that the file routes never gate on —
@@ -54,136 +41,12 @@ const FILE_ROUTE_PATTERN: &str = "/api/fuz_forge/files/:filename{.+}";
 /// grant row, so any name serves.
 const OTHER_ROLE: &str = "participant";
 
-/// A forge over `pool`, driven in-process, with an admin holding a session.
-struct Booted {
-    _cleanup: CleanupGuard,
-    pool: TestDb,
-    router: Router,
-    app: FuzForgeApp,
-    account_id: Uuid,
-    actor_id: Uuid,
-    grant_id: Uuid,
-    revoker_id: Uuid,
-    cookie: String,
-}
-
-async fn boot(pool: TestDb) -> Booted {
-    let scratch = std::env::temp_dir().join(format!(
-        "fuz_forge_files_role_snapshot_{}",
-        random_hex_suffix()
-    ));
-    std::fs::create_dir_all(&scratch).expect("create scratch dir");
-    let cleanup = CleanupGuard::new(scratch.clone());
-    let env = FuzForgeEnv {
-        base: fuz_http::BaseServerEnv {
-            database_url: Some(pool.url().to_owned()),
-            cookie_keys: Some(COOKIE_KEYS.to_owned()),
-            host: None,
-            port: None,
-            allowed_origins: fuz_http::AllowedOrigins::parse("http://127.0.0.1")
-                .expect("valid allowlist"),
-            trusted_proxies: Vec::new(),
-            bootstrap_token_path: None,
-            allow_origin_wildcards: false,
-            db_checkout_timeout: fuz_db::DEFAULT_CHECKOUT_TIMEOUT,
-            db_audit_checkout_timeout: fuz_db::DEFAULT_AUDIT_CHECKOUT_TIMEOUT,
-        },
-        git_path: "/usr/local/bin:/usr/bin:/bin".to_owned(),
-        fact_store_path: Some(scratch.join("facts")),
-        repo_path: Some(scratch.join("repos")),
-        fuz_forge_home: scratch.clone(),
-        file_store_max_bytes: fuz_forge_server::env::DEFAULT_FILE_STORE_MAX_BYTES,
-        file_store_free_space_margin_bytes: 0,
-        file_store_max_concurrent_uploads: 4,
-        seed_from_allow_private_hosts: false,
-    };
-    let hasher: Arc<dyn fuz_auth::PasswordHasher> = Arc::new(fuz_auth::Argon2idHasher::new());
-    let BuiltRouter::Live { router, app } = fuz_forge_server::router::build_router(
-        &env,
-        BuildRouterOptions {
-            backend: fuz_actions::server::SpineBackendOptions::production(
-                hasher,
-                fuz_auth::AuthCleanupSchedule::Off,
-            ),
-            extra_action_specs_factory: None,
-            final_action_specs_factory: None,
-            action_rate_limiters: fuz_auth::RateLimiterMode::Enforced,
-            action_rate_limit_max_attempts: None,
-        },
-    )
-    .await
-    .expect("build_router") else {
-        panic!("a database builds the full router");
-    };
-
-    let (account_id, actor_id) = seed_account_actor(&pool, "files_admin").await;
-    let grant_id = grant_role(&pool, actor_id, fuz_auth::ROLE_ADMIN).await;
-    let (_, revoker_id) = seed_account_actor(&pool, "files_revoker").await;
-    let keyring = fuz_auth::Keyring::new(COOKIE_KEYS).expect("a keyring");
-    let cookie =
-        mint_session_cookie(&pool, &keyring, account_id, FUZ_FORGE_SESSION_COOKIE_NAME).await;
-    Booted {
-        _cleanup: cleanup,
-        pool,
-        router: router.into_router_for_testing(),
-        app,
-        account_id,
-        actor_id,
-        grant_id,
-        revoker_id,
-        cookie,
-    }
-}
-
 /// The revoke as both spines write one: the revokee's account row, then the
 /// grant, stamped with its revoker.
 const LOCK_ACCOUNT_SQL: &str = "SELECT id FROM account WHERE id = $1 FOR NO KEY UPDATE";
 const REVOKE_SQL: &str = "UPDATE role_grant SET revoked_at = NOW(), revoked_by = $2 WHERE id = $1";
 
 impl Booted {
-    /// `target` is the filename, with an `?acting=` query when the account has
-    /// several actors.
-    async fn request(&self, method: &str, target: &str, body: Body) -> Response {
-        self.request_as(&self.cookie, method, target, body).await
-    }
-
-    /// [`Self::request`] on another account's session cookie.
-    async fn request_as(&self, cookie: &str, method: &str, target: &str, body: Body) -> Response {
-        let mut req = Request::builder()
-            .method(method)
-            .uri(format!("/api/fuz_forge/files/{target}"))
-            .header(header::HOST, "127.0.0.1")
-            .header(header::COOKIE, cookie)
-            .header(header::CONTENT_TYPE, "application/octet-stream")
-            .body(body)
-            .expect("request builds");
-        // `serve_with_shutdown` inserts the peer; a `oneshot` has no connection
-        req.extensions_mut().insert(ConnectInfo(
-            "127.0.0.1:40000"
-                .parse::<SocketAddr>()
-                .expect("peer parses"),
-        ));
-        self.router
-            .clone()
-            .oneshot(req)
-            .await
-            .expect("router responds")
-    }
-
-    async fn cell_live(&self, filename: &str) -> Option<bool> {
-        self.pool
-            .get()
-            .await
-            .expect("pool.get")
-            .query_opt(
-                "SELECT deleted_at IS NULL FROM cell WHERE path = $1",
-                &[&format!("files/{filename}")],
-            )
-            .await
-            .expect("read the cell")
-            .map(|row| row.get(0))
-    }
-
     /// Every `role_snapshot_refused` row, once the emitter's pool writes land.
     async fn refusal_rows(&self) -> Vec<(Option<Uuid>, Option<Uuid>, Value)> {
         self.app.backend.audit_emitter.drain_inflight().await;
@@ -250,13 +113,6 @@ impl Booted {
     }
 }
 
-async fn body_json(response: Response) -> Value {
-    let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
-        .await
-        .expect("a body");
-    serde_json::from_slice(&bytes).expect("a JSON body")
-}
-
 /// An upload whose acting actor's `admin` grant is revoked while its body
 /// streams — after the gate admitted it, before its cell write — is refused
 /// 403 `role_revoked`, writes no cell, and leaves the one refusal row.
@@ -273,6 +129,28 @@ async fn an_upload_across_a_revoke_of_the_admitting_grant_is_refused() {
         None,
         "the cell write rolled back"
     );
+    assert_eq!(
+        booted.refusal_rows().await,
+        booted.expected_refusal("POST", booted.grant_id)
+    );
+}
+
+/// An identical re-upload — `unchanged`, no cell write — by an admin whose
+/// grant is revoked while it streams is refused 403 `role_revoked` too: its
+/// transaction commits, so it is held to the snapshot as a write is. It
+/// answered 200 when the hash was compared before the transaction.
+#[tokio::test]
+async fn an_unchanged_upload_across_a_revoke_of_the_admitting_grant_is_refused() {
+    let booted = boot(common::bare_db().await).await;
+    // the bytes `body_revoking` sends
+    let first = booted.request("POST", "same.txt", Body::from("ab")).await;
+    assert_eq!(first.status(), StatusCode::OK);
+    let response = booted
+        .request("POST", "same.txt", booted.body_revoking(booted.grant_id))
+        .await;
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    assert_eq!(body_json(response).await, json!({"error": "role_revoked"}));
+    assert_eq!(booted.cell_live("same.txt").await, Some(true));
     assert_eq!(
         booted.refusal_rows().await,
         booted.expected_refusal("POST", booted.grant_id)

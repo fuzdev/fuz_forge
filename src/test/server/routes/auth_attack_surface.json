@@ -2224,6 +2224,19 @@
 						}
 					]
 				},
+				"409": {
+					"type": "object",
+					"properties": {
+						"error": {
+							"type": "string",
+							"const": "cell_path_taken"
+						}
+					},
+					"required": [
+						"error"
+					],
+					"additionalProperties": {}
+				},
 				"413": {
 					"type": "object",
 					"properties": {

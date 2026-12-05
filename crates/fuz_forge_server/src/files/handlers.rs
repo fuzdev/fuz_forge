@@ -21,8 +21,10 @@ use fuz_cell::cell_queries::{
 use serde_json::json;
 use tokio_util::io::StreamReader;
 
-use fuz_auth::{ResolvedAuth, token_scope_surface_denied_response};
+use fuz_auth::{RequestActorContext, ResolvedAuth, token_scope_surface_denied_response};
+use fuz_cell::CellError;
 use fuz_crypto::ContentHash;
+use fuz_db::is_pg_unique_violation;
 use fuz_db::iso8601_timestamp_column;
 use fuz_fact::FactError;
 use fuz_http::ClientIp;
@@ -196,6 +198,135 @@ fn file_too_large(message: &str) -> Response {
     )
 }
 
+/// 409 `{"error": "cell_path_taken"}` — an upload whose create lost the
+/// file's path to concurrent writers twice (module doc §Concurrency), the
+/// spine's `cell_path_taken` code; the TS twin's `REST_CELL_PATH_TAKEN`.
+fn cell_path_taken() -> Response {
+    fuz_http::rest_error_response(
+        StatusCode::CONFLICT,
+        fuz_cell_actions::ERROR_CELL_PATH_TAKEN,
+    )
+}
+
+/// What one attempt at a cell write came to.
+enum CellWrite<T> {
+    /// Committed, with what it did.
+    Done(T),
+    /// The create lost the path to a concurrent writer; the transaction was
+    /// rolled back.
+    PathTaken,
+}
+
+/// An upload's cell write, once its bytes are stored — run once, and once
+/// more on [`CellWrite::PathTaken`].
+struct UploadCellWrite<'a> {
+    state: &'a FilesRouteState,
+    actor_ctx: &'a RequestActorContext,
+    cell_path: &'a str,
+    cell_data: &'a serde_json::Value,
+    hash: &'a ContentHash,
+    client_ip: &'a str,
+}
+
+impl UploadCellWrite<'_> {
+    /// One attempt, in a transaction of its own: read the cell at the path as
+    /// it stands there, then answer `Unchanged` on the same hash (no write),
+    /// update it, or create it — a create as well when the update matches no
+    /// row, a delete having committed since the read. A committing attempt
+    /// reconfirms the role snapshot last before its commit, whatever it wrote
+    /// (`Unchanged` included). A create's unique violation is
+    /// [`CellWrite::PathTaken`] (a concurrent upload of the name committed
+    /// first): the dropped transaction rolls back, committing nothing, so no
+    /// reconfirm runs for it.
+    #[expect(
+        clippy::result_large_err,
+        reason = "Err is the ready-to-return axum Response — the crate-wide REST handler idiom"
+    )]
+    async fn run(&self) -> Result<CellWrite<UploadStatus>, Response> {
+        let actor_id = self.actor_ctx.actor.id;
+        let mut client =
+            self.state.gate.pool.get().await.map_err(|e| {
+                db_unavailable_response_with_source("files.upload cell write pool", &e)
+            })?;
+        let tx = client
+            .transaction()
+            .await
+            .map_err(|e| internal_error_response_with_source("files.upload begin", &e))?;
+        let existing = query_cell_get_by_path(&tx, self.cell_path)
+            .await
+            .map_err(|e| internal_error_response_with_source("files.upload cell_get", &e))?;
+        let mut status = None;
+        if let Some(cell) = &existing {
+            // Idempotent: identical bytes → no cell write (the fact deduped).
+            if FileCellData::from_cell_data(&cell.data)
+                .map(|d| d.blake3)
+                .as_ref()
+                == Some(self.hash)
+            {
+                status = Some(UploadStatus::Unchanged);
+            } else if query_cell_update(
+                &tx,
+                cell.id,
+                Some(self.cell_data),
+                None,
+                None,
+                Some(actor_id),
+                true,
+            )
+            .await
+            .map_err(|e| internal_error_response_with_source("files.upload cell_update", &e))?
+            .is_some()
+            {
+                status = Some(UploadStatus::Updated);
+            }
+        }
+        let status = match status {
+            Some(status) => status,
+            None => {
+                match query_cell_create(
+                    &tx,
+                    self.cell_data,
+                    // `kind` is the write-once top-level `cell.kind` column — not
+                    // a `data` field (a `kind` inside `data` is rejected upstream).
+                    Some("file"),
+                    None,
+                    Some(self.cell_path),
+                    None, // parent_id — files are unparented (no containment tree)
+                    None, // root_id
+                    None, // review_state — not a gated contribution
+                    None, // policy
+                    Some(actor_id),
+                )
+                .await
+                {
+                    Ok(_) => UploadStatus::Created,
+                    Err(CellError::Db(e)) if is_pg_unique_violation(&e) => {
+                        return Ok(CellWrite::PathTaken);
+                    }
+                    Err(e) => {
+                        return Err(internal_error_response_with_source(
+                            "files.upload cell_create",
+                            &e,
+                        ));
+                    }
+                }
+            }
+        };
+        reconfirm_role_snapshot(
+            &tx,
+            &self.state.audit,
+            self.actor_ctx,
+            UPLOAD_ROUTE_NAME,
+            self.client_ip,
+        )
+        .await?;
+        fuz_db::commit_checked(tx)
+            .await
+            .map_err(|e| internal_error_response_with_source("files.upload commit", &e))?;
+        Ok(CellWrite::Done(status))
+    }
+}
+
 /// Traversal-safe filename validation, delegating to
 /// [`fuz_storage::validate_forge_key`] — the single source of truth shared with
 /// the `ForgeStorage` producer. Allows interior `/` (the release layout is
@@ -313,31 +444,6 @@ pub(super) async fn handle_upload(
     let content_type = infer_content_type(&filename);
     let cell_path = file_cell_path(&filename);
 
-    // Look up the existing cell *before* streaming so the post-stream blake3
-    // decides Created / Updated / Unchanged. The hash isn't known until the
-    // stream ends, so (unlike the buffered handler) an unchanged re-upload
-    // streams-then-dedups rather than short-circuiting up front — acceptable;
-    // the CAS dedups the bytes and we skip only the cell write. The client is
-    // scoped to the lookup: it goes back to the pool before the stream, which
-    // can run for minutes and whose fact-row insert checks out its own
-    // connection, so concurrent uploads can't exhaust the pool against
-    // themselves. No transaction spans the lookup and the stream; the cell
-    // write below opens its own.
-    let existing = {
-        let client = state
-            .gate
-            .pool
-            .get()
-            .await
-            .map_err(|e| db_unavailable_response_with_source("files.upload pool", &e))?;
-        query_cell_get_by_path(&client, &cell_path)
-            .await
-            .map_err(|e| internal_error_response_with_source("files.upload cell_get", &e))?
-    };
-    let existing_blake3 = existing
-        .as_ref()
-        .and_then(|c| FileCellData::from_cell_data(&c.data).map(|d| d.blake3));
-
     // Stream the body into the fact store: bounded memory, content-addressed,
     // cap enforced mid-stream. `into_data_stream` → an `AsyncRead` the fact
     // store reads in chunks (no whole-artifact buffer).
@@ -375,17 +481,6 @@ pub(super) async fn handle_upload(
         ));
     }
 
-    // Idempotent: identical bytes → no cell write (the fact already deduped).
-    if existing_blake3.as_ref() == Some(&outcome.hash) {
-        return Ok(upload_response(
-            &filename,
-            &outcome.hash,
-            outcome.size,
-            content_type,
-            UploadStatus::Unchanged,
-        ));
-    }
-
     let cell_data = serde_json::to_value(FileCellData {
         content_type: content_type.to_owned(),
         size: outcome.size,
@@ -393,58 +488,29 @@ pub(super) async fn handle_upload(
     })
     .map_err(|e| internal_error_response_with_source("files.upload cell_data encode", &e))?;
 
-    // The cell write in a transaction of its own, so the acting actor's whole
-    // role snapshot — every grant it was admitted holding, `admin` or not — is
-    // reconfirmed under lock last before its commit: a grant revoked while the
-    // body streamed refuses it (403 `role_revoked`), and the dropped
-    // transaction rolls the write back. The streamed fact stays, unreferenced,
-    // as a refused upload's always does.
-    let mut client = state
-        .gate
-        .pool
-        .get()
-        .await
-        .map_err(|e| db_unavailable_response_with_source("files.upload cell write pool", &e))?;
-    let tx = client
-        .transaction()
-        .await
-        .map_err(|e| internal_error_response_with_source("files.upload begin", &e))?;
-    let status = if let Some(cell) = &existing {
-        query_cell_update(
-            &tx,
-            cell.id,
-            Some(&cell_data),
-            None,
-            None,
-            Some(actor_id),
-            true,
-        )
-        .await
-        .map_err(|e| internal_error_response_with_source("files.upload cell_update", &e))?;
-        UploadStatus::Updated
-    } else {
-        query_cell_create(
-            &tx,
-            &cell_data,
-            // `kind` is the write-once top-level `cell.kind` column — not a
-            // `data` field (a `kind` inside `data` is rejected upstream).
-            Some("file"),
-            None,
-            Some(&cell_path),
-            None, // parent_id — files are unparented (no containment tree)
-            None, // root_id
-            None, // review_state — not a gated contribution
-            None, // policy
-            Some(actor_id),
-        )
-        .await
-        .map_err(|e| internal_error_response_with_source("files.upload cell_create", &e))?;
-        UploadStatus::Created
+    // The cell write in a transaction of its own, decided against the cell as
+    // it stands inside it (module doc §Concurrency), with the acting actor's
+    // whole role snapshot reconfirmed under lock last before its commit: a
+    // grant revoked while the body streamed refuses it (403 `role_revoked`),
+    // and the dropped transaction rolls the write back. The streamed fact
+    // stays, unreferenced, as a refused upload's always does. A create that
+    // lost the path to a concurrent upload is retried once in a fresh
+    // transaction, which reads the winner's cell.
+    let write = UploadCellWrite {
+        state: &state,
+        actor_ctx: &actor_ctx,
+        cell_path: &cell_path,
+        cell_data: &cell_data,
+        hash: &outcome.hash,
+        client_ip,
     };
-    reconfirm_role_snapshot(&tx, &state.audit, &actor_ctx, UPLOAD_ROUTE_NAME, client_ip).await?;
-    fuz_db::commit_checked(tx)
-        .await
-        .map_err(|e| internal_error_response_with_source("files.upload commit", &e))?;
+    let status = match write.run().await? {
+        CellWrite::Done(status) => status,
+        CellWrite::PathTaken => match write.run().await? {
+            CellWrite::Done(status) => status,
+            CellWrite::PathTaken => return Err(cell_path_taken()),
+        },
+    };
 
     Ok(upload_response(
         &filename,
@@ -717,28 +783,33 @@ pub(super) async fn handle_delete(
         .get()
         .await
         .map_err(|e| db_unavailable_response_with_source("files.delete pool", &e))?;
-    let cell = query_cell_get_by_path(&client, &file_cell_path(&filename))
-        .await
-        .map_err(|e| internal_error_response_with_source("files.delete cell_get", &e))?;
-    let Some(cell) = cell else {
-        return Err(file_not_found());
-    };
 
-    // Soft-delete the cell in a transaction of its own, the acting actor's
-    // whole role snapshot reconfirmed under lock last before its commit (see
-    // `handle_upload`); the
-    // fact is intentionally left for GC.
+    // Read and soft-delete in one transaction, the acting actor's whole role
+    // snapshot reconfirmed under lock last before its commit (see
+    // `handle_upload`): no cell, or a delete that matches no row (a concurrent
+    // delete won), is a miss, answered once the transaction commits, as the
+    // TS twin answers it (module doc §Concurrency). The fact is intentionally
+    // left for GC.
     let tx = client
         .transaction()
         .await
         .map_err(|e| internal_error_response_with_source("files.delete begin", &e))?;
-    query_cell_delete(&tx, cell.id, Some(actor_id))
+    let deleted = match query_cell_get_by_path(&tx, &file_cell_path(&filename))
         .await
-        .map_err(|e| internal_error_response_with_source("files.delete cell_delete", &e))?;
+        .map_err(|e| internal_error_response_with_source("files.delete cell_get", &e))?
+    {
+        Some(cell) => query_cell_delete(&tx, cell.id, Some(actor_id))
+            .await
+            .map_err(|e| internal_error_response_with_source("files.delete cell_delete", &e))?,
+        None => false,
+    };
     reconfirm_role_snapshot(&tx, &state.audit, &actor_ctx, DELETE_ROUTE_NAME, client_ip).await?;
     fuz_db::commit_checked(tx)
         .await
         .map_err(|e| internal_error_response_with_source("files.delete commit", &e))?;
+    if !deleted {
+        return Err(file_not_found());
+    }
 
     Ok(Json(FileDeleteOutput {
         deleted: true,
