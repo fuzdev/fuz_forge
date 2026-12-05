@@ -10,7 +10,15 @@
  *
  * The file cell carries the BLAKE3 fact hash (for content addressing +
  * `extract_refs`), the file's only digest; a download sends it as the
- * `X-Blake3-Hash` header. No transaction spans the fact-store + cell boundary.
+ * `X-Blake3-Hash` header. No transaction spans the fact-store + cell boundary:
+ * the bytes stream into the fact store first, outside any transaction (the
+ * fact may land on disk, and a stream must not hold a connection). The cell
+ * write that follows — the upload's create or update, the delete's soft-delete
+ * — runs in a transaction of its own (`transaction_with_post_commit_rollback`),
+ * so the spine's pre-commit role snapshot reconfirm holds it to the admin
+ * grants the route was admitted on: a revoke that commits while the upload
+ * streams refuses the cell write 403 `role_revoked`, and the fact it streamed
+ * is left unreferenced, as a refused upload's always is.
  *
  * ## Authority
  *
@@ -50,6 +58,7 @@ import {
 } from '@fuzdev/fuz_app/http/error_schemas.ts';
 import { ActingActor } from '@fuzdev/fuz_app/primitive_schemas.ts';
 import type { QueryDeps } from '@fuzdev/fuz_app/db/query_deps.ts';
+import { transaction_with_post_commit_rollback } from '@fuzdev/fuz_app/http/pending_effects.ts';
 import type { JsonObject } from '@fuzdev/fuz_util/json.ts';
 import type { AsyncSemaphore } from '@fuzdev/fuz_util/async.ts';
 import type { Logger } from '@fuzdev/fuz_util/log.ts';
@@ -256,8 +265,11 @@ export const create_file_route_specs = (deps: FileRoutesDeps): Array<RouteSpec> 
 				REST_STORAGE_FULL
 			],
 			// The fact-store and cell writes can't share a single PG transaction
-			// (the fact bytes may land on a different substrate), so skip the
-			// framework's auto-transaction wrap and run the mutations directly.
+			// (the fact bytes may land on a different substrate, and the stream
+			// must not hold a connection), so skip the framework's
+			// auto-transaction wrap: the stream runs on its own, and the cell
+			// write opens its own transaction, which the role snapshot reconfirm
+			// closes.
 			transaction: false,
 			handler: async (route) => {
 				const { filename } = route.params;
@@ -378,24 +390,30 @@ export const create_file_route_specs = (deps: FileRoutesDeps): Array<RouteSpec> 
 						blake3: outcome.hash
 					};
 
-					let status: 'created' | 'updated';
-					if (existing) {
-						await query_cell_update(query_deps, existing.id, {
-							data: cell_data,
-							updated_by: actor_id
-						});
-						status = 'updated';
-					} else {
-						await query_cell_create(query_deps, {
-							path: cell_path,
-							data: cell_data,
-							// `kind` is the write-once top-level `cell.kind` column — not a
-							// `data` field (a `kind` inside `data` is rejected upstream).
-							kind: 'file',
-							created_by: actor_id
-						});
-						status = 'created';
-					}
+					// The cell write in a transaction of its own, so the spine's
+					// role snapshot reconfirm runs last before its commit: an admin
+					// grant revoked while the body streamed refuses it.
+					const status = await transaction_with_post_commit_rollback(
+						route,
+						async (tx_ctx): Promise<'created' | 'updated'> => {
+							if (existing) {
+								await query_cell_update(tx_ctx, existing.id, {
+									data: cell_data,
+									updated_by: actor_id
+								});
+								return 'updated';
+							}
+							await query_cell_create(tx_ctx, {
+								path: cell_path,
+								data: cell_data,
+								// `kind` is the write-once top-level `cell.kind` column — not a
+								// `data` field (a `kind` inside `data` is rejected upstream).
+								kind: 'file',
+								created_by: actor_id
+							});
+							return 'created';
+						}
+					);
 
 					return route_ok({
 						filename,
@@ -570,8 +588,9 @@ export const create_file_route_specs = (deps: FileRoutesDeps): Array<RouteSpec> 
 				REST_FORBIDDEN,
 				REST_FILE_NOT_FOUND
 			],
-			// Matches POST — fact-store + cell mutations are not wrapped in one
-			// transaction. See POST's `transaction: false` comment.
+			// Matches POST: the soft-delete opens its own transaction, which the
+			// role snapshot reconfirm closes. See POST's `transaction: false`
+			// comment.
 			transaction: false,
 			handler: async (route) => {
 				const { filename } = route.params;
@@ -594,7 +613,12 @@ export const create_file_route_specs = (deps: FileRoutesDeps): Array<RouteSpec> 
 
 				// Soft-delete the cell; the fact is intentionally left in the
 				// store (the forge runs no sweep of unreferenced facts).
-				await query_cell_delete(query_deps, cell.id, { deleted_by: route.auth.actor.id });
+				// The soft-delete runs in a transaction of its own, so the role
+				// snapshot reconfirm holds it to the admin grant it was admitted on.
+				const actor_id = route.auth.actor.id;
+				await transaction_with_post_commit_rollback(route, (tx_ctx) =>
+					query_cell_delete(tx_ctx, cell.id, { deleted_by: actor_id })
+				);
 
 				return route_ok({ deleted: true, filename });
 			}

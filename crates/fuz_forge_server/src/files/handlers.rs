@@ -30,7 +30,7 @@ use uuid::Uuid;
 
 use crate::fact_store::{FactContent, PutOptions};
 use crate::query_params::first_query_param;
-use crate::route_auth::resolve_acting_actor;
+use crate::route_auth::{ReconfirmRefusal, reconfirm_admin_admission, resolve_acting_actor};
 use crate::token_policy::{FuzForgeCapability, FuzForgeTokenPolicy, policy_check};
 use crate::token_surfaces::{SURFACE_FILE_STORE, token_scope_admits_forge_surface};
 use fuz_auth::parse_acting_query;
@@ -61,6 +61,16 @@ fn fact_store_error_response(context: &str, error: &FactError) -> Response {
         internal_error_response_with_source(context, error)
     }
 }
+
+/// The upload route as a `role_snapshot_refused` row names it: `<METHOD>
+/// <path pattern>` in the TS twin's route form (the mount's
+/// `/api/fuz_forge/files` prefix, the catch-all written `:filename{.+}`), as
+/// its route runner records it.
+const UPLOAD_ROUTE_NAME: &str = "POST /api/fuz_forge/files/:filename{.+}";
+
+/// The delete route as a `role_snapshot_refused` row names it; see
+/// [`UPLOAD_ROUTE_NAME`].
+const DELETE_ROUTE_NAME: &str = "DELETE /api/fuz_forge/files/:filename{.+}";
 
 /// Query key carrying the acting-actor selector on the file mutation routes.
 const ACTING_QUERY_KEY: &str = "acting";
@@ -244,7 +254,8 @@ pub(super) async fn handle_upload(
     let auth = state.require_auth(&headers, client_ip).await?;
     // The actor stamped as `created_by` / `updated_by` on the cell mutation.
     let actor_id = resolve_acting_actor(&state.gate.pool, &auth, acting).await?;
-    state.require_admin_role(&auth).await?;
+    // the admitting grants, reconfirmed before the cell write commits
+    let admission = state.require_admin_role(&auth).await?;
 
     validate_file_key(&filename)?;
 
@@ -309,7 +320,8 @@ pub(super) async fn handle_upload(
     // scoped to the lookup: it goes back to the pool before the stream, which
     // can run for minutes and whose fact-row insert checks out its own
     // connection, so concurrent uploads can't exhaust the pool against
-    // themselves. No transaction spans these steps.
+    // themselves. No transaction spans the lookup and the stream; the cell
+    // write below opens its own.
     let existing = {
         let client = state
             .gate
@@ -380,15 +392,24 @@ pub(super) async fn handle_upload(
     })
     .map_err(|e| internal_error_response_with_source("files.upload cell_data encode", &e))?;
 
-    let client = state
+    // The cell write in a transaction of its own, so the admitting grants are
+    // reconfirmed under lock last before its commit: an `admin` grant revoked
+    // while the body streamed refuses it (403 `role_revoked`), and the dropped
+    // transaction rolls the write back. The streamed fact stays, unreferenced,
+    // as a refused upload's always does.
+    let mut client = state
         .gate
         .pool
         .get()
         .await
         .map_err(|e| db_unavailable_response_with_source("files.upload cell write pool", &e))?;
+    let tx = client
+        .transaction()
+        .await
+        .map_err(|e| internal_error_response_with_source("files.upload begin", &e))?;
     let status = if let Some(cell) = &existing {
         query_cell_update(
-            &client,
+            &tx,
             cell.id,
             Some(&cell_data),
             None,
@@ -401,7 +422,7 @@ pub(super) async fn handle_upload(
         UploadStatus::Updated
     } else {
         query_cell_create(
-            &client,
+            &tx,
             &cell_data,
             // `kind` is the write-once top-level `cell.kind` column — not a
             // `data` field (a `kind` inside `data` is rejected upstream).
@@ -418,6 +439,21 @@ pub(super) async fn handle_upload(
         .map_err(|e| internal_error_response_with_source("files.upload cell_create", &e))?;
         UploadStatus::Created
     };
+    reconfirm_admin_admission(
+        &tx,
+        &state.audit,
+        &admission,
+        &ReconfirmRefusal {
+            actor_id,
+            account_id: auth.account.id,
+            route: UPLOAD_ROUTE_NAME,
+            ip: client_ip,
+        },
+    )
+    .await?;
+    fuz_db::commit_checked(tx)
+        .await
+        .map_err(|e| internal_error_response_with_source("files.upload commit", &e))?;
 
     Ok(upload_response(
         &filename,
@@ -670,7 +706,8 @@ pub(super) async fn handle_delete(
     let auth = state.require_auth(&headers, client_ip).await?;
     // The actor stamped as `deleted_by` on the cell tombstone.
     let actor_id = resolve_acting_actor(&state.gate.pool, &auth, acting).await?;
-    state.require_admin_role(&auth).await?;
+    // the admitting grants, reconfirmed before the soft-delete commits
+    let admission = state.require_admin_role(&auth).await?;
 
     validate_file_key(&filename)?;
     let policy = state.request_policy(&auth).await?;
@@ -682,7 +719,7 @@ pub(super) async fn handle_delete(
         },
     )?;
 
-    let client = state
+    let mut client = state
         .gate
         .pool
         .get()
@@ -695,10 +732,31 @@ pub(super) async fn handle_delete(
         return Err(file_not_found());
     };
 
-    // Soft-delete the cell; the fact is intentionally left for GC.
-    query_cell_delete(&client, cell.id, Some(actor_id))
+    // Soft-delete the cell in a transaction of its own, the admitting grants
+    // reconfirmed under lock last before its commit (see `handle_upload`); the
+    // fact is intentionally left for GC.
+    let tx = client
+        .transaction()
+        .await
+        .map_err(|e| internal_error_response_with_source("files.delete begin", &e))?;
+    query_cell_delete(&tx, cell.id, Some(actor_id))
         .await
         .map_err(|e| internal_error_response_with_source("files.delete cell_delete", &e))?;
+    reconfirm_admin_admission(
+        &tx,
+        &state.audit,
+        &admission,
+        &ReconfirmRefusal {
+            actor_id,
+            account_id: auth.account.id,
+            route: DELETE_ROUTE_NAME,
+            ip: client_ip,
+        },
+    )
+    .await?;
+    fuz_db::commit_checked(tx)
+        .await
+        .map_err(|e| internal_error_response_with_source("files.delete commit", &e))?;
 
     Ok(Json(FileDeleteOutput {
         deleted: true,

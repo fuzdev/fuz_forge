@@ -11,11 +11,15 @@
 //! (`{ "error": <code> }`) so the cross-backend round-trip + data-exposure
 //! suites see one wire shape on both backends.
 
-use axum::http::HeaderMap;
+use std::sync::Arc;
+
+use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
-use deadpool_postgres::Pool;
-use fuz_auth::{AuthGate, ROLE_ADMIN, ResolvedAuth};
-use fuz_http::{db_unavailable_response_with_source, internal_error_response_with_source};
+use deadpool_postgres::{GenericClient, Pool};
+use fuz_auth::{AuditEmitter, AuthGate, ROLE_ADMIN, ResolvedAuth, role_snapshot_refused_input};
+use fuz_http::{
+    db_unavailable_response_with_source, internal_error_response_with_source, rest_error_response,
+};
 use uuid::Uuid;
 
 /// 401 `{ "error": "authentication_required" }` — the spine's
@@ -36,10 +40,27 @@ fn insufficient_permissions() -> Response {
     fuz_http::insufficient_permissions_response(&[ROLE_ADMIN])
 }
 
+/// What [`require_admin_role`] admitted a request on: the active global
+/// `admin` grants of the account's active actors, in id order, never empty —
+/// the request's role snapshot, which a mutation reconfirms under lock last
+/// before its commit ([`reconfirm_admin_admission`]).
+///
+/// Twin difference: the TS file routes resolve an acting actor and the route
+/// runner reconfirms that actor's whole snapshot, every grant of every role;
+/// this gate is account-grain, so it reconfirms only the admitting `admin`
+/// grants — `fuz_db_admin`'s shape for the same kind of gate. Under one actor
+/// per account the two refuse alike on a revoke of the admitting grant; they
+/// differ only on a revoke of a grant the gate never read (TS refuses, this
+/// commits).
+#[derive(Debug)]
+pub(crate) struct AdminAdmission {
+    pub(crate) role_grant_ids: Vec<Uuid>,
+}
+
 /// Require the `admin` role on an already-resolved credential, at **account
 /// grain** — the credential resolves an account (not an actor), so this admits
 /// the request when *any* active actor on the account holds the global `admin`
-/// role.
+/// role, and keeps the grants that admitted it ([`AdminAdmission`]).
 ///
 /// Separate from [`require_auth`] rather than fused with it because the TS
 /// route runner orders the authorization phases `pre-authorization (401) →
@@ -48,9 +69,11 @@ fn insufficient_permissions() -> Response {
 /// or it answers 403 where TS answers 400 (see the per-file capability gate in
 /// [`crate::files`]).
 ///
-/// The tombstone-aware role query is the one that matches TS, where the grant
-/// read hangs off a resolved acting actor and a soft-deleted actor never
-/// resolves; the tombstone-blind sibling (`query_account_has_global_role`)
+/// The tombstone-aware role read (`query_account_active_global_role_grant_ids`,
+/// the predicate of `query_account_has_active_global_role` read as the grants)
+/// is the one that matches TS, where the grant read hangs off a resolved acting
+/// actor and a soft-deleted actor never resolves; the tombstone-blind sibling
+/// (`query_account_has_global_role`)
 /// exists for the keeper removability guard, where over-reporting is the
 /// fail-safe direction — here it would be fail-open.
 ///
@@ -83,23 +106,95 @@ fn insufficient_permissions() -> Response {
     clippy::result_large_err,
     reason = "Err is the ready-to-return axum Response — the crate-wide REST handler idiom"
 )]
-pub(crate) async fn require_admin_role(pool: &Pool, auth: &ResolvedAuth) -> Result<(), Response> {
+pub(crate) async fn require_admin_role(
+    pool: &Pool,
+    auth: &ResolvedAuth,
+) -> Result<AdminAdmission, Response> {
     let client = pool
         .get()
         .await
         .map_err(|e| db_unavailable_response_with_source("require_admin_role pool", &e))?;
-    let is_admin = fuz_auth::actor_queries::query_account_has_active_global_role(
+    let role_grant_ids = fuz_auth::actor_queries::query_account_active_global_role_grant_ids(
         &client,
         &auth.account.id,
         ROLE_ADMIN,
     )
     .await
     .map_err(|e| internal_error_response_with_source("require_admin_role role check", &e))?;
-    if is_admin {
-        Ok(())
-    } else {
+    if role_grant_ids.is_empty() {
         Err(insufficient_permissions())
+    } else {
+        Ok(AdminAdmission { role_grant_ids })
     }
+}
+
+/// Who a reconfirm refusal names, and where: the row
+/// [`reconfirm_admin_admission`] writes when it refuses.
+pub(crate) struct ReconfirmRefusal<'a> {
+    /// The acting actor stamped on the mutation — the row's `actor_id`.
+    pub(crate) actor_id: Uuid,
+    /// The resolved account — the row's `account_id`.
+    pub(crate) account_id: Uuid,
+    /// The route as `<METHOD> <path pattern>` in the TS form (`:name`,
+    /// `:name{.+}` for a catch-all), the mount's prefix included — the row's
+    /// `name`, what the TS twin's route runner records.
+    pub(crate) route: &'a str,
+    /// The client IP — the row's `ip`.
+    pub(crate) ip: &'a str,
+}
+
+/// Reconfirm the grants [`require_admin_role`] admitted a request on, under
+/// lock, in the mutation's transaction — call it last before the commit.
+///
+/// Each grant is locked `FOR SHARE`
+/// ([`fuz_auth::actor_queries::query_role_grant_lock_active`]), so a revoke in
+/// flight is waited on, and a grant revoked since admission refuses: the
+/// `role_snapshot_refused` row is written on the pool
+/// ([`role_snapshot_refused_input`], surface `"route"`) and the 403
+/// `{"error": "role_revoked"}` returned, for the caller to answer after
+/// dropping the transaction, which rolls the mutation back. The TS twin's
+/// route runner does the same through `transaction_with_post_commit_rollback`.
+///
+/// # Errors
+///
+/// Returns the 403 `role_revoked` `Response` (`Err`) when an admitting grant
+/// was revoked, or a logged 500 on a DB failure (503 when the database is
+/// unavailable: a deadlock, a timed-out statement).
+#[expect(
+    clippy::result_large_err,
+    reason = "Err is the ready-to-return axum Response — the crate-wide REST handler idiom"
+)]
+pub(crate) async fn reconfirm_admin_admission(
+    tx: &(impl GenericClient + ?Sized),
+    audit: &Arc<AuditEmitter>,
+    admission: &AdminAdmission,
+    refusal: &ReconfirmRefusal<'_>,
+) -> Result<(), Response> {
+    let active =
+        fuz_auth::actor_queries::query_role_grant_lock_active(tx, &admission.role_grant_ids, None)
+            .await
+            .map_err(|e| internal_error_response_with_source("admin role reconfirm", &e))?;
+    let revoked_grant_ids: Vec<Uuid> = admission
+        .role_grant_ids
+        .iter()
+        .copied()
+        .filter(|id| !active.contains(id))
+        .collect();
+    if revoked_grant_ids.is_empty() {
+        return Ok(());
+    }
+    // the one row the refusal leaves, on the pool, so it outlives the rollback
+    drop(audit.emit(role_snapshot_refused_input(
+        Some(refusal.actor_id),
+        refusal.account_id,
+        ("route", refusal.route),
+        &revoked_grant_ids,
+        Some(refusal.ip.to_owned()),
+    )));
+    Err(rest_error_response(
+        StatusCode::FORBIDDEN,
+        fuz_http::ROLE_REVOKED_REASON,
+    ))
 }
 
 /// Check the request's origin, then resolve its auth, requiring only a valid

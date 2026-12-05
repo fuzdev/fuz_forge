@@ -287,6 +287,7 @@ pub(super) fn compose_full_router(
         upload_semaphore: Arc::new(tokio::sync::Semaphore::new(
             env.file_store_max_concurrent_uploads,
         )),
+        audit: Arc::clone(&backend.audit_emitter),
     });
 
     // Content-addressed fact serving — the shared `fuz_fact_serving`
