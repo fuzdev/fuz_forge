@@ -126,10 +126,11 @@ const CENSUS: &[CensusEntry] = &[
         role: CensusRole::Exempt,
         reason: "the shared front-door-plus-role helper: `require_auth` runs the \
                  gate's `preflight` (the origin check, then the credential walk), \
-                 `require_admin_role` the role gate. It applies no surface gate \
-                 because it cannot: the forge's two surfaces need the \
-                 `fuz_forge_api_token_policy` row to know which authority axis \
-                 governs, so they gate where that row is read",
+                 `require_acting_admin` the acting actor and its role gate. It \
+                 applies no surface gate because it cannot: the forge's two \
+                 surfaces need the `fuz_forge_api_token_policy` row to know \
+                 which authority axis governs, so they gate where that row is \
+                 read",
     },
 ];
 
@@ -223,7 +224,7 @@ const CREDENTIAL_MARKERS: &[&str] = &[
     "admits_non_rpc_surface(",
     // Passing a `required_scope` (or deliberately passing `None`) is a decision
     // about a credential's scope even in a file that never reads one.
-    "require_admin_role(",
+    "require_acting_admin(",
     "require_auth(",
     // Naming a forge surface.
     "SURFACE_",

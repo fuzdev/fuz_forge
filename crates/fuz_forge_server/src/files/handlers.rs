@@ -30,7 +30,7 @@ use uuid::Uuid;
 
 use crate::fact_store::{FactContent, PutOptions};
 use crate::query_params::first_query_param;
-use crate::route_auth::{ReconfirmRefusal, reconfirm_admin_admission, resolve_acting_actor};
+use crate::route_auth::reconfirm_role_snapshot;
 use crate::token_policy::{FuzForgeCapability, FuzForgeTokenPolicy, policy_check};
 use crate::token_surfaces::{SURFACE_FILE_STORE, token_scope_admits_forge_surface};
 use fuz_auth::parse_acting_query;
@@ -252,10 +252,11 @@ pub(super) async fn handle_upload(
     // `fuz_http::client_ip_middleware`) — the Rust analog of TS `get_client_ip`.
     let client_ip = ClientIp::as_str_or_unresolved(client_ip.as_ref());
     let auth = state.require_auth(&headers, client_ip).await?;
-    // The actor stamped as `created_by` / `updated_by` on the cell mutation.
-    let actor_id = resolve_acting_actor(&state.gate.pool, &auth, acting).await?;
-    // the admitting grants, reconfirmed before the cell write commits
-    let admission = state.require_admin_role(&auth).await?;
+    // The acting actor's authority, gated on its own global `admin` grant:
+    // the actor is stamped as `created_by` / `updated_by` on the cell
+    // mutation, and its whole snapshot is reconfirmed before the write commits.
+    let actor_ctx = state.require_acting_admin(&auth, acting).await?;
+    let actor_id = actor_ctx.actor.id;
 
     validate_file_key(&filename)?;
 
@@ -392,9 +393,10 @@ pub(super) async fn handle_upload(
     })
     .map_err(|e| internal_error_response_with_source("files.upload cell_data encode", &e))?;
 
-    // The cell write in a transaction of its own, so the admitting grants are
-    // reconfirmed under lock last before its commit: an `admin` grant revoked
-    // while the body streamed refuses it (403 `role_revoked`), and the dropped
+    // The cell write in a transaction of its own, so the acting actor's whole
+    // role snapshot — every grant it was admitted holding, `admin` or not — is
+    // reconfirmed under lock last before its commit: a grant revoked while the
+    // body streamed refuses it (403 `role_revoked`), and the dropped
     // transaction rolls the write back. The streamed fact stays, unreferenced,
     // as a refused upload's always does.
     let mut client = state
@@ -439,18 +441,7 @@ pub(super) async fn handle_upload(
         .map_err(|e| internal_error_response_with_source("files.upload cell_create", &e))?;
         UploadStatus::Created
     };
-    reconfirm_admin_admission(
-        &tx,
-        &state.audit,
-        &admission,
-        &ReconfirmRefusal {
-            actor_id,
-            account_id: auth.account.id,
-            route: UPLOAD_ROUTE_NAME,
-            ip: client_ip,
-        },
-    )
-    .await?;
+    reconfirm_role_snapshot(&tx, &state.audit, &actor_ctx, UPLOAD_ROUTE_NAME, client_ip).await?;
     fuz_db::commit_checked(tx)
         .await
         .map_err(|e| internal_error_response_with_source("files.upload commit", &e))?;
@@ -704,10 +695,11 @@ pub(super) async fn handle_delete(
     // `fuz_http::client_ip_middleware`) — the Rust analog of TS `get_client_ip`.
     let client_ip = ClientIp::as_str_or_unresolved(client_ip.as_ref());
     let auth = state.require_auth(&headers, client_ip).await?;
-    // The actor stamped as `deleted_by` on the cell tombstone.
-    let actor_id = resolve_acting_actor(&state.gate.pool, &auth, acting).await?;
-    // the admitting grants, reconfirmed before the soft-delete commits
-    let admission = state.require_admin_role(&auth).await?;
+    // The acting actor's authority, gated on its own global `admin` grant:
+    // the actor is stamped as `deleted_by` on the cell tombstone, and its
+    // whole snapshot is reconfirmed before the soft-delete commits.
+    let actor_ctx = state.require_acting_admin(&auth, acting).await?;
+    let actor_id = actor_ctx.actor.id;
 
     validate_file_key(&filename)?;
     let policy = state.request_policy(&auth).await?;
@@ -732,8 +724,9 @@ pub(super) async fn handle_delete(
         return Err(file_not_found());
     };
 
-    // Soft-delete the cell in a transaction of its own, the admitting grants
-    // reconfirmed under lock last before its commit (see `handle_upload`); the
+    // Soft-delete the cell in a transaction of its own, the acting actor's
+    // whole role snapshot reconfirmed under lock last before its commit (see
+    // `handle_upload`); the
     // fact is intentionally left for GC.
     let tx = client
         .transaction()
@@ -742,18 +735,7 @@ pub(super) async fn handle_delete(
     query_cell_delete(&tx, cell.id, Some(actor_id))
         .await
         .map_err(|e| internal_error_response_with_source("files.delete cell_delete", &e))?;
-    reconfirm_admin_admission(
-        &tx,
-        &state.audit,
-        &admission,
-        &ReconfirmRefusal {
-            actor_id,
-            account_id: auth.account.id,
-            route: DELETE_ROUTE_NAME,
-            ip: client_ip,
-        },
-    )
-    .await?;
+    reconfirm_role_snapshot(&tx, &state.audit, &actor_ctx, DELETE_ROUTE_NAME, client_ip).await?;
     fuz_db::commit_checked(tx)
         .await
         .map_err(|e| internal_error_response_with_source("files.delete commit", &e))?;

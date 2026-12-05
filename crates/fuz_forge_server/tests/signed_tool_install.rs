@@ -154,7 +154,7 @@ async fn publish_then_install_tool_over_forge_storage() {
     };
 
     // Seed an admin account + a max-privilege (unscoped) API token so the file
-    // store's POST (publish) `require_admin_role` and GET (install)
+    // store's POST (publish) `require_acting_admin` and GET (install)
     // `require_auth` gates both pass.
     let g = seed_admin_with_token(&pool).await;
 

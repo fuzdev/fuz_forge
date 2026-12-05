@@ -27,7 +27,7 @@
  *
  * The **`acting` actor selector** cases run on the keeper's *unscoped* bearer.
  * Both backends agree on the contract: Rust resolves `acting` via
- * `route_auth::resolve_acting_actor` (foreign id → 400 `actor_not_on_account`,
+ * `route_auth::require_acting_admin` (foreign id → 400 `actor_not_on_account`,
  * malformed id → 400 `invalid_query_params` via `parse_acting_query`); TS
  * resolves it in the spine's `apply_authorization_phase` over `query: {acting:
  * ActingActor}` + `actor: 'required'`.
@@ -379,19 +379,18 @@ describe('acting actor selector (cross-process, both backends)', () => {
 	//   - a malformed (non-UUID) `acting` value  → 400 invalid_query_params
 	//
 	// These run on the keeper's *unscoped* bearer. Both backends agree on the
-	// contract: Rust resolves `acting` via `route_auth::resolve_acting_actor`
+	// contract: Rust resolves `acting` via `route_auth::require_acting_admin`
 	// (foreign id → 400 `actor_not_on_account`, malformed id → 400
 	// `invalid_query_params` via `parse_acting_query`); TS resolves it in the
 	// spine's `apply_authorization_phase` over `query: {acting: ActingActor}` +
 	// `actor: 'required'`.
 	//
-	// The multi-actor `actor_required` branch (omitted `acting` + >1 actor on
-	// the account ⇒ 400 with the `available: [...]` list) is NOT testable over
-	// HTTP — no multi-actor mint RPC exists to drive an account into a 2-actor
-	// state through the wire — and the forge does not cover it: the unit tests
-	// in `crates/fuz_forge_server/src/route_auth.rs` cover `parse_acting_query`
-	// only. Two-actor exercise of `fuz_auth::resolve_acting_actor` lives
-	// upstream, in the spine's `fuz_auth` `account_delete` integration tests.
+	// The multi-actor branches are not driven over HTTP here — no multi-actor
+	// mint RPC exists to put an account into a two-actor state through the
+	// wire. They are covered in process on each backend: the omitted-`acting`
+	// `actor_required` 400 and a non-admin persona's 403 beside an admin
+	// sibling, in `crates/fuz_forge_server/tests/files_role_snapshot.rs` (Rust)
+	// and `src/test/server/routes/files.role_snapshot.db.test.ts` (TS).
 
 	// A random v4-shaped UUID that is not an actor on the keeper account.
 	const FOREIGN_ACTOR_UUID = '11111111-1111-4111-8111-111111111111';

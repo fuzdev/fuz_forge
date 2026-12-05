@@ -528,8 +528,9 @@ describe('acting resolves before the role gate (cross-process, both backends)', 
 	// The TS route runner orders the phases `query validation → pre-authorization
 	// (401) → authorization (the `acting` 400s) → post-authorization (the role
 	// 403)`, so an account the role gate would refuse still gets the actor
-	// selector's 400 first. The Rust file handlers ran the role gate before
-	// `resolve_acting_actor` and answered 403 for the same request.
+	// selector's 400 first. The Rust file handlers do the same: the role gate
+	// reads the resolved acting actor's grants (`route_auth::require_acting_admin`),
+	// so it can only run after the actor resolves.
 	//
 	// The principal is minted the way production mints one — `create_account()`
 	// with the default `roles: []`, through invite → signup → login — so it is a

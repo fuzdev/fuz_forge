@@ -246,7 +246,8 @@ pub async fn authenticate_git_request(
     // `scope_id IS NULL` global-grant query. (A join without that filter
     // would let a *scoped* admin grant confer full git push/pull.)
     //
-    // Tombstone-aware, like `route_auth::require_admin_role`: the grant counts
+    // Tombstone-aware, like the file routes' `route_auth::require_acting_admin`
+    // (whose actor resolution skips a soft-deleted actor): the grant counts
     // only while the account **and** the granting actor are both live. This
     // path reads the grant straight off `api_token.account_id` with no
     // acting-actor resolution in front of it, so the blind

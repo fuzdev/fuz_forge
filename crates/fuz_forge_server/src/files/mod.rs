@@ -54,25 +54,27 @@
 //!
 //! **`acting` actor selector.** The mutation routes (`POST` / `DELETE`)
 //! accept the spine's optional `acting` UUID query param and resolve it via
-//! [`crate::route_auth::resolve_acting_actor`] — `acting` omitted uses the
+//! [`crate::route_auth::require_acting_admin`] — `acting` omitted uses the
 //! account's sole actor (multi-actor ⇒ 400 `actor_required`); a supplied id
 //! must belong to the account (foreign ⇒ 400 `actor_not_on_account`). The
 //! resolved actor is stamped as `created_by` / `updated_by` / `deleted_by`
 //! on the cell mutation, matching the TS routes' `query: {acting:
-//! ActingActor}`.
+//! ActingActor}`, and the `admin` gate reads that actor's own grants (the TS
+//! routes' `auth: {actor: 'required', roles: ['admin']}`): a persona without
+//! `admin` is refused 403 `insufficient_permissions` even when a sibling actor
+//! on the account holds it.
 //!
 //! **Role snapshot reconfirm.** The mutation routes write their cell in a
 //! transaction of their own — the upload after its bytes have streamed into
 //! the fact store, outside any transaction (the fact may land on disk, and a
-//! stream must not hold a connection) — and reconfirm the grants the `admin`
-//! gate admitted the request on under lock, last before the commit
-//! ([`crate::route_auth::reconfirm_admin_admission`]). A grant revoked since
-//! admission (while an upload streamed, say) rolls the cell write back and
-//! answers 403 `{"error": "role_revoked"}`, leaving one `role_snapshot_refused`
-//! audit row named `<METHOD> /api/fuz_forge/files/:filename{.+}`, as the TS
-//! twin's route runner does. The gate is account-grain, so what it reconfirms
-//! is the admitting global `admin` grants, not the acting actor's whole
-//! snapshot ([`crate::route_auth::AdminAdmission`]).
+//! stream must not hold a connection) — and reconfirm the acting actor's
+//! role snapshot, every grant it was admitted holding, under lock last before
+//! the commit ([`crate::route_auth::reconfirm_role_snapshot`]). A grant of the
+//! snapshot revoked since admission (while an upload streamed, say) rolls the
+//! cell write back and answers 403 `{"error": "role_revoked"}`, leaving one
+//! `role_snapshot_refused` audit row named
+//! `<METHOD> /api/fuz_forge/files/:filename{.+}`, as the TS twin's route
+//! runner does.
 //!
 //! ## Module layout
 //!
@@ -97,11 +99,11 @@ use axum::Router;
 use axum::http::HeaderMap;
 use axum::response::Response;
 use axum::routing::{get, post};
-use fuz_auth::{AuditEmitter, AuthGate, ResolvedAuth};
+use fuz_auth::{AuditEmitter, AuthGate, RequestActorContext, ResolvedAuth};
 use tokio::sync::Semaphore;
 
 use crate::fact_store::FactStoreHandle;
-use crate::route_auth::{AdminAdmission, require_admin_role, require_auth};
+use crate::route_auth::{require_acting_admin, require_auth};
 use crate::token_policy::{FuzForgeTokenPolicy, FuzForgeTokenRouteState, hydrate_policy};
 
 /// `cell.path` prefix for file-store cells.
@@ -143,7 +145,7 @@ pub struct FilesRouteState {
     pub upload_semaphore: Arc<Semaphore>,
 
     /// Writes the `role_snapshot_refused` row a mutation's reconfirm refusal
-    /// leaves, on the pool ([`crate::route_auth::reconfirm_admin_admission`]).
+    /// leaves, on the pool ([`crate::route_auth::reconfirm_role_snapshot`]).
     pub audit: Arc<AuditEmitter>,
 }
 
@@ -154,16 +156,20 @@ impl std::fmt::Debug for FilesRouteState {
 }
 
 impl FilesRouteState {
-    /// The `admin` role gate, taken **after** the acting actor resolves — the
-    /// mutation handlers run the TS route runner's phase order (401 → the
-    /// `acting` 400s → the role 403). Returns the admitting grants, which the
-    /// cell write reconfirms before its commit.
+    /// Resolve the acting actor, then the `admin` role gate over its own
+    /// grants — the mutation handlers run the TS route runner's phase order
+    /// (401 → the `acting` 400s → the role 403). Returns the actor's role
+    /// snapshot, which the cell write reconfirms before its commit.
     #[expect(
         clippy::result_large_err,
         reason = "Err is the ready-to-return axum Response — the crate-wide REST handler idiom"
     )]
-    async fn require_admin_role(&self, auth: &ResolvedAuth) -> Result<AdminAdmission, Response> {
-        require_admin_role(&self.gate.pool, auth).await
+    async fn require_acting_admin(
+        &self,
+        auth: &ResolvedAuth,
+        acting: Option<uuid::Uuid>,
+    ) -> Result<RequestActorContext, Response> {
+        require_acting_admin(&self.gate.pool, auth, acting).await
     }
 
     /// Check the request's origin, then resolve its credential.
