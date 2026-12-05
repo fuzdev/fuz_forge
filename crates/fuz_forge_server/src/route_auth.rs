@@ -11,18 +11,11 @@
 //! (`{ "error": <code> }`) so the cross-backend round-trip + data-exposure
 //! suites see one wire shape on both backends.
 
-use std::sync::Arc;
-
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::HeaderMap;
 use axum::response::Response;
-use deadpool_postgres::{GenericClient, Pool};
-use fuz_auth::{
-    AuditEmitter, AuthGate, ROLE_ADMIN, RequestActorContext, ResolvedAuth, RoleSnapshotError,
-    role_snapshot_refused_input,
-};
-use fuz_http::{
-    db_unavailable_response_with_source, internal_error_response_with_source, rest_error_response,
-};
+use deadpool_postgres::Pool;
+use fuz_auth::{AuthGate, ROLE_ADMIN, RequestActorContext, ResolvedAuth};
+use fuz_http::{db_unavailable_response_with_source, internal_error_response_with_source};
 use uuid::Uuid;
 
 /// 401 `{ "error": "authentication_required" }` — the spine's
@@ -63,7 +56,7 @@ fn insufficient_permissions() -> Response {
 /// on the mutation (`created_by` / `updated_by` / `deleted_by`), and its
 /// grants — every grant of every role the actor holds, not only `admin` — are
 /// reconfirmed under lock last before the mutation commits
-/// ([`reconfirm_role_snapshot`]).
+/// ([`fuz_auth::route_helpers::reconfirm_route_role_snapshot`]).
 ///
 /// Tombstone-aware on both sides: resolution skips a soft-deleted actor and
 /// answers a removed account's 401, so a grant surviving on either is never
@@ -124,60 +117,6 @@ pub(crate) async fn require_acting_admin(
         Ok(ctx)
     } else {
         Err(insufficient_permissions())
-    }
-}
-
-/// Reconfirm the request's role snapshot ([`require_acting_admin`]) under
-/// lock, in the mutation's transaction — call it last before the commit.
-///
-/// [`fuz_auth::confirm_actor_role_grants_active`] locks every grant of the
-/// snapshot `FOR SHARE`, so a revoke in flight is waited on, and a grant
-/// revoked since admission — of any role, as on the TS twin — refuses: the
-/// `role_snapshot_refused` row is written on the pool
-/// ([`role_snapshot_refused_input`], surface `"route"`, `name` the route as
-/// `<METHOD> <path pattern>` in the TS form, the mount's prefix included) and
-/// the 403 `{"error": "role_revoked"}` returned, for the caller to answer
-/// after dropping the transaction, which rolls the mutation back. The TS
-/// twin's route runner does the same through
-/// `transaction_with_post_commit_rollback`.
-///
-/// # Errors
-///
-/// Returns the 403 `role_revoked` `Response` (`Err`) when a grant of the
-/// snapshot was revoked, or a logged 500 on a DB failure (503 when the
-/// database is unavailable: a deadlock, a timed-out statement).
-#[expect(
-    clippy::result_large_err,
-    reason = "Err is the ready-to-return axum Response — the crate-wide REST handler idiom"
-)]
-pub(crate) async fn reconfirm_role_snapshot(
-    tx: &(impl GenericClient + ?Sized),
-    audit: &Arc<AuditEmitter>,
-    ctx: &RequestActorContext,
-    route: &str,
-    ip: &str,
-) -> Result<(), Response> {
-    match fuz_auth::confirm_actor_role_grants_active(tx, ctx).await {
-        Ok(()) => Ok(()),
-        Err(RoleSnapshotError::Revoked { revoked_grant_ids }) => {
-            // the one row the refusal leaves, on the pool, so it outlives the
-            // rollback
-            drop(audit.emit(role_snapshot_refused_input(
-                Some(ctx.actor.id),
-                ctx.account.id,
-                ("route", route),
-                &revoked_grant_ids,
-                Some(ip.to_owned()),
-            )));
-            Err(rest_error_response(
-                StatusCode::FORBIDDEN,
-                fuz_http::ROLE_REVOKED_REASON,
-            ))
-        }
-        Err(RoleSnapshotError::Db(e)) => Err(internal_error_response_with_source(
-            "role snapshot reconfirm",
-            &e,
-        )),
     }
 }
 

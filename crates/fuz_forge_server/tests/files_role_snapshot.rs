@@ -5,7 +5,7 @@
 //! without `admin` is refused even when a sibling actor on its account holds
 //! it. Upload and delete write their cell in a transaction of their own and
 //! reconfirm that actor's whole role snapshot under lock last before its
-//! commit (`route_auth::reconfirm_role_snapshot`). A revoke of any grant of
+//! commit (`fuz_auth::route_helpers::reconfirm_route_role_snapshot`). A revoke of any grant of
 //! the snapshot — `admin` or another role — that commits after the gate read
 //! it refuses the write 403 `role_revoked`, rolls the cell write back, and
 //! leaves one `role_snapshot_refused` audit row naming the route in the TS

@@ -32,10 +32,10 @@ use uuid::Uuid;
 
 use crate::fact_store::{FactContent, PutOptions};
 use crate::query_params::first_query_param;
-use crate::route_auth::reconfirm_role_snapshot;
 use crate::token_policy::{FuzForgeCapability, FuzForgeTokenPolicy, policy_check};
 use crate::token_surfaces::{SURFACE_FILE_STORE, token_scope_admits_forge_surface};
 use fuz_auth::parse_acting_query;
+use fuz_auth::route_helpers::reconfirm_route_role_snapshot;
 use fuz_http::{
     PAYLOAD_TOO_LARGE_REASON, RouteParams, assert_known_query_keys,
     db_unavailable_response_with_source, internal_error_response_with_source,
@@ -312,7 +312,7 @@ impl UploadCellWrite<'_> {
                 }
             }
         };
-        reconfirm_role_snapshot(
+        reconfirm_route_role_snapshot(
             &tx,
             &self.state.audit,
             self.actor_ctx,
@@ -803,7 +803,8 @@ pub(super) async fn handle_delete(
             .map_err(|e| internal_error_response_with_source("files.delete cell_delete", &e))?,
         None => false,
     };
-    reconfirm_role_snapshot(&tx, &state.audit, &actor_ctx, DELETE_ROUTE_NAME, client_ip).await?;
+    reconfirm_route_role_snapshot(&tx, &state.audit, &actor_ctx, DELETE_ROUTE_NAME, client_ip)
+        .await?;
     fuz_db::commit_checked(tx)
         .await
         .map_err(|e| internal_error_response_with_source("files.delete commit", &e))?;

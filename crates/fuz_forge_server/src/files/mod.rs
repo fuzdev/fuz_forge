@@ -69,7 +69,7 @@
 //! the fact store, outside any transaction (the fact may land on disk, and a
 //! stream must not hold a connection) — and reconfirm the acting actor's
 //! role snapshot, every grant it was admitted holding, under lock last before
-//! the commit ([`crate::route_auth::reconfirm_role_snapshot`]). A grant of the
+//! the commit ([`fuz_auth::route_helpers::reconfirm_route_role_snapshot`]). A grant of the
 //! snapshot revoked since admission (while an upload streamed, say) rolls the
 //! cell write back and answers 403 `{"error": "role_revoked"}`, leaving one
 //! `role_snapshot_refused` audit row named
@@ -164,7 +164,7 @@ pub struct FilesRouteState {
     pub upload_semaphore: Arc<Semaphore>,
 
     /// Writes the `role_snapshot_refused` row a mutation's reconfirm refusal
-    /// leaves, on the pool ([`crate::route_auth::reconfirm_role_snapshot`]).
+    /// leaves, on the pool ([`fuz_auth::route_helpers::reconfirm_route_role_snapshot`]).
     pub audit: Arc<AuditEmitter>,
 }
 
