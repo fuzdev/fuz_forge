@@ -2154,6 +2154,19 @@
 							"properties": {
 								"error": {
 									"type": "string",
+									"const": "role_revoked"
+								}
+							},
+							"required": [
+								"error"
+							],
+							"additionalProperties": {}
+						},
+						{
+							"type": "object",
+							"properties": {
+								"error": {
+									"type": "string",
 									"const": "forbidden_host"
 								}
 							},
@@ -2862,6 +2875,19 @@
 							"required": [
 								"error",
 								"required_roles"
+							],
+							"additionalProperties": {}
+						},
+						{
+							"type": "object",
+							"properties": {
+								"error": {
+									"type": "string",
+									"const": "role_revoked"
+								}
+							},
+							"required": [
+								"error"
 							],
 							"additionalProperties": {}
 						},
@@ -5793,6 +5819,19 @@
 							"required": [
 								"error",
 								"required_roles"
+							],
+							"additionalProperties": {}
+						},
+						{
+							"type": "object",
+							"properties": {
+								"error": {
+									"type": "string",
+									"const": "role_revoked"
+								}
+							},
+							"required": [
+								"error"
 							],
 							"additionalProperties": {}
 						},
@@ -30942,6 +30981,125 @@
 		{
 			"method": "account_lockout_clear",
 			"description": "Audit log: account lockout clear",
+			"channel": "audit_log",
+			"params_schema": {
+				"type": "object",
+				"properties": {
+					"id": {
+						"type": "string",
+						"format": "uuid",
+						"pattern": "^(?:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|[fF]{8}-[fF]{4}-[fF]{4}-[fF]{4}-[fF]{12})$"
+					},
+					"seq": {
+						"type": "integer",
+						"minimum": -9007199254740991,
+						"maximum": 9007199254740991
+					},
+					"event_type": {
+						"type": "string",
+						"maxLength": 64,
+						"pattern": "^[A-Za-z][A-Za-z0-9_./-]*$"
+					},
+					"outcome": {
+						"type": "string",
+						"enum": [
+							"success",
+							"failure"
+						]
+					},
+					"actor_id": {
+						"anyOf": [
+							{
+								"type": "string",
+								"format": "uuid",
+								"pattern": "^(?:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|[fF]{8}-[fF]{4}-[fF]{4}-[fF]{4}-[fF]{12})$"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"account_id": {
+						"anyOf": [
+							{
+								"type": "string",
+								"format": "uuid",
+								"pattern": "^(?:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|[fF]{8}-[fF]{4}-[fF]{4}-[fF]{4}-[fF]{12})$"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"target_account_id": {
+						"anyOf": [
+							{
+								"type": "string",
+								"format": "uuid",
+								"pattern": "^(?:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|[fF]{8}-[fF]{4}-[fF]{4}-[fF]{4}-[fF]{12})$"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"target_actor_id": {
+						"anyOf": [
+							{
+								"type": "string",
+								"format": "uuid",
+								"pattern": "^(?:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|[fF]{8}-[fF]{4}-[fF]{4}-[fF]{4}-[fF]{12})$"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"ip": {
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"created_at": {
+						"type": "string",
+						"format": "date-time",
+						"pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d{1,9})?Z$"
+					},
+					"metadata": {
+						"anyOf": [
+							{
+								"type": "object",
+								"propertyNames": {
+									"type": "string"
+								},
+								"additionalProperties": {}
+							},
+							{
+								"type": "null"
+							}
+						]
+					}
+				},
+				"required": [
+					"id",
+					"seq",
+					"event_type",
+					"outcome",
+					"actor_id",
+					"account_id",
+					"target_account_id",
+					"target_actor_id",
+					"ip",
+					"created_at",
+					"metadata"
+				],
+				"additionalProperties": false
+			}
+		},
+		{
+			"method": "role_snapshot_refused",
+			"description": "Audit log: role snapshot refused",
 			"channel": "audit_log",
 			"params_schema": {
 				"type": "object",

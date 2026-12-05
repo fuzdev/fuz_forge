@@ -48,9 +48,7 @@ describe('cell_create_admits', () => {
 
 describe('reserved_kind_create_authorize', () => {
 	/** A context holding `grants`; the authorizer reads `role_grants` alone. */
-	const context = (
-		grants: Array<{ role: string; scope_id: string | null; revoked_at?: string }>
-	): RequestActorContext =>
+	const context = (grants: Array<{ role: string; scope_id: string | null }>): RequestActorContext =>
 		({
 			role_grants: grants.map((g) => ({ expires_at: null, revoked_at: null, ...g }))
 		}) as unknown as RequestActorContext;
@@ -81,18 +79,16 @@ describe('reserved_kind_create_authorize', () => {
 		);
 	});
 
-	test('a scoped or revoked admin grant is no admin here', async () => {
-		for (const grant of [
-			{ role: 'admin', scope_id: '00000000-0000-4000-8000-000000000001' },
-			{ role: 'admin', scope_id: null, revoked_at: '2026-01-01T00:00:00Z' }
-		]) {
-			const verdict = await reserved_kind_create_authorize.authorize(
-				context([grant]),
-				input('file'),
-				ctx
-			);
-			assert.deepStrictEqual(verdict, { allow: false }, JSON.stringify(grant));
-		}
+	// A revoked or expired grant never reaches the authorizer: the snapshot's
+	// load leaves it out, and a mutation's pre-commit reconfirm refuses one
+	// revoked since.
+	test('a scoped admin grant is no admin here', async () => {
+		const verdict = await reserved_kind_create_authorize.authorize(
+			context([{ role: 'admin', scope_id: '00000000-0000-4000-8000-000000000001' }]),
+			input('file'),
+			ctx
+		);
+		assert.deepStrictEqual(verdict, { allow: false });
 	});
 
 	test('a roleless caller creates any other kind, unreviewed', async () => {

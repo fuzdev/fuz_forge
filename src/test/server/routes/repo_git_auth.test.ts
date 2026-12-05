@@ -92,7 +92,8 @@ describe('git routes over a database that fails', () => {
 			spawn_streaming: undefined
 		});
 		apply_route_specs(hono, specs, fuz_auth_guard_resolver, log, db, {
-			inbound_budget: new InboundBytesBudget()
+			inbound_budget: new InboundBytesBudget(),
+			record_role_snapshot_refusal: null
 		});
 		return hono;
 	};
