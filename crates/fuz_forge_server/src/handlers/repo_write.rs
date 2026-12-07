@@ -13,7 +13,7 @@ use std::sync::Arc;
 use futures::future::BoxFuture;
 use fuz_actions::ActionContext;
 use fuz_cell::CellRow;
-use fuz_cell::cell_queries::{query_cell_create, query_cell_update};
+use fuz_cell::cell_queries::{query_cell_create, query_cell_get_by_path, query_cell_update};
 use fuz_db::ActionDb;
 use fuz_forge_wire::output::{OkResponse, RepoEnvelope, RepoOutput, RepoResyncOutput};
 use fuz_http::{
@@ -164,14 +164,10 @@ pub fn fuz_forge_repo_create(
         // Friendly duplicate error. The `repos/<slug>` unique path index is the
         // authoritative guard (it also closes the TOCTOU race), but a 409 reads
         // better than a raw constraint violation.
-        let existing = ctx
-            .db
-            .query_opt(
-                "SELECT 1 FROM cell WHERE path = $1 AND deleted_at IS NULL LIMIT 1",
-                &[&cell_path],
-            )
-            .await
-            .map_err(|e| internal_error_with_source("fuz_forge_repo_create: dup check", &e))?;
+        let existing = fuz_db::action_db_dispatch!(ctx.db, client => {
+            query_cell_get_by_path(client, &cell_path).await
+        })
+        .map_err(|e| internal_error_with_source("fuz_forge_repo_create: dup check", &e))?;
         if existing.is_some() {
             return Err(conflict(&format!("repo slug already exists: {slug}"), None));
         }

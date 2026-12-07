@@ -65,7 +65,6 @@
 
 use std::sync::Arc;
 
-use futures::future::FutureExt;
 use fuz_actions::{ActionContext, ActionHandler, ActionSpec};
 use fuz_auth::{AuthSpec, CredentialGate, IdAccess, IdAccessAdminGate, ROLE_ADMIN, RateLimitClass};
 use fuz_http::{InputShape, JsonrpcError};
@@ -227,7 +226,7 @@ where
 {
     Arc::new(move |params: Value, ctx: ActionContext<'_>| {
         let app = Arc::clone(&app);
-        handler(app, params, ctx).boxed()
+        handler(app, params, ctx)
     })
 }
 
