@@ -270,7 +270,7 @@ impl UploadCellWrite<'_> {
                 Some(self.cell_data),
                 None,
                 None,
-                Some(actor_id),
+                Some(Some(actor_id)),
                 true,
             )
             .await

@@ -12,7 +12,9 @@ use std::sync::Arc;
 
 use futures::future::BoxFuture;
 use fuz_actions::ActionContext;
-use fuz_db::{ActionDb, iso8601_timestamp_column};
+use fuz_cell::CellRow;
+use fuz_cell::cell_queries::{query_cell_create, query_cell_update};
+use fuz_db::ActionDb;
 use fuz_forge_wire::output::{OkResponse, RepoEnvelope, RepoOutput, RepoResyncOutput};
 use fuz_http::{
     JsonrpcError, conflict, internal_error, internal_error_with_source, not_found,
@@ -196,43 +198,30 @@ pub fn fuz_forge_repo_create(
         if let Value::Object(map) = &mut cell_data {
             PushFacts::default().write_into(map);
         }
-        let data_text = serde_json::to_string(&cell_data)
-            .map_err(|e| internal_error_with_source("fuz_forge_repo_create: serialize", &e))?;
-
         // Create the cell first so its DB-generated `id` becomes the on-disk
         // bare-repo dir name and the hook scripts' repo id. A throw past this
         // point rolls the cell back with the surrounding transaction; the
         // filesystem isn't transactional, so disk state is unwound explicitly.
-        //
-        // Inlined INSERT rather than `fuz_cell::query_cell_create`. Equivalent
-        // for a repo cell — `visibility` omitted takes the column default
-        // `'private'` (the COALESCE default `query_cell_create` applies) and a
-        // repo cell carries no blake3 refs, so `extract_refs` would be a no-op.
         // `kind` is the write-once top-level `cell.kind` column — `'repo'`
         // here, not a `data` field (a `kind` inside `data` is rejected
-        // upstream).
-        // TODO: swap to `query_cell_create`, run over `ctx.db` with
-        // `fuz_db::action_db_dispatch!`.
-        let row = ctx
-            .db
-            .query_opt(
-                &format!(
-                    "INSERT INTO cell (path, data, kind, created_by) \
-                     VALUES ($1, $2::text::jsonb, 'repo', $3) \
-                     RETURNING id, {}",
-                    iso8601_timestamp_column("", "created_at")
-                ),
-                &[&cell_path, &data_text, &actor_id],
-            )
-            .await
-            .map_err(|e| internal_error_with_source("fuz_forge_repo_create: insert", &e))?;
-        let Some(row) = row else {
-            return Err(internal_error(
-                "fuz_forge_repo_create: insert returned no row",
-            ));
-        };
-        let cell_id: Uuid = row.get(0);
-        let created_at: String = row.get(1);
+        // upstream); `visibility` omitted takes `'private'`, as the TS twin's
+        // `query_cell_create` does.
+        let cell = fuz_db::action_db_dispatch!(ctx.db, client => query_cell_create(
+            client,
+            &cell_data,
+            Some("repo"),
+            None,
+            Some(&cell_path),
+            None,
+            None,
+            None,
+            None,
+            Some(actor_id),
+        )
+        .await)
+        .map_err(|e| internal_error_with_source("fuz_forge_repo_create: insert", &e))?;
+        let cell_id = cell.id;
+        let created_at = cell.created_at;
 
         // Everything that can still fail after the cell INSERT lives behind
         // `assemble_repo`, so every failure past it takes the one unwind below.
@@ -632,28 +621,41 @@ async fn resolve_repo_mutation(
     })
 }
 
-/// Update a repo cell's `data` JSONB in the dispatcher transaction
-/// (`ctx.db` is the `Tx` because the spec is `side_effects: true`).
+/// Update a repo cell's `data` through the spine's `query_cell_update`, in
+/// the dispatcher transaction (`ctx.db` is the `Tx` because the spec is
+/// `side_effects: true`): `refs` re-derived and `revision` moved, as a
+/// content write does, and `updated_by` kept, since a repo's metadata write
+/// isn't an edit of the cell by its caller. Twin of the TS
+/// `query_cell_update(tx_deps, cell.id, {data})` calls. `None` when no live
+/// row matched.
+async fn update_repo_cell(
+    ctx: &ActionContext<'_>,
+    cell_id: Uuid,
+    data: &Value,
+) -> Result<Option<CellRow>, JsonrpcError> {
+    fuz_db::action_db_dispatch!(ctx.db, client => query_cell_update(
+        client,
+        cell_id,
+        Some(data),
+        None,
+        None,
+        None,
+        true,
+    )
+    .await)
+    .map_err(|e| internal_error_with_source("repo cell update", &e))
+}
+
+/// [`update_repo_cell`], whatever it matched.
 async fn update_repo_cell_data(
     ctx: &ActionContext<'_>,
     cell_id: Uuid,
     data: &Value,
 ) -> Result<(), JsonrpcError> {
-    let data_text = serde_json::to_string(data)
-        .map_err(|e| internal_error_with_source("repo cell update: serialize", &e))?;
-    ctx.db
-        .execute(
-            // `$1::text::jsonb`, not `$1::jsonb` — see the token-policy insert.
-            "UPDATE cell SET data = $1::text::jsonb, updated_at = NOW() \
-             WHERE id = $2 AND deleted_at IS NULL",
-            &[&data_text, &cell_id],
-        )
-        .await
-        .map_err(|e| internal_error_with_source("repo cell update", &e))?;
-    Ok(())
+    update_repo_cell(ctx, cell_id, data).await.map(|_| ())
 }
 
-/// [`update_repo_cell_data`] that hands back the `updated_at` the write
+/// [`update_repo_cell`] that hands back the `updated_at` the write
 /// stamped, in the canonical second-precision UTC wire shape.
 ///
 /// The create path needs it: its response is built in memory rather than
@@ -674,22 +676,9 @@ async fn update_repo_cell_data_returning_updated_at(
     cell_id: Uuid,
     data: &Value,
 ) -> Result<String, JsonrpcError> {
-    let data_text = serde_json::to_string(data)
-        .map_err(|e| internal_error_with_source("repo cell update: serialize", &e))?;
-    let row = ctx
-        .db
-        .query_opt(
-            &format!(
-                // `$1::text::jsonb`, not `$1::jsonb` — see the token-policy insert.
-                "UPDATE cell SET data = $1::text::jsonb, updated_at = NOW() \
-                 WHERE id = $2 AND deleted_at IS NULL RETURNING {}",
-                iso8601_timestamp_column("", "updated_at")
-            ),
-            &[&data_text, &cell_id],
-        )
-        .await
-        .map_err(|e| internal_error_with_source("repo cell update", &e))?;
-    row.map(|row| row.get(0))
+    update_repo_cell(ctx, cell_id, data)
+        .await?
+        .and_then(|cell| cell.updated_at)
         .ok_or_else(|| internal_error("repo cell update returned no row"))
 }
 

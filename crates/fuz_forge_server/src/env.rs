@@ -191,7 +191,12 @@ impl FuzForgeEnv {
     /// Returns `StartupError::Config` on malformed values; absent
     /// optional fields fall through to defaults.
     pub fn from_process() -> Result<Self, StartupError> {
-        Self::from_vars(&|key| std::env::var(key).ok())
+        // through the spine's lookup, which refuses a non-UTF-8 value rather
+        // than reading it as unset
+        let lookup = fuz_http::EnvLookup::process();
+        let env = Self::from_vars(&|key| lookup.get(key));
+        lookup.finish()?;
+        env
     }
 
     /// Read + validate from an arbitrary var lookup. `from_process` injects

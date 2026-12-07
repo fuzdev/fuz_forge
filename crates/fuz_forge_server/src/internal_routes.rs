@@ -36,10 +36,10 @@ use axum::extract::{ConnectInfo, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Json, Response};
 use axum::routing::{get, post};
+use fuz_cell::cell_queries::query_cell_update;
 use fuz_db::Pool;
 use fuz_http::{
-    RouteParams, db_unavailable_response_with_source, internal_error_response,
-    internal_error_response_with_source,
+    RouteParams, db_unavailable_response_with_source, internal_error_response_with_source,
 };
 use fuz_realtime::ConnectionRegistry;
 use fuz_sys::rfc3339_now;
@@ -306,9 +306,6 @@ async fn handle_repo_receive_callback(
     let now_iso = rfc3339_now();
     let (next, head_sha) = compute_next_cell_data(&verified, &parsed, &now_iso);
 
-    let Ok(data_text) = serde_json::to_string(&next) else {
-        return internal_error_response();
-    };
     let mut client = match state.pool.get().await {
         Ok(client) => client,
         Err(e) => {
@@ -332,14 +329,10 @@ async fn handle_repo_receive_callback(
             );
         }
     };
-    if let Err(e) = tx
-        .execute(
-            "UPDATE cell SET data = $1::text::jsonb, updated_at = NOW() \
-             WHERE id = $2 AND deleted_at IS NULL",
-            &[&data_text, &verified.id],
-        )
-        .await
-    {
+    // The spine's content write: `refs` re-derived and `revision` moved, and
+    // `updated_by` kept, since a push hook acts for no actor (the pusher is
+    // `data.push.last_pushed_by`). Twin of the TS route's `query_cell_update`.
+    if let Err(e) = query_cell_update(&tx, verified.id, Some(&next), None, None, None, true).await {
         return internal_error_response_with_source("internal_routes: repo cell write", &e);
     }
     if let Err(e) = fuz_db::commit_checked(tx).await {

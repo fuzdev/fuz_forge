@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use fuz_actions::server::{StartupError, compile_action_registry};
+use fuz_actions::server::{StartupError, assemble_action_registry};
 use fuz_actions::{ActionRegistry, FinalActionSpecsFactory, PROTOCOL_ACTION_SPECS};
 
 use crate::app::FuzForgeApp;
@@ -78,32 +78,19 @@ pub(super) fn build_action_registry(
     extra_action_specs_factory: Option<ExtraActionSpecsFactory>,
     final_action_specs_factory: Option<FinalActionSpecsFactory>,
 ) -> Result<Arc<ActionRegistry>, StartupError> {
-    let mut specs = mounted_specs(app);
-
-    // Extra specs injection point — the test binary folds in `_testing_reset`
-    // here via the factory, closing over `fuz_testing` types in its own
-    // process so `fuz_forge_server` stays clean of the dep. Production: `None`.
-    if let Some(factory) = extra_action_specs_factory {
-        specs.extend(factory(
-            Arc::new(app.clone()),
-            app.backend.extra_action_specs_runtime(),
-        )?);
-    }
-
-    // Last-position injection point — the test binary builds
-    // `_testing_action_manifest` here, over the assembled list, so the manifest
-    // enumerates every method mounted above it (the twin of
-    // `testing_spine_stub`'s inline `create_testing_action_manifest_action_spec(&specs)`
-    // push and of the TS `create_testing_action_manifest_action(actions)` in
-    // `build_rpc_endpoint_specs`). Production: `None`.
-    if let Some(factory) = final_action_specs_factory {
-        let final_specs = factory(&specs);
-        specs.extend(final_specs);
-    }
-
-    // Fail loud: a compile error means duplicate / malformed method names, and
-    // booting an empty registry would answer `method_not_found` to everything.
-    compile_action_registry(specs)
+    // The test binary folds in `_testing_reset` through the extra factory and
+    // builds `_testing_action_manifest` last, over the assembled list (the
+    // twin of `testing_spine_stub`'s inline push and of the TS
+    // `create_testing_action_manifest_action(actions)` in
+    // `build_rpc_endpoint_specs`), so `fuz_forge_server` stays clean of
+    // `fuz_testing`. Production passes neither.
+    assemble_action_registry(
+        mounted_specs(app),
+        &app.backend,
+        || Arc::new(app.clone()),
+        extra_action_specs_factory,
+        final_action_specs_factory,
+    )
 }
 
 #[cfg(test)]
@@ -206,17 +193,7 @@ mod censuses {
         }
         .open()
         .await;
-        let backend = fuz_testing::test_app_backend(
-            &FUZ_FORGE_BACKEND_SPEC,
-            fuz_testing::TestAppBackendOptions {
-                database_url: db.url(),
-                pool_max_size: std::num::NonZeroUsize::MIN,
-                ..fuz_testing::TestAppBackendOptions::inert(
-                    fuz_http::AllowedOrigins::parse("http://localhost:5173")
-                        .expect("the test allowlist parses"),
-                )
-            },
-        );
+        let backend = fuz_testing::census_app_backend(&FUZ_FORGE_BACKEND_SPEC, &db);
         let inputs = inputs();
         let repo_root = ScratchRepoRoot::create();
         fuz_testing::assert_pool_census(
@@ -250,17 +227,7 @@ mod censuses {
         }
         .open()
         .await;
-        let backend = fuz_testing::test_app_backend(
-            &FUZ_FORGE_BACKEND_SPEC,
-            fuz_testing::TestAppBackendOptions {
-                database_url: db.url(),
-                pool_max_size: std::num::NonZeroUsize::MIN,
-                ..fuz_testing::TestAppBackendOptions::inert(
-                    fuz_http::AllowedOrigins::parse("http://localhost:5173")
-                        .expect("the test allowlist parses"),
-                )
-            },
-        );
+        let backend = fuz_testing::census_app_backend(&FUZ_FORGE_BACKEND_SPEC, &db);
         let repo_root = ScratchRepoRoot::create();
         fuz_testing::assert_id_seeding(
             &backend,
