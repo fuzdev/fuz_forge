@@ -188,20 +188,18 @@ impl FuzForgeEnv {
     ///
     /// # Errors
     ///
-    /// Returns `StartupError::Config` on malformed values; absent
-    /// optional fields fall through to defaults.
+    /// Returns `StartupError::Config` on malformed values, naming a var whose
+    /// value isn't UTF-8 ahead of any other refusal; absent optional fields
+    /// fall through to defaults.
     pub fn from_process() -> Result<Self, StartupError> {
         // through the spine's lookup, which refuses a non-UTF-8 value rather
         // than reading it as unset
-        let lookup = fuz_http::EnvLookup::process();
-        let env = Self::from_vars(&|key| lookup.get(key));
-        lookup.finish()?;
-        env
+        fuz_http::EnvLookup::read_process(|get| Self::from_vars(&get))
     }
 
-    /// Read + validate from an arbitrary var lookup. `from_process` injects
-    /// `std::env::var`; tests inject a map so env reading is verified without
-    /// mutating (racy) global process env.
+    /// Read + validate from an arbitrary var lookup. `from_process` reads the
+    /// process env through `fuz_http::EnvLookup`; tests inject a map so env
+    /// reading is verified without mutating (racy) global process env.
     ///
     /// **Canonical names.** The spine-owned vars match the TS backend's
     /// (`fuz_app`'s `BaseServerEnv`) names + shapes — un-prefixed `HOST` +
