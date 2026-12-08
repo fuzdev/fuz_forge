@@ -359,8 +359,8 @@ stated in that file, never as a backend branch:
 - **overrides**: the standard bundle's `round_trip_skip_routes` (the info/refs
   GET, `/internal/*`, the file delete; the `raw_body` routes skip themselves).
 - **`testing_backdoors`**: both backend configs declare every backdoor in
-  `TESTING_BACKDOOR_METHODS` but `_testing_room_evict` — both test binaries
-  mount all of those, and neither mounts rooms (the forge's own
+  `TESTING_BACKDOOR_METHODS` but the rooms' (`ROOM_TESTING_BACKDOOR_METHODS`)
+  — both test binaries mount all of those, and neither mounts rooms (the forge's own
   `_testing_await_signal` is account-grain, so it stays off the list and off
   `extra_methods`).
 
