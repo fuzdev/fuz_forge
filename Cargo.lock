@@ -708,6 +708,7 @@ name = "fuz_actions"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "base64 0.22.1",
  "deadpool-postgres",
  "futures",
  "fuz_auth",
@@ -715,9 +716,11 @@ dependencies = [
  "fuz_http",
  "fuz_realtime",
  "fuz_sys",
+ "hmac 0.12.1",
  "parking_lot",
  "serde",
  "serde_json",
+ "sha1",
  "thiserror",
  "tokio",
  "tokio-postgres",
@@ -838,6 +841,7 @@ version = "0.1.0"
 dependencies = [
  "bytes",
  "deadpool-postgres",
+ "serde",
  "thiserror",
  "tokio",
  "tokio-postgres",
@@ -1736,7 +1740,7 @@ checksum = "9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220"
 
 [[package]]
 name = "pglet"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "pglet_core",
  "pglet_sql",
@@ -1745,7 +1749,7 @@ dependencies = [
 
 [[package]]
 name = "pglet_core"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "serde",
  "thiserror",
@@ -1754,7 +1758,7 @@ dependencies = [
 
 [[package]]
 name = "pglet_server"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "parking_lot",
  "pglet",
@@ -1766,7 +1770,7 @@ dependencies = [
 
 [[package]]
 name = "pglet_sql"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "getrandom 0.3.4",
  "js-sys",
@@ -1780,7 +1784,7 @@ dependencies = [
 
 [[package]]
 name = "pglet_storage"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "crc32fast",
  "lru",
@@ -1793,7 +1797,7 @@ dependencies = [
 
 [[package]]
 name = "pglet_wire"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "getrandom 0.3.4",
  "pglet_core",
