@@ -5,7 +5,11 @@
  */
 
 import { AsyncSlot } from '@fuzdev/fuz_app/ui/async_slot.svelte.ts';
-import { parse_response_error, ui_fetch } from '@fuzdev/fuz_app/ui/ui_fetch.ts';
+import { ui_fetch } from '@fuzdev/fuz_app/ui/ui_fetch.ts';
+import {
+	ThrownRequestError,
+	to_request_error_from_response
+} from '@fuzdev/fuz_app/ui/request_error.ts';
 
 export interface TableInfo {
 	name: string;
@@ -21,7 +25,7 @@ export class DbTablesState {
 		await this.list.run(async () => {
 			const response = await ui_fetch('/api/db/tables');
 			if (!response.ok) {
-				throw new Error(await parse_response_error(response, 'Failed to fetch tables'));
+				throw new ThrownRequestError(await to_request_error_from_response(response));
 			}
 			const data = await response.json();
 			this.tables = data.tables ?? [];

@@ -226,7 +226,7 @@ const prepare_asset = async (
 	}
 	log_ok(`${binary_path} is an x86-64 glibc build`);
 
-	const hash = await hash_sha512(bytes as Uint8Array<ArrayBuffer>);
+	const hash = await hash_sha512(bytes);
 	const sidecar_hash = (await project.read_text(sidecar_path)).split(/\s+/)[0];
 	if (sidecar_hash !== hash) {
 		throw new TaskError(`${sidecar_path} does not match ${binary_path}; run gro build again.`);

@@ -3,8 +3,13 @@
 	import CopyToClipboard from '@fuzdev/fuz_ui/CopyToClipboard.svelte';
 	import { format_relative_time, truncate_middle } from '@fuzdev/fuz_app/ui/ui_format.ts';
 	import { format_bytes } from '@fuzdev/fuz_util/bytes.ts';
+	import { fuz_app_texts_context } from '@fuzdev/fuz_app/ui/fuz_app_texts.ts';
+	import { format_request_error } from '@fuzdev/fuz_app/ui/request_error.ts';
 
 	import { FilesState } from '#lib/ui/files_state.svelte.ts';
+
+	const get_texts = fuz_app_texts_context.get();
+	const texts = $derived(get_texts());
 
 	const files_state = new FilesState();
 
@@ -24,7 +29,7 @@
 	{#if files_state.list.loading}
 		<p class="text_50">Loading files...</p>
 	{:else if files_state.list.error}
-		<p class="color_c_50">{files_state.list.error}</p>
+		<p class="color_c_50">{format_request_error(files_state.list.error, texts)}</p>
 	{:else if files_state.files.length === 0}
 		<p class="text_50">
 			No files in the store. Upload with <code>fuzf file put &lt;path&gt;</code>.

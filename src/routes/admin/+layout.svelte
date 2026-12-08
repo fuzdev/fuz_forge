@@ -12,11 +12,16 @@
 		provide_admin_rpc_contexts
 	} from '@fuzdev/fuz_app/ui/admin_rpc_adapters.ts';
 	import { account_sessions_rpc_context } from '@fuzdev/fuz_app/ui/account_sessions_state.svelte.ts';
+	import { fuz_app_texts_context } from '@fuzdev/fuz_app/ui/fuz_app_texts.ts';
+	import { format_request_error } from '@fuzdev/fuz_app/ui/request_error.ts';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 
 	import { capabilities_context } from '#lib/ui/capabilities.svelte.ts';
 	import { create_fuz_forge_app, fuz_forge_app_context } from '#lib/ui/fuz_forge_app.svelte.ts';
+
+	const get_texts = fuz_app_texts_context.get();
+	const texts = $derived(get_texts());
 
 	const { children }: { children: Snippet } = $props();
 
@@ -60,7 +65,9 @@
 	<Alert status="error" style="width: auto">
 		<p>
 			<strong>Backend unavailable:</strong>
-			{capabilities.backend.error ?? 'Connection failed'}
+			{capabilities.backend.error
+				? format_request_error(capabilities.backend.error, texts)
+				: texts.connection_error()}
 		</p>
 		<p>
 			Start the server with <code>fuzfd start</code>, or in development run <code>gro dev</code>

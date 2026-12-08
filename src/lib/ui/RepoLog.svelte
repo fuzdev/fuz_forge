@@ -1,12 +1,17 @@
 <script lang="ts">
 	import { onMount, untrack } from 'svelte';
 	import PendingAnimation from '@fuzdev/fuz_ui/PendingAnimation.svelte';
+	import { fuz_app_texts_context } from '@fuzdev/fuz_app/ui/fuz_app_texts.ts';
+	import { format_request_error } from '@fuzdev/fuz_app/ui/request_error.ts';
 
 	import CommitListItem from './CommitListItem.svelte';
 	import { fuz_forge_app_context } from './fuz_forge_app.svelte.ts';
 	import { repo_page_state_context } from './repo_page_state.svelte.ts';
 	import { subscribe_to_repo_updates } from './repo_subscriptions.ts';
 	import { RepoLogState } from './repo_log_state.svelte.ts';
+
+	const get_texts = fuz_app_texts_context.get();
+	const texts = $derived(get_texts());
 
 	const fuz_forge_app = fuz_forge_app_context.get();
 	const { api } = fuz_forge_app;
@@ -124,9 +129,13 @@
 </form>
 
 {#if log_state.first_page.failed}
-	<p class="color_c_50">{log_state.first_page.error}</p>
+	<p class="color_c_50">
+		{log_state.first_page.error && format_request_error(log_state.first_page.error, texts)}
+	</p>
 {:else if log_state.next_page.failed}
-	<p class="color_c_50">{log_state.next_page.error}</p>
+	<p class="color_c_50">
+		{log_state.next_page.error && format_request_error(log_state.next_page.error, texts)}
+	</p>
 {/if}
 
 {#if log_state.first_page.loading && log_state.commits.length === 0}

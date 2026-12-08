@@ -64,6 +64,7 @@ import {
 } from '@fuzdev/fuz_app/testing/cross_backend/default_backend_configs.ts';
 import {
 	LOGIN_RATE_LIMIT_ENABLED_ENV,
+	ROOM_TESTING_BACKDOOR_METHODS,
 	TESTING_BACKDOOR_METHODS
 } from '@fuzdev/fuz_app/testing/cross_backend/spine_surface_constants.ts';
 
@@ -75,9 +76,9 @@ import {
  */
 const FUZ_FORGE_DAEMON_TOKEN_DIR_ENV = 'FUZ_FORGE_DAEMON_TOKEN_DIR';
 
-/** The backdoors both test binaries mount: every known one but `_testing_room_evict`. */
+/** The backdoors both test binaries mount: every known one but the rooms'. */
 const FUZ_FORGE_TESTING_BACKDOORS = TESTING_BACKDOOR_METHODS.filter(
-	(m) => m !== '_testing_room_evict'
+	(m) => !ROOM_TESTING_BACKDOOR_METHODS.includes(m)
 );
 
 /**
@@ -171,8 +172,8 @@ const make_ts_forge_backend_config = (opts: {
 			ws_role_gated: false,
 			// no room verbs mounted
 			rooms: false,
-			// `build_fuz_forge_testing_app` mounts every known backdoor but the rooms
-			// suite's eviction seam, having no room registry to evict from
+			// `build_fuz_forge_testing_app` mounts every known backdoor but the room ones,
+			// having no room registry to evict from or publish to
 			testing_backdoors: FUZ_FORGE_TESTING_BACKDOORS
 		},
 		start_command,
@@ -364,8 +365,8 @@ const make_rust_forge_backend_config = (opts: {
 			ws_role_gated: false,
 			// no room verbs mounted
 			rooms: false,
-			// `testing_fuz_forge_server` mounts every known backdoor but the rooms
-			// suite's eviction seam, having no room registry to evict from
+			// `testing_fuz_forge_server` mounts every known backdoor but the room ones,
+			// having no room registry to evict from or publish to
 			testing_backdoors: FUZ_FORGE_TESTING_BACKDOORS
 		},
 		start_command: [resolve_cargo_binary_path(FORGE_CARGO_BINARY)],

@@ -12,8 +12,8 @@
  * @module
  */
 
-import { to_error_message } from '@fuzdev/fuz_util/error.ts';
 import { create_context } from '@fuzdev/fuz_ui/context_helpers.ts';
+import { to_request_error, type RequestError } from '@fuzdev/fuz_app/ui/request_error.ts';
 import type { FuzForgeApp } from './fuz_forge_app.svelte.ts';
 import type { FuzForgeRepoOutput } from '../action_specs.ts';
 
@@ -23,7 +23,7 @@ export class RepoPageState {
 	id: string = $state.raw('');
 	repo: FuzForgeRepoOutput | null = $state.raw(null);
 	loading: boolean = $state.raw(false);
-	error: string | null = $state.raw(null);
+	error: RequestError | null = $state.raw(null);
 
 	constructor(options: { fuz_forge_app: FuzForgeApp }) {
 		this.#fuz_forge_app = options.fuz_forge_app;
@@ -45,7 +45,7 @@ export class RepoPageState {
 			this.repo = repo;
 		} catch (e) {
 			if (this.id !== target_id) return;
-			this.error = to_error_message(e, 'Request failed');
+			this.error = to_request_error(e);
 			this.repo = null;
 		} finally {
 			if (this.id === target_id) this.loading = false;

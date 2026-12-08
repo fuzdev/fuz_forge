@@ -1,5 +1,7 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
+	import { fuz_app_texts_context } from '@fuzdev/fuz_app/ui/fuz_app_texts.ts';
+	import { format_request_error, type RequestError } from '@fuzdev/fuz_app/ui/request_error.ts';
 
 	/**
 	 * The read-only slice of an `AsyncSlot` this card consumes. Structural,
@@ -12,8 +14,11 @@
 		readonly succeeded: boolean;
 		readonly failed: boolean;
 		readonly loading: boolean;
-		readonly error: string | null;
+		readonly error: RequestError | null;
 	}
+
+	const get_texts = fuz_app_texts_context.get();
+	const texts = $derived(get_texts());
 
 	const {
 		name,
@@ -70,7 +75,7 @@
 
 	{#if capability.error}
 		<p class="color_c_50">
-			{capability.error}
+			{format_request_error(capability.error, texts)}
 		</p>
 	{/if}
 

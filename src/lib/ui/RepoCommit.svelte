@@ -3,12 +3,17 @@
 	import { resolve } from '$app/paths';
 	import { AsyncSlot } from '@fuzdev/fuz_app/ui/async_slot.svelte.ts';
 	import PendingAnimation from '@fuzdev/fuz_ui/PendingAnimation.svelte';
+	import { fuz_app_texts_context } from '@fuzdev/fuz_app/ui/fuz_app_texts.ts';
+	import { format_request_error } from '@fuzdev/fuz_app/ui/request_error.ts';
 
 	import type { FuzForgeRepoCommitOutput } from '../action_specs.ts';
 	import { fuz_forge_app_context } from './fuz_forge_app.svelte.ts';
 	import { repo_page_state_context } from './repo_page_state.svelte.ts';
 	import { subscribe_to_repo_updates } from './repo_subscriptions.ts';
 	import CommitByline from './CommitByline.svelte';
+
+	const get_texts = fuz_app_texts_context.get();
+	const texts = $derived(get_texts());
 
 	const fuz_forge_app = fuz_forge_app_context.get();
 	const { api } = fuz_forge_app;
@@ -64,7 +69,7 @@
 {#if commit_slot.loading && !commit}
 	<p><PendingAnimation /> loading commit…</p>
 {:else if commit_slot.failed}
-	<p class="color_c_50">{commit_slot.error}</p>
+	<p class="color_c_50">{commit_slot.error && format_request_error(commit_slot.error, texts)}</p>
 {:else if commit && diff}
 	<div class="row gap_md mb_md" style:align-items="center">
 		<h2 class="flex:1 min-width:0" style:margin="0">{commit.subject}</h2>

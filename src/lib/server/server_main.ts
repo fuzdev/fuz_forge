@@ -22,6 +22,7 @@ import { serveStatic } from '@hono/node-server/serve-static';
 import { getConnInfo } from '@hono/node-server/conninfo';
 import { WebSocketServer } from 'ws';
 import { argv_parse } from '@fuzdev/fuz_util/args.ts';
+import { configure_log_from_env } from '@fuzdev/fuz_util/log.ts';
 import { load_env_file } from '@fuzdev/fuz_app/env/dotenv.ts';
 import { create_node_runtime } from '@fuzdev/fuz_app/runtime/node.ts';
 import { DEFAULT_WS_MAX_MESSAGE_BYTES } from '@fuzdev/fuz_app/actions/transports.ts';
@@ -54,6 +55,16 @@ const main = async (): Promise<void> => {
 			}
 		}
 	}
+
+	// after the env file, so its `PUBLIC_LOG_LEVEL` sets every `Logger` the server builds
+	configure_log_from_env(process.env, {
+		get stdout() {
+			return process.stdout.isTTY;
+		},
+		get stderr() {
+			return process.stderr.isTTY;
+		}
+	});
 
 	const { app, env, close } = await create_app({
 		runtime,

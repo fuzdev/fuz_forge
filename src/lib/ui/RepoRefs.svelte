@@ -4,12 +4,17 @@
 	import { format_relative_time } from '@fuzdev/fuz_app/ui/ui_format.ts';
 	import { AsyncSlot } from '@fuzdev/fuz_app/ui/async_slot.svelte.ts';
 	import PendingAnimation from '@fuzdev/fuz_ui/PendingAnimation.svelte';
+	import { fuz_app_texts_context } from '@fuzdev/fuz_app/ui/fuz_app_texts.ts';
+	import { format_request_error } from '@fuzdev/fuz_app/ui/request_error.ts';
 
 	import type { FuzForgeRepoRefsOutput } from '../action_specs.ts';
 	import { fuz_forge_app_context } from './fuz_forge_app.svelte.ts';
 	import { ref_path_rest, ref_short_name } from './repo_ref_paths.ts';
 	import { repo_page_state_context } from './repo_page_state.svelte.ts';
 	import { subscribe_to_repo_updates } from './repo_subscriptions.ts';
+
+	const get_texts = fuz_app_texts_context.get();
+	const texts = $derived(get_texts());
 
 	const fuz_forge_app = fuz_forge_app_context.get();
 	const { api } = fuz_forge_app;
@@ -48,7 +53,9 @@
 	</button>
 </div>
 
-{#if refs_slot.failed}<p class="color_c_50">{refs_slot.error}</p>{/if}
+{#if refs_slot.failed}
+	<p class="color_c_50">{refs_slot.error && format_request_error(refs_slot.error, texts)}</p>
+{/if}
 
 {#if refs_slot.loading && refs.length === 0}
 	<p class="text_50"><PendingAnimation /> loading refs…</p>

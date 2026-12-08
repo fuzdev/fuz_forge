@@ -96,7 +96,12 @@ describe('Capabilities', () => {
 
 		assert.isTrue(capabilities.backend.succeeded);
 		assert.isTrue(capabilities.server.failed, 'the server probe reports its own failure');
-		assert.strictEqual(capabilities.server.error, 'server status exploded');
+		assert.deepStrictEqual(capabilities.server.error, {
+			kind: 'response',
+			status: 500,
+			code: 'server status exploded',
+			message: null
+		});
 		// `strictEqual`, not `isUndefined`: the latter narrows `data` to `never`
 		// for the rest of the block and the retry assertions below stop compiling.
 		assert.strictEqual(capabilities.server.data, undefined);
@@ -114,7 +119,7 @@ describe('Capabilities', () => {
 		assert.strictEqual(count_calls(DB_HEALTH), 1);
 	});
 
-	test('a non-ok server status without an error body reports the status code', async () => {
+	test('a non-ok server status without an error body reports the status alone', async () => {
 		route_all_ok();
 		routes.set(SERVER_STATUS, () => new Response('forbidden', { status: 403 }));
 		const capabilities = new Capabilities();
@@ -122,7 +127,12 @@ describe('Capabilities', () => {
 		await capabilities.check_server();
 
 		assert.isTrue(capabilities.server.failed);
-		assert.strictEqual(capabilities.server.error, 'HTTP 403');
+		assert.deepStrictEqual(capabilities.server.error, {
+			kind: 'response',
+			status: 403,
+			code: null,
+			message: null
+		});
 		assert.isNumber(capabilities.server_checked_at, 'a failed attempt still stamps checked_at');
 	});
 
@@ -135,7 +145,12 @@ describe('Capabilities', () => {
 
 		assert.isTrue(capabilities.server.succeeded);
 		assert.isTrue(capabilities.database.failed);
-		assert.strictEqual(capabilities.database.error, 'database_connection_failed');
+		assert.deepStrictEqual(capabilities.database.error, {
+			kind: 'response',
+			status: 503,
+			code: 'database_connection_failed',
+			message: null
+		});
 
 		routes.set(DB_HEALTH, () => json_response({ connected: true, type: 'postgres', name: 'x' }));
 		await capabilities.init();
@@ -154,7 +169,7 @@ describe('Capabilities', () => {
 		await capabilities.init();
 
 		assert.isTrue(capabilities.backend.failed);
-		assert.strictEqual(capabilities.backend.error, 'HTTP 503');
+		assert.deepStrictEqual(capabilities.backend.error, { kind: 'connection', message: 'HTTP 503' });
 		assert.isFalse(capabilities.backend_available);
 		assert.isTrue(capabilities.server.initial);
 		assert.isTrue(capabilities.database.initial);
@@ -175,7 +190,10 @@ describe('Capabilities', () => {
 		await capabilities.init();
 
 		assert.isTrue(capabilities.backend.failed);
-		assert.strictEqual(capabilities.backend.error, BACKEND_PROBE_NOT_HEALTH);
+		assert.deepStrictEqual(capabilities.backend.error, {
+			kind: 'connection',
+			message: BACKEND_PROBE_NOT_HEALTH
+		});
 		assert.isFalse(capabilities.backend_available);
 		assert.deepStrictEqual(calls, [HEALTH]);
 	});
@@ -186,7 +204,10 @@ describe('Capabilities', () => {
 		await capabilities.check_backend();
 
 		assert.isTrue(capabilities.backend.failed);
-		assert.strictEqual(capabilities.backend.error, `unrouted fetch: ${HEALTH}`);
+		assert.deepStrictEqual(capabilities.backend.error, {
+			kind: 'connection',
+			message: `unrouted fetch: ${HEALTH}`
+		});
 	});
 
 	test('init is idempotent — settled probes are not re-run', async () => {

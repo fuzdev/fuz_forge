@@ -24,6 +24,8 @@
  */
 
 import { serveStatic } from '@hono/bun';
+import process from 'node:process';
+import { configure_log_from_env } from '@fuzdev/fuz_util/log.ts';
 import { start_testing_server } from '@fuzdev/fuz_app/testing/cross_backend/testing_server_core.ts';
 import { create_bun_testing_adapter } from '@fuzdev/fuz_app/testing/cross_backend/testing_server_bun.ts';
 
@@ -36,6 +38,15 @@ import { spawn_collect, spawn_streaming } from './subprocess.ts';
 const DAEMON_NAME = 'fuz_forge_ts_bun';
 
 const start = async (): Promise<void> => {
+	// the harness's `PUBLIC_LOG_LEVEL` (`TS_BACKEND_LOG_LEVEL`) sets every `Logger` the binary builds
+	configure_log_from_env(process.env, {
+		get stdout() {
+			return process.stdout.isTTY;
+		},
+		get stderr() {
+			return process.stderr.isTTY;
+		}
+	});
 	const adapter = create_bun_testing_adapter();
 	const { host, port, daemon_token_path } = resolve_fuz_forge_testing_config(adapter.runtime);
 	await start_testing_server({

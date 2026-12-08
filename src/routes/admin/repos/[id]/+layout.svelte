@@ -3,10 +3,15 @@
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
 	import PendingAnimation from '@fuzdev/fuz_ui/PendingAnimation.svelte';
+	import { fuz_app_texts_context } from '@fuzdev/fuz_app/ui/fuz_app_texts.ts';
+	import { format_request_error } from '@fuzdev/fuz_app/ui/request_error.ts';
 
 	import { fuz_forge_app_context } from '#lib/ui/fuz_forge_app.svelte.ts';
 	import { RepoPageState, repo_page_state_context } from '#lib/ui/repo_page_state.svelte.ts';
 	import RepoTabs from '#lib/ui/RepoTabs.svelte';
+
+	const get_texts = fuz_app_texts_context.get();
+	const texts = $derived(get_texts());
 
 	const { children }: { children: Snippet } = $props();
 
@@ -54,7 +59,7 @@
 	</nav>
 
 	{#if repo_state.error}
-		<p class="color_c_50">{repo_state.error}</p>
+		<p class="color_c_50">{format_request_error(repo_state.error, texts)}</p>
 	{/if}
 
 	{#if repo_state.repo}

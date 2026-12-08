@@ -1,11 +1,16 @@
 <script lang="ts">
 	import { format_relative_time } from '@fuzdev/fuz_app/ui/ui_format.ts';
 	import CopyToClipboard from '@fuzdev/fuz_ui/CopyToClipboard.svelte';
+	import { fuz_app_texts_context } from '@fuzdev/fuz_app/ui/fuz_app_texts.ts';
+	import { format_request_error } from '@fuzdev/fuz_app/ui/request_error.ts';
 
 	import { AccountTokensState } from './account_tokens_state.svelte.ts';
 	import { fuz_forge_app_context } from './fuz_forge_app.svelte.ts';
 	import AccountTokenTemplate from './AccountTokenTemplate.svelte';
 	import type { FuzForgeTokenTemplateInput } from '../action_specs.ts';
+
+	const get_texts = fuz_app_texts_context.get();
+	const texts = $derived(get_texts());
 
 	const { api } = fuz_forge_app_context.get();
 
@@ -115,19 +120,20 @@
 	</form>
 
 	{#if tokens_state.create.error}
-		<p class="color_c_50">{tokens_state.create.error}</p>
+		<p class="color_c_50">{format_request_error(tokens_state.create.error, texts)}</p>
 	{/if}
 
 	{#if tokens_state.list.loading}
 		<p class="text_50">loading tokens...</p>
 	{:else if tokens_state.list.error}
-		<p class="color_c_50">{tokens_state.list.error}</p>
+		<p class="color_c_50">{format_request_error(tokens_state.list.error, texts)}</p>
 	{:else if tokens_state.tokens.length === 0}
 		<p class="text_50">no API tokens</p>
 	{:else}
 		<div class="column gap_xs">
 			{#each tokens_state.tokens as token (token.id)}
 				{@const tpl = tokens_state.template_for(token.id)}
+				{@const revoke_error = tokens_state.revoke.error(token.id)}
 				<div class="row gap_sm" style:align-items="center">
 					<code class="font_size_sm text_50">{format_token_hint(token.id)}</code>
 					<strong class="flex:1">{token.name}</strong>
@@ -154,8 +160,8 @@
 					>
 						{tokens_state.revoke.loading(token.id) ? 'revoking…' : 'revoke'}
 					</button>
-					{#if tokens_state.revoke.error(token.id)}
-						<span class="color_c_50 font_size_sm">{tokens_state.revoke.error(token.id)}</span>
+					{#if revoke_error}
+						<span class="color_c_50 font_size_sm">{format_request_error(revoke_error, texts)}</span>
 					{/if}
 				</div>
 			{/each}

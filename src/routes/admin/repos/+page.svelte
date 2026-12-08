@@ -1,10 +1,15 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import PendingAnimation from '@fuzdev/fuz_ui/PendingAnimation.svelte';
+	import { fuz_app_texts_context } from '@fuzdev/fuz_app/ui/fuz_app_texts.ts';
+	import { format_request_error } from '@fuzdev/fuz_app/ui/request_error.ts';
 
 	import RepoList from '#lib/ui/RepoList.svelte';
 	import { ReposState } from '#lib/ui/repos_state.svelte.ts';
 	import { fuz_forge_app_context } from '#lib/ui/fuz_forge_app.svelte.ts';
+
+	const get_texts = fuz_app_texts_context.get();
+	const texts = $derived(get_texts());
 
 	const fuz_forge_app = fuz_forge_app_context.get();
 	const repos_state = new ReposState(fuz_forge_app.api);
@@ -38,7 +43,7 @@
 		via the <code>fuz_forge_repo_updated</code> broadcast.
 	</p>
 	{#if repos_state.list.error}
-		<p class="color_c_50">{repos_state.list.error}</p>
+		<p class="color_c_50">{format_request_error(repos_state.list.error, texts)}</p>
 	{:else}
 		<RepoList repos={repos_state.repos} {clone_url_origin} />
 	{/if}

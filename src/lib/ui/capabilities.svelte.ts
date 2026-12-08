@@ -14,7 +14,11 @@
 
 import { create_context } from '@fuzdev/fuz_ui/context_helpers.ts';
 import { AsyncSlot } from '@fuzdev/fuz_app/ui/async_slot.svelte.ts';
-import { parse_response_error, ui_fetch } from '@fuzdev/fuz_app/ui/ui_fetch.ts';
+import { ui_fetch } from '@fuzdev/fuz_app/ui/ui_fetch.ts';
+import {
+	ThrownRequestError,
+	to_request_error_from_response
+} from '@fuzdev/fuz_app/ui/request_error.ts';
 import { probe_backend } from '@fuzdev/fuz_app/ui/backend_probe.svelte.ts';
 
 /**
@@ -69,7 +73,7 @@ const probe_needs_check = <T>(slot: AsyncSlot<T>): boolean => slot.initial || sl
  * {:else if capabilities.backend.loading}
  *   <p>Connecting...</p>
  * {:else}
- *   <p>Backend unavailable: {capabilities.backend.error}</p>
+ *   <p>Backend unavailable: {capabilities.backend.error ? format_request_error(capabilities.backend.error, texts) : texts.connection_error()}</p>
  * {/if}
  * ```
  */
@@ -127,14 +131,16 @@ export class Capabilities {
 
 	/**
 	 * Check backend reachability via the public `/health` endpoint — only the
-	 * health reply counts, never a static fallback's HTML.
+	 * health reply counts, never a static fallback's HTML. A failed probe is a
+	 * `connection` error: the backend didn't answer as one, and the probe's
+	 * reason rides along as its `message` for a log.
 	 */
 	async check_backend(): Promise<void> {
 		const start = performance.now();
 		await this.backend.run(async (signal) => {
 			const result = await probe_backend({ signal });
 			const response_time = Math.round(performance.now() - start);
-			if (!result.ok) throw new Error(result.error);
+			if (!result.ok) throw new ThrownRequestError({ kind: 'connection', message: result.error });
 			return { response_time };
 		});
 		this.backend_checked_at = Date.now();
@@ -147,7 +153,7 @@ export class Capabilities {
 	async check_server(): Promise<void> {
 		await this.server.run(async (signal) => {
 			const res = await ui_fetch('/api/server/status', { signal });
-			if (!res.ok) throw new Error(await parse_response_error(res, `HTTP ${res.status}`));
+			if (!res.ok) throw new ThrownRequestError(await to_request_error_from_response(res));
 			const data = await res.json();
 			return { version: data.version ?? null, uptime_ms: data.uptime_ms ?? null };
 		});
@@ -160,7 +166,7 @@ export class Capabilities {
 	async check_database(): Promise<void> {
 		await this.database.run(async (signal) => {
 			const res = await ui_fetch('/api/db/health', { signal });
-			if (!res.ok) throw new Error(await parse_response_error(res, `HTTP ${res.status}`));
+			if (!res.ok) throw new ThrownRequestError(await to_request_error_from_response(res));
 			const data = await res.json();
 			return {
 				type: data.type ?? null,

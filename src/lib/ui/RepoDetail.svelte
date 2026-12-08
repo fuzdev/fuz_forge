@@ -4,6 +4,8 @@
 	import { format_relative_time, truncate_uuid } from '@fuzdev/fuz_app/ui/ui_format.ts';
 	import { AsyncSlot } from '@fuzdev/fuz_app/ui/async_slot.svelte.ts';
 	import PendingAnimation from '@fuzdev/fuz_ui/PendingAnimation.svelte';
+	import { fuz_app_texts_context } from '@fuzdev/fuz_app/ui/fuz_app_texts.ts';
+	import { format_request_error } from '@fuzdev/fuz_app/ui/request_error.ts';
 
 	import RepoCloneUrl from './RepoCloneUrl.svelte';
 	import CommitListItem from './CommitListItem.svelte';
@@ -11,6 +13,9 @@
 	import { fuz_forge_app_context } from './fuz_forge_app.svelte.ts';
 	import { repo_page_state_context } from './repo_page_state.svelte.ts';
 	import { subscribe_to_repo_updates } from './repo_subscriptions.ts';
+
+	const get_texts = fuz_app_texts_context.get();
+	const texts = $derived(get_texts());
 
 	const fuz_forge_app = fuz_forge_app_context.get();
 	const { api } = fuz_forge_app;
@@ -130,7 +135,9 @@
 		{#if commits_slot.loading && !commits_slot.data}
 			<p class="text_50"><PendingAnimation /> loading commits…</p>
 		{:else if commits_slot.failed}
-			<p class="color_c_50">{commits_slot.error}</p>
+			<p class="color_c_50">
+				{commits_slot.error && format_request_error(commits_slot.error, texts)}
+			</p>
 		{:else if !commits_slot.data || commits_slot.data.length === 0}
 			<p class="text_50" style:font-style="italic">
 				{repo.head_sha ? 'no commits to show.' : 'no commits yet — push to see history.'}

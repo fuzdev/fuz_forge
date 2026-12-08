@@ -4,6 +4,8 @@
 	import { AsyncSlot } from '@fuzdev/fuz_app/ui/async_slot.svelte.ts';
 	import PendingAnimation from '@fuzdev/fuz_ui/PendingAnimation.svelte';
 	import { format_bytes } from '@fuzdev/fuz_util/bytes.ts';
+	import { fuz_app_texts_context } from '@fuzdev/fuz_app/ui/fuz_app_texts.ts';
+	import { format_request_error } from '@fuzdev/fuz_app/ui/request_error.ts';
 
 	import type { FuzForgeRepoBlobOutput } from '../action_specs.ts';
 	import { fuz_forge_app_context } from './fuz_forge_app.svelte.ts';
@@ -11,6 +13,9 @@
 	import RepoBrowseNav from './RepoBrowseNav.svelte';
 	import { repo_page_state_context } from './repo_page_state.svelte.ts';
 	import { subscribe_to_repo_updates } from './repo_subscriptions.ts';
+
+	const get_texts = fuz_app_texts_context.get();
+	const texts = $derived(get_texts());
 
 	const {
 		id,
@@ -76,7 +81,9 @@
 	{#if blob_slot.loading}<PendingAnimation />{/if}
 </div>
 
-{#if blob_slot.failed}<p class="color_c_50">{blob_slot.error}</p>{/if}
+{#if blob_slot.failed}
+	<p class="color_c_50">{blob_slot.error && format_request_error(blob_slot.error, texts)}</p>
+{/if}
 
 {#if blob}
 	{#if blob.body.kind === 'text'}

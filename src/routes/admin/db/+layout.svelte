@@ -4,8 +4,13 @@
 	import PendingAnimation from '@fuzdev/fuz_ui/PendingAnimation.svelte';
 	import ColumnLayout from '@fuzdev/fuz_ui/ColumnLayout.svelte';
 	import MenuLink from '@fuzdev/fuz_ui/MenuLink.svelte';
+	import { fuz_app_texts_context } from '@fuzdev/fuz_app/ui/fuz_app_texts.ts';
+	import { format_request_error } from '@fuzdev/fuz_app/ui/request_error.ts';
 
 	import { DbTablesState } from '#lib/ui/db_tables_state.svelte.ts';
+
+	const get_texts = fuz_app_texts_context.get();
+	const texts = $derived(get_texts());
 
 	const { children }: { children: Snippet } = $props();
 
@@ -27,7 +32,7 @@
 				{#if tables_state.list.loading}<PendingAnimation />{/if}
 			</button>
 			{#if tables_state.list.error}
-				<p class="color_c_50">{tables_state.list.error}</p>
+				<p class="color_c_50">{format_request_error(tables_state.list.error, texts)}</p>
 			{:else if tables_state.tables.length === 0}
 				<p class="text_50">No tables found.</p>
 			{:else}

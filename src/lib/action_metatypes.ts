@@ -298,12 +298,6 @@ export interface FrontendActionsApi {
 		input?: ActionCallInputs['peer/ping'],
 		options?: RpcClientCallOptions
 	) => Promise<Result<{ value: ActionOutputs['peer/ping'] }, { error: JsonrpcErrorObject }>>;
-	fuz_forge_repo_updated: (
-		input: ActionCallInputs['fuz_forge_repo_updated'],
-		options?: RpcClientCallOptions
-	) => Promise<
-		Result<{ value: ActionOutputs['fuz_forge_repo_updated'] }, { error: JsonrpcErrorObject }>
-	>;
 	fuz_forge_repo_list: (
 		input?: ActionCallInputs['fuz_forge_repo_list'],
 		options?: RpcClientCallOptions
