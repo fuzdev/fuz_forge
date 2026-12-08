@@ -211,7 +211,7 @@ export const resolve_server_config = (runtime: RuntimeDeps): ServerConfig => {
 	const env = load_env(runtime);
 
 	// Validate keyring, parse origins, resolve bootstrap path.
-	const env_config = validate_server_env(env);
+	const env_config = validate_server_env(env, runtime.env_get('HOME'));
 	if (!env_config.ok) {
 		console.error(`[server] ERROR: Invalid ${env_config.field}:`);
 		for (const err of env_config.errors) console.error(`[server]   ${err}`);
@@ -225,13 +225,11 @@ export const resolve_server_config = (runtime: RuntimeDeps): ServerConfig => {
 	console.log('[server] Cookie signing keyring initialized');
 	console.log(`[server] Origin verification enabled: ${allowed_origins.length} pattern(s)`);
 
-	// Bootstrap token path (tilde expansion is fuz_forge-specific). Conditionally
-	// construct `bootstrap` so an unset env var lands on `{mode: 'disabled'}`
+	// The bootstrap token path, `~` already expanded by `validate_server_env`.
+	// Conditionally construct `bootstrap` so an unset env var lands on `{mode: 'disabled'}`
 	// — a conscious deployment decision rather than a permanently-403 route
 	// in the surface.
-	const bootstrap_token_path = env_config.bootstrap_token_path
-		? resolve_tilde(env_config.bootstrap_token_path, runtime.env_get('HOME'))
-		: null;
+	const { bootstrap_token_path } = env_config;
 	const bootstrap_options: BootstrapServerOptions = bootstrap_token_path
 		? {
 				mode: 'live',

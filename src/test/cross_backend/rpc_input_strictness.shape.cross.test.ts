@@ -973,14 +973,13 @@ describe('spine hand-decoded input strictness (cross-process, both backends)', (
 	});
 });
 
-describe('spine acting-only admin inputs (cross-process, both backends)', () => {
-	// `admin_session_list` / `invite_list` / `app_settings_get` are
-	// `with_default_fn(object({acting: ActingActor}), () => ({}))` on the twin — a
-	// declared shape with no field the handler reads. A Rust handler taking no
-	// `params` at all answers 200 to anything at all, so the shape is declared
-	// as a struct and decoded even though nothing reads it.
+describe('spine admin list inputs (cross-process, both backends)', () => {
+	// `admin_session_list` is `with_default_fn(object({acting, limit, cursor}),
+	// () => ({}))` on the twin, a keyset page whose every key is optional. The
+	// Rust handler checks its keys itself, so an unknown key and a null `acting`
+	// must still be refused, and `{}` or an absent params must read the first page.
 
-	test('an admin acting-only input refuses an unknown key and a null acting', async () => {
+	test('an admin list input refuses an unknown key and a null acting', async () => {
 		const fixture = await setup_test();
 		for (const params of [{ nope: 1 }, { acting: null }]) {
 			const res = await rpc_call({
@@ -999,7 +998,7 @@ describe('spine acting-only admin inputs (cross-process, both backends)', () => 
 		}
 	});
 
-	test('an admin acting-only input takes {} and an absent params', async () => {
+	test('an admin list input takes {} and an absent params', async () => {
 		// The `with_default_fn` half — the shape every real caller sends.
 		const fixture = await setup_test();
 		const empty = await post_rpc_session(fixture, {
