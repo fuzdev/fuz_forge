@@ -5,7 +5,7 @@
 	import { page } from '$app/state';
 	import { format_value } from '@fuzdev/fuz_app/ui/ui_format.ts';
 	import { TableState } from '@fuzdev/fuz_app/ui/table_state.svelte.ts';
-	import ConfirmButton from '@fuzdev/fuz_app/ui/ConfirmButton.svelte';
+	import ConfirmButton from '@fuzdev/fuz_ui/ConfirmButton.svelte';
 	import { fuz_app_texts_context } from '@fuzdev/fuz_app/ui/fuz_app_texts.ts';
 	import { format_request_error } from '@fuzdev/fuz_app/ui/request_error.ts';
 
