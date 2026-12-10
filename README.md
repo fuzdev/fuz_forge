@@ -1,5 +1,7 @@
 # fuz_forge
 
+<img src="static/logo.svg" alt="a red anvil, a small spider dangling from its horn on a thread" align="right" width="192" height="192">
+
 > a personal-scale forge for self-hosting git repos, signed releases, and files 🎛️ pre-alpha
 
 > ⚠️ **Not ready to be used.** There is no release, no supported install, and no
