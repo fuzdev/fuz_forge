@@ -815,6 +815,7 @@ dependencies = [
  "fuz_auth",
  "fuz_cell",
  "fuz_db",
+ "fuz_fact",
  "fuz_http",
  "serde_json",
  "uuid",
