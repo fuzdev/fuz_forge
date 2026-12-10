@@ -93,7 +93,7 @@
 	<title>fuz_forge</title>
 	<meta
 		name="description"
-		content="a personal-scale forge for self-hosting git repos, signed releases, and files"
+		content="personal-scale forge for self-hosting git repos, signed releases, and files"
 	/>
 </svelte:head>
 

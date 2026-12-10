@@ -1,7 +1,7 @@
 {
   "name": "@fuzdev/fuz_forge",
   "version": "0.0.1",
-  "description": "a personal-scale forge for self-hosting git repos, signed releases, and files",
+  "description": "personal-scale forge for self-hosting git repos, signed releases, and files",
   "glyph": "🎛️",
   "logo": "logo.svg",
   "logo_alt": "a red anvil, a small spider dangling from its horn on a thread",

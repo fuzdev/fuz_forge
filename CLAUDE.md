@@ -1,6 +1,6 @@
 # fuz_forge
 
-> a personal-scale forge for self-hosting git repos, signed releases, and files
+> personal-scale forge for self-hosting git repos, signed releases, and files
 
 The forge has a web dashboard and delegates its own provisioning and deployment
 to the standalone `zap` CLI.

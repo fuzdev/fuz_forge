@@ -3,7 +3,7 @@
 		<header class="box">
 			<h1 class="mt_0 font_size_xl5">fuz_forge</h1>
 			<aside class="font_size_lg">
-				a personal-scale forge for self-hosting git repos, signed releases, and files
+				personal-scale forge for self-hosting git repos, signed releases, and files
 			</aside>
 		</header>
 	</section>
