@@ -334,18 +334,16 @@ own. Each suite gates its cases on the backend's capabilities
 (`fuz_forge_backend_config.ts` states every mount flag); what's left is
 stated in that file, never as a backend branch:
 
-- **excluded**, with its reason, shown in the run as a skipped test:
-  `actor_lookup` and `actor_search` (no resolver mounted), and
-  `self_service_role` (no `self_service_role_set`; the registry holds only
-  the builtins).
+- **surface skips**, which the suite declares itself: `actor_lookup`,
+  `actor_search` and `self_service_role` skip because the mounted surface
+  declares no `actor_lookup`, `actor_search` or `self_service_role_set`.
 - **capability skips**, declared once per missing flag in
-  `expected_capability_skips`: `cell_gated_create: false` (the forge's create
-  authorizer reserves its own kinds, not the suite's test policy) skips the
-  gated-create, review, steward, moderator and clone-authorizer cases;
-  `rooms: false` (no room verbs) skips the rooms suite;
-  `ws_role_gated: false` (no second, role-gated WS endpoint) skips the
-  role-gated WebSocket suite. `expected_skips` keeps only the skips no flag
-  explains (the conferral role being the global-only `admin`).
+  `expected_capability_skips`: `ws_role_gated: false` (no second, role-gated
+  WS endpoint) skips the role-gated WebSocket suite. The reference policies
+  (`cell_gated_create`, `rooms`, `presence`) are no consumer's to declare:
+  their cases skip with the spine's reason. `expected_skips` is empty — the
+  scoped conferral cases and the stream's keep case skip themselves, the
+  conferral role being the global-only `admin`.
 - **`ws_required_roles: [ROLE_ADMIN]`**: the forge's `/api/ws` upgrade is
   admin-gated (`ws_role_gate`: roleless → 403), so the suites that open sockets
   for accounts they create (`credential_deadline`, `session_cap`,
@@ -358,9 +356,9 @@ stated in that file, never as a backend branch:
   and confer `admin` (the scoped-assign case skips — a builtin is global-only).
 - **overrides**: the standard bundle's `round_trip_skip_routes` (the info/refs
   GET, `/internal/*`, the file delete; the `raw_body` routes skip themselves).
-- **`testing_backdoors`**: both backend configs declare every backdoor in
-  `TESTING_BACKDOOR_METHODS` but the rooms' (`ROOM_TESTING_BACKDOOR_METHODS`)
-  — both test binaries mount all of those, and neither mounts rooms (the forge's own
+- **`testing_backdoors`**: both backend configs declare
+  `CONSUMER_TESTING_BACKDOOR_METHODS`, every backdoor a consumer's test binary
+  may mount — both test binaries mount all of them (the forge's own
   `_testing_await_signal` is account-grain, so it stays off the list and off
   `extra_methods`).
 

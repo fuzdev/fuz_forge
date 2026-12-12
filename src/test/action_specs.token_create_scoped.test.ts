@@ -268,7 +268,7 @@ describe('FuzForgeTokenCreateScopedInput', () => {
 		assert.isUndefined(
 			resolve_issues_invalid_reason(FuzForgeTokenCreateScopedInput, parsed.issues, input)
 		);
-		// `variant` reports an unknown kind at the discriminator, where a `union` would not
+		// `tagged_union` reports an unknown kind at the discriminator, where a `union` would not
 		const unknown_kind = with_template({ kind: 'bogus' });
 		const refused = parse(FuzForgeTokenCreateScopedInput, unknown_kind);
 		assert.isFalse(refused.ok);

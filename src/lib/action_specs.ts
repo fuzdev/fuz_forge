@@ -25,8 +25,8 @@ import {
 	optional,
 	pipe,
 	string,
+	tagged_union,
 	union,
-	variant,
 	void as fuz_void,
 	with_default,
 	with_default_fn,
@@ -613,7 +613,7 @@ export const fuz_forge_repo_tree_action_spec = {
  *   shows a notice + the `git show <sha>` fallback hint (the blob's own sha,
  *   which the body omits but the response still carries)
  */
-export const FuzForgeRepoBlobBody = variant('kind', [
+export const FuzForgeRepoBlobBody = tagged_union('kind', [
 	object({ kind: literal('text'), text: string }),
 	object({ kind: literal('binary') }),
 	object({ kind: literal('truncated'), size: number })
@@ -692,7 +692,7 @@ const FuzForgeTokenTemplateFilenames = union([
  * it produces no policy row, so the token carries its account's full authority;
  * every other variant produces the minimal policy document its name describes.
  */
-export const FuzForgeTokenTemplateInput = variant('kind', [
+export const FuzForgeTokenTemplateInput = tagged_union('kind', [
 	object({ kind: literal('admin') }),
 	object({ kind: literal('forge_push'), repo_ids: FuzForgeTokenTemplateRepoIds }),
 	object({ kind: literal('forge_pull'), repo_ids: FuzForgeTokenTemplateRepoIds }),

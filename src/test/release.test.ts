@@ -129,7 +129,7 @@ const setup = async (
 		paths: {
 			open_dir_path: async (path) => {
 				calls.opened.push(path);
-				return path === scenario.missing_checkout ? null : { dir, path: '' };
+				return path === scenario.missing_checkout ? null : dir;
 			}
 		},
 		build_env: {

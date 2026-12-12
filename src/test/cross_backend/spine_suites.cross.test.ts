@@ -2,9 +2,8 @@
  * Every shipped `@fuzdev/fuz_app` cross suite the forge's capabilities admit,
  * in one `describe_spine_cross_suites` call, against both forge backends
  * (TS/Hono + Rust `fuz_forge_server`). A suite added upstream runs here
- * without a file of its own; one the forge can't run is excluded below with
- * its reason, and each forge difference from the spine defaults is an
- * override.
+ * without a file of its own; one whose method the forge doesn't mount skips
+ * itself, and each forge difference from the spine defaults is an override.
  *
  * **Surface source — inline TS, not the on-disk snapshot.** Built via the
  * same `create_fuz_forge_app_surface_spec` builder the in-process attack-
@@ -15,11 +14,9 @@
  */
 
 import { ROLE_ADMIN, ROLE_KEEPER } from '@fuzdev/fuz_app/auth/role_schema.ts';
-import { declare_skips } from '@fuzdev/fuz_app/testing/cross_backend/declared_skips.ts';
 import { inject_backend_handle } from '@fuzdev/fuz_app/testing/cross_backend/provided_context.ts';
 import {
 	describe_spine_cross_suites,
-	type SpineCrossSuitesOptions,
 	type SuiteOverrides
 } from '@fuzdev/fuz_app/testing/cross_backend/spine_suites.ts';
 
@@ -51,28 +48,16 @@ const round_trip_skip_routes = [
 	'DELETE /api/fuz_forge/files/:filename{.+}'
 ];
 
-const exclude: SpineCrossSuitesOptions['exclude'] = {
-	actor_lookup: 'the forge mounts no actor_lookup resolver',
-	actor_search: 'the forge mounts no actor_search resolver',
-	self_service_role:
-		"the forge mounts no self_service_role_set, and its registry holds only the builtins, none of the spine's self-service or revoked_with roles"
-};
-
 const overrides: SuiteOverrides = {
 	standard: { round_trip_skip_routes, param_values: fuz_forge_param_values }
 };
 
 // the gated skips both backends owe, each by what the forge lacks — a skip
 // nobody listed here fails the run (`check_declared_skips`)
-const NO_GATED_CREATE =
-	"the forge's contribution authorizer reserves its own kinds, not the suite's gated-create test policy (cell_gated_create)";
 const NO_ROOT_POLICY =
 	"the spine's seeder stages through a review-gated root policy, which the forge's contribution authorizer refuses (cell_policy_unsupported); the forge stages a proposal only for a non-admin's edit of an admin-made repo/file contribution";
-const NO_ROOMS = 'the forge mounts no room verbs (rooms)';
 const NO_ROLE_GATED_WS =
 	'the forge mounts no second, role-gated WS endpoint beside its admin-gated /api/ws (ws_role_gated)';
-const CONFERRAL_IS_ADMIN =
-	"the forge's registry holds only the builtins, so the conferral role is admin: global-only (no scoped case) and the audit stream's own gate (no other role to revoke)";
 
 describe_spine_cross_suites(handle, {
 	surface_source: create_fuz_forge_app_surface_spec(),
@@ -86,7 +71,6 @@ describe_spine_cross_suites(handle, {
 	// the forge's registry holds only the builtins: keeper for the role-shaped
 	// cell grants (keeper reach is not admin reach), admin for the conferral
 	suite_roles: { cell_grant: ROLE_KEEPER, conferral: ROLE_ADMIN },
-	exclude,
 	overrides,
 	// every forge method with side effects declares a rate class on both
 	// backends, and none is callable without an account
@@ -105,17 +89,10 @@ describe_spine_cross_suites(handle, {
 	// one line per capability flag the forge lacks: every skip that flag
 	// explains is declared by it (`check_declared_skips`)
 	expected_capability_skips: {
-		cell_gated_create: NO_GATED_CREATE,
-		rooms: NO_ROOMS,
 		ws_role_gated: NO_ROLE_GATED_WS
 	},
-	// the skips no capability flag explains
-	expected_skips: {
-		...declare_skips(CONFERRAL_IS_ADMIN, [
-			'role_grant_offer WS notifications (cross-process) > a scoped revoke delivers its scope_kind and scope_id to the revokee WS',
-			'role-gated participation conferral (success paths) > admin assigns a scoped admin grant that round-trips scope_kind',
-			"role-gated participation conferral (success paths) > a scope's delete revokes its admin grants and supersedes its offers (scope_destroyed)",
-			'cross-process sse > a revoke of a global grant of another role leaves the stream open'
-		])
-	}
+	// no skip goes unexplained by a capability flag: the scoped conferral cases
+	// and the stream's keep case skip themselves, the forge's conferral role
+	// being admin (global-only)
+	expected_skips: {}
 });

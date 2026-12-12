@@ -10,10 +10,9 @@
  * - HTTP RPC — the fallback while the socket is down; reads go as `GET`s.
  *   Login, signup, bootstrap, and the file store are REST routes outside it.
  *
- * Backend notifications dispatch through
- * `environment.lookup_action_handler(method, 'receive')` into the static
- * handlers in `ui/fuz_forge_action_handlers.ts`, which fan out to the notification
- * bus that backs `on_notification`.
+ * Backend notifications dispatch through the client's `action_handlers` map
+ * into the static handlers in `ui/fuz_forge_action_handlers.ts`, which fan out
+ * to the notification bus that backs `on_notification`.
  *
  * @module
  */
@@ -68,10 +67,6 @@ export const create_fuz_forge_app = (): FuzForgeApp => {
 	const action_handlers: FrontendActionHandlers = create_fuz_forge_action_handlers(
 		notification_bus.dispatch
 	);
-	const handlers_by_method = action_handlers as Record<
-		string,
-		Record<string, ((event: any) => any) | undefined> | undefined
-	>;
 
 	// the backend's WebSocket sits on the page's origin like `/api/rpc` (nginx in
 	// production, the Vite dev proxy in dev). The caller connects inside `onMount`
@@ -86,7 +81,7 @@ export const create_fuz_forge_app = (): FuzForgeApp => {
 	const { api, api_result } = create_frontend_rpc_client<FrontendActionsApi>({
 		specs: action_specs,
 		ws: { client: socket },
-		lookup_action_handler: (method, phase) => handlers_by_method[method]?.[phase]
+		action_handlers
 	});
 
 	return {

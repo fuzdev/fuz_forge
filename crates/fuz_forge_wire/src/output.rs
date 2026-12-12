@@ -38,7 +38,7 @@
 //!   the client reaches, inside [`FileUploadOutput`]; [`BlobBody`] is
 //!   server-constructed only (the CLI has no blob command), so what its
 //!   closedness binds is the admin dashboard — `FuzForgeRepoBlobBody` in
-//!   `src/lib/action_specs.ts` is a strict `variant('kind', …)`,
+//!   `src/lib/action_specs.ts` is a strict `tagged_union('kind', …)`,
 //!   and `src/lib/ui/RepoBlob.svelte` branches over exactly the three kinds, so
 //!   a fourth renders nothing there.
 //! - **Field order is declaration order on the struct, not always on the

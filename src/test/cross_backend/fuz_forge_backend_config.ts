@@ -63,9 +63,8 @@ import {
 	ts_default_capabilities
 } from '@fuzdev/fuz_app/testing/cross_backend/default_backend_configs.ts';
 import {
-	LOGIN_RATE_LIMIT_ENABLED_ENV,
-	ROOM_TESTING_BACKDOOR_METHODS,
-	TESTING_BACKDOOR_METHODS
+	CONSUMER_TESTING_BACKDOOR_METHODS,
+	LOGIN_RATE_LIMIT_ENABLED_ENV
 } from '@fuzdev/fuz_app/testing/cross_backend/spine_surface_constants.ts';
 
 /**
@@ -75,11 +74,6 @@ import {
  * `require_daemon_token_from_env` argument.
  */
 const FUZ_FORGE_DAEMON_TOKEN_DIR_ENV = 'FUZ_FORGE_DAEMON_TOKEN_DIR';
-
-/** The backdoors both test binaries mount: every known one but the rooms'. */
-const FUZ_FORGE_TESTING_BACKDOORS = TESTING_BACKDOOR_METHODS.filter(
-	(m) => !ROOM_TESTING_BACKDOOR_METHODS.includes(m)
-);
 
 /**
  * Optional overrides accepted by the TS-backend factories. `database_url`
@@ -166,15 +160,11 @@ const make_ts_forge_backend_config = (opts: {
 			// (`create_fuz_forge_mount_actions`), the self-service account
 			// actions among them
 			ws_account_actions: true,
-			// the create authorizer reserves the forge's kinds, not the suite's test
-			// policy, and there is no role-gated second WS endpoint
-			cell_gated_create: false,
+			// there is no role-gated second WS endpoint
 			ws_role_gated: false,
-			// no room verbs mounted
-			rooms: false,
-			// `build_fuz_forge_testing_app` mounts every known backdoor but the room ones,
-			// having no room registry to evict from or publish to
-			testing_backdoors: FUZ_FORGE_TESTING_BACKDOORS
+			// `build_fuz_forge_testing_app` mounts every backdoor a consumer's test
+			// binary may
+			testing_backdoors: CONSUMER_TESTING_BACKDOOR_METHODS
 		},
 		start_command,
 		// `make_default_ts_backend_config` defaults this to `'memory://'`
@@ -359,15 +349,11 @@ const make_rust_forge_backend_config = (opts: {
 			// the one registry serves `/api/rpc` and `/api/ws`, and
 			// `build_auth_spec_set` puts the self-service account actions in it
 			ws_account_actions: true,
-			// the create authorizer reserves the forge's kinds, not the suite's test
-			// policy, and there is no role-gated second WS endpoint
-			cell_gated_create: false,
+			// there is no role-gated second WS endpoint
 			ws_role_gated: false,
-			// no room verbs mounted
-			rooms: false,
-			// `testing_fuz_forge_server` mounts every known backdoor but the room ones,
-			// having no room registry to evict from or publish to
-			testing_backdoors: FUZ_FORGE_TESTING_BACKDOORS
+			// `testing_fuz_forge_server` mounts every backdoor a consumer's test
+			// binary may: the spine kit's standard set and the forge's own
+			testing_backdoors: CONSUMER_TESTING_BACKDOOR_METHODS
 		},
 		start_command: [resolve_cargo_binary_path(FORGE_CARGO_BINARY)],
 		database_url: opts.database_url,

@@ -11,7 +11,10 @@
 		create_admin_rpc_adapters,
 		provide_admin_rpc_contexts
 	} from '@fuzdev/fuz_app/ui/admin_rpc_adapters.ts';
-	import { account_sessions_rpc_context } from '@fuzdev/fuz_app/ui/account_sessions_state.svelte.ts';
+	import {
+		account_sessions_rpc_context,
+		create_account_sessions_rpc_adapter
+	} from '@fuzdev/fuz_app/ui/account_sessions_state.svelte.ts';
 	import { fuz_app_texts_context } from '@fuzdev/fuz_app/ui/fuz_app_texts.ts';
 	import { format_request_error } from '@fuzdev/fuz_app/ui/request_error.ts';
 	import { resolve } from '$app/paths';
@@ -40,11 +43,7 @@
 	// Self-serve account sessions context, consumed by `AccountSessions` on
 	// `/admin/account`. Not part of `provide_admin_rpc_contexts`, so wire it
 	// here against the same typed throwing client.
-	account_sessions_rpc_context.set(() => ({
-		list: () => fuz_forge_app.api.account_session_list(),
-		revoke: (params) => fuz_forge_app.api.account_session_revoke(params),
-		revoke_all: () => fuz_forge_app.api.account_session_revoke_all()
-	}));
+	account_sessions_rpc_context.set(() => create_account_sessions_rpc_adapter(fuz_forge_app.api));
 
 	$effect(() => {
 		if (!auth_state.verified) return;

@@ -56,16 +56,14 @@ use fuz_actions::server::{
     ServerInvocation, SpineBackendOptions, SpineRunOptions, StartCommand, StartupError,
     server_invocation,
 };
-use fuz_actions::{ActionContext, ActionHandler, ActionSpec, FinalActionSpecsFactory};
+use fuz_actions::{ActionContext, ActionHandler, ActionSpec};
 use fuz_auth::{AuthSpec, CredentialGate};
-use fuz_http::{DEFAULT_DRAIN_TIMEOUT, InputShape};
+use fuz_http::InputShape;
 use fuz_testing::{
-    create_testing_action_manifest_action_spec, create_testing_credential_read_action_spec,
-    create_testing_flood_notifications_action_spec, create_testing_migration_tracker_action_spec,
-    create_testing_mint_session_action_spec, create_testing_origin_check_action_spec,
+    create_testing_migration_tracker_action_spec, create_testing_mint_session_action_spec,
     create_testing_put_fact_action_spec, create_testing_schema_snapshot_action_spec,
-    create_testing_shorten_credential_expiry_action_spec, require_daemon_token_from_env,
-    testing_backend_options, testing_reset_specs, truncate_reset_state,
+    require_daemon_token_from_env, testing_action_manifest_factory, testing_spine_run_options,
+    testing_standard_specs, truncate_reset_state,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -313,11 +311,13 @@ async fn main() -> ExitCode {
     };
 
     // The seam bundle, minus the manifest (which needs the assembled registry
-    // and so rides `final_specs_factory` below). Each entry's own note is
-    // inline; the long one belongs to `_testing_reset`, whose domain-state
-    // callback truncates fuz_forge's cell + fact tables on the **reset
-    // transaction's** `ActionDb` (mirrors the TS `reset_state(db)`): the
-    // spine's `CELL_DROP_TABLES` and `FACT_DROP_TABLES`, the set the TS
+    // and so rides the final factory below): the spine kit's standard set
+    // (`fuz_testing::testing_standard_specs` — the reset, drain and
+    // invariants backdoors, then the conformance ones), then the forge's own,
+    // each with its note inline. The long note belongs to `_testing_reset`,
+    // whose domain-state callback truncates fuz_forge's cell + fact tables on
+    // the **reset transaction's** `ActionDb` (mirrors the TS
+    // `reset_state(db)`): the spine's `CELL_DROP_TABLES` and `FACT_DROP_TABLES`, the set the TS
     // `fuz_forge_domain_truncate_tables` names (`fact_holder` beside the rest,
     // where the TS list leaves it to its `fact` FK under `CASCADE`). There's no
     // separate file table — the forge is cell-primary, so file metadata is a
@@ -328,19 +328,13 @@ async fn main() -> ExitCode {
     // spine's audit emitter tracks its in-flight writes, which is what gives
     // it something to await.
     let extra_specs_factory: ExtraActionSpecsFactory = Box::new(move |_app, runtime| {
-        let mut specs = testing_reset_specs(
+        let mut specs = testing_standard_specs(
             &runtime,
             Some(truncate_reset_state(
                 &[fuz_cell::CELL_DROP_TABLES, fuz_fact::FACT_DROP_TABLES].concat(),
             )),
         )?;
         specs.extend([
-            // `_testing_flood_notifications` — queue a burst of notifications
-            // onto the caller's own WebSocket connection inside one handler
-            // poll, so a suite can push a connection's outbound queue past its
-            // byte budget; over HTTP it refuses (no connection to queue onto).
-            // fuz_app's `create_testing_actions` bundles the TS twin.
-            create_testing_flood_notifications_action_spec(),
             // `_testing_mint_session` — forge an expired-by-construction
             // server-side session (backdated `auth_session` row behind a
             // still-valid cookie) for the expiry conformance principal.
@@ -357,36 +351,10 @@ async fn main() -> ExitCode {
             // the cross-impl migration-identity gate (the provenance half the
             // schema snapshot excludes by design).
             create_testing_migration_tracker_action_spec(),
-            // `_testing_origin_check` — answer the origin allowlist's parse and
-            // match for the shared conformance table; the TS twin mounts
-            // fuz_app's `create_testing_origin_check_action`.
-            create_testing_origin_check_action_spec(),
-            // `_testing_credential_read` — read the session cookie, the bearer
-            // token and the daemon token out of a list of header lines, for the
-            // shared credential conformance table; the TS twin mounts fuz_app's
-            // `create_testing_credential_read_action`.
-            create_testing_credential_read_action_spec(
-                Arc::clone(&runtime.keyring),
-                runtime.session_cookie_name,
-            ),
-            // `_testing_shorten_credential_expiry` — pull an account's session
-            // and token expiry in, for the credential-deadline close; the TS
-            // twin mounts fuz_app's `create_testing_shorten_credential_expiry_action`.
-            create_testing_shorten_credential_expiry_action_spec(),
             create_testing_await_signal_action_spec(),
         ]);
         Ok(specs)
     });
-
-    // `_testing_action_manifest` — appended over the **assembled** registry so
-    // it enumerates every method mounted above it plus its own descriptor.
-    // Can't ride `extra_specs_factory` (that one sees only its own inputs),
-    // hence the dedicated last-position seam; the twin of
-    // `testing_spine_stub`'s inline
-    // `create_testing_action_manifest_action_spec(&specs)` push and of the TS
-    // `create_testing_action_manifest_action(actions)`.
-    let final_specs_factory: FinalActionSpecsFactory =
-        Box::new(|mounted| vec![create_testing_action_manifest_action_spec(mounted)]);
 
     let env_var = |name: &str| std::env::var(name).ok();
     let limits = resolve_login_rate_limiter_mode(env_var(LOGIN_RATE_LIMIT_ENABLED_ENV).as_deref())
@@ -402,6 +370,7 @@ async fn main() -> ExitCode {
         Err(e) => return fuz_sys::cli::report_failure(&e, e.hint(), e.exit_code()),
     };
 
+    let spine = testing_spine_run_options(daemon_token_state, TESTING_DEFAULT_ADDR);
     let result = run_app(RunAppOptions {
         spine: SpineRunOptions {
             backend: SpineBackendOptions {
@@ -410,19 +379,16 @@ async fn main() -> ExitCode {
                 // `'disabled_for_testing'`, except for the login-security cross
                 // project — see `resolve_login_rate_limiter_mode`.
                 rate_limiters,
-                ..testing_backend_options(
-                    daemon_token_state,
-                    fuz_auth::AuthCleanupSchedule::Every {
-                        interval: fuz_auth::DEFAULT_AUTH_CLEANUP_INTERVAL,
-                        audit_retention: fuz_auth::DEFAULT_AUDIT_RETENTION,
-                    },
-                )
+                ..spine.backend
             },
-            default_addr: TESTING_DEFAULT_ADDR,
-            drain_timeout: DEFAULT_DRAIN_TIMEOUT,
+            ..spine
         },
         extra_action_specs_factory: Some(extra_specs_factory),
-        final_action_specs_factory: Some(final_specs_factory),
+        // `_testing_action_manifest`, appended over the **assembled** registry
+        // so it enumerates every method mounted before it plus its own
+        // descriptor; the twin of the TS
+        // `create_testing_action_manifest_action(actions)`.
+        final_action_specs_factory: Some(testing_action_manifest_factory()),
         // Twin of the TS testing server's explicit action limiters: off unless
         // the action gate asks, then capped — see `resolve_action_rate_limits`.
         action_rate_limiters: action_rate_limits.mode,
