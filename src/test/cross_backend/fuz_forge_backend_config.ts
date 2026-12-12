@@ -378,7 +378,7 @@ const make_rust_forge_backend_config = (opts: {
 		daemon_token_dir_env: FUZ_FORGE_DAEMON_TOKEN_DIR_ENV,
 		extra_env: {
 			// required; the loopback hop, as production names it
-			FUZ_FORGE_TRUSTED_PROXIES: '127.0.0.1,::1',
+			FUZ_TRUSTED_PROXIES: '127.0.0.1,::1',
 			FUZ_FORGE_FACT_STORE_PATH: join(paths.root, 'facts'),
 			FUZ_FORGE_REPO_STORE_PATH: join(paths.root, 'repos'),
 			// Same tiny file-store cap as the TS backend — keeps the disk-budget
@@ -453,7 +453,7 @@ export const node_login_security_backend_config = (): BackendConfig =>
  * `node_login_security_backend_config`; see it for why this is a separate
  * spawn target.
  *
- * `FUZ_FORGE_TRUSTED_PROXIES` names loopback, the hop the suite's
+ * `FUZ_TRUSTED_PROXIES` names loopback, the hop the suite's
  * `X-Forwarded-For` cases arrive from.
  */
 export const rust_login_security_backend_config = (database_url: string): BackendConfig =>

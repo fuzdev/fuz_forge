@@ -22,7 +22,7 @@
  * (`src/lib/server/app_assembly.ts`'s `create_testing_wiring`). The proxy half
  * needs no per-backend remap either — the TS forge hardcodes loopback as
  * trusted (`server.ts`) and every Rust config names it in
- * `FUZ_FORGE_TRUSTED_PROXIES`, which has no default.
+ * `FUZ_TRUSTED_PROXIES`, which has no default.
  *
  * The same spawns also carry the action limiters, capped small
  * (`FUZ_ACTION_RATE_LIMIT_ENABLED` + `FUZ_ACTION_RATE_LIMIT_MAX_ATTEMPTS`), for

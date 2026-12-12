@@ -391,7 +391,7 @@ pub(super) fn compose_full_router(
     // ## Client IP
     //
     // `client_ip_middleware` is in every group, over whatever
-    // `FUZ_FORGE_TRUSTED_PROXIES` parses to, an empty set included: an empty
+    // `FUZ_TRUSTED_PROXIES` parses to, an empty set included: an empty
     // set is the *more* conservative posture, not a disabled one — every peer
     // fails `is_trusted_ip`, so `X-Forwarded-For` is never believed and the TCP
     // peer is recorded. A missing layer would leave the extension absent, which
@@ -548,7 +548,7 @@ mod tests {
 mod client_ip_posture {
     //! The empty-trusted-proxy posture [`super::compose_full_router`] relies on.
     //!
-    //! `FUZ_FORGE_TRUSTED_PROXIES` normally names loopback, so the composed
+    //! `FUZ_TRUSTED_PROXIES` normally names loopback, so the composed
     //! router layers `client_ip_middleware` over a non-empty set — but an
     //! operator can opt out with a value that parses empty (`,`). These tests
     //! pin what the layer does over an *empty* set — record the real TCP peer,

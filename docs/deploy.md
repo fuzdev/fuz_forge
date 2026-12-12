@@ -56,7 +56,7 @@ start failure, printing the error's cause chain and, where one applies, a hint.
 | `FUZ_FORGE_FILE_STORE_MAX_BYTES` | 10 GiB | per-upload cap on the file store; the deploy configs set it to nginx's `client_max_body_size` (`FORGE_FILE_STORE_MAX_BYTES` in `src/lib/nginx_locations.ts`) |
 | `FUZ_FORGE_FILE_STORE_FREE_SPACE_MARGIN_BYTES` | 1 GiB | free-space headroom kept beyond a declared upload (`507 storage_full`) |
 | `FUZ_FORGE_FILE_STORE_MAX_CONCURRENT_UPLOADS` | 4 | streaming-upload semaphore |
-| `FUZ_FORGE_TRUSTED_PROXIES` | required (Rust) | proxies whose `X-Forwarded-For` is trusted for the client IP (Rust; TS hardcodes loopback). A value that parses empty (`,`) opts out of XFF trust only — the client-IP layer still mounts and keys on the TCP peer |
+| `FUZ_TRUSTED_PROXIES` | required (Rust) | proxies whose `X-Forwarded-For` is trusted for the client IP (Rust; TS hardcodes loopback). A value that parses empty (`,`) opts out of XFF trust only — the client-IP layer still mounts and keys on the TCP peer |
 | `FUZ_FORGE_SEED_FROM_ALLOW_PRIVATE_HOSTS` | `false` | admit loopback / link-local / private-range `seed_from` hosts (LAN mirrors) — a stringbool; see ./forge.md § seed_from host policy |
 
 A numeric var is decimal digits after at most one leading `+`, surrounding
@@ -90,7 +90,7 @@ committed `.example` and fill the blanks.
 It is not the app's runtime env: the host's `shared/.env.production` is
 rendered on the host by Zap from the config's `ENV_TEMPLATE` (`NODE_ENV`,
 `HOST`, `PORT`, `DATABASE_URL`, the cookie keys, `FUZ_BOOTSTRAP_TOKEN_PATH`,
-`FUZ_ALLOWED_ORIGINS`, `FUZ_FORGE_TRUSTED_PROXIES=127.0.0.1`, and
+`FUZ_ALLOWED_ORIGINS`, `FUZ_TRUSTED_PROXIES=127.0.0.1`, and
 `FUZ_FORGE_FILE_STORE_MAX_BYTES`). Another
 setting from the table above goes on a host by adding it to `ENV_TEMPLATE`.
 

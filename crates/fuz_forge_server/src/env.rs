@@ -16,7 +16,7 @@ use std::path::PathBuf;
 use std::str::FromStr;
 
 use fuz_actions::server::StartupError;
-use fuz_http::{BaseServerEnv, ServerEnvOptions};
+use fuz_http::BaseServerEnv;
 
 /// Default file-store upload cap when `FUZ_FORGE_FILE_STORE_MAX_BYTES` is unset.
 ///
@@ -56,22 +56,6 @@ pub const DEFAULT_FILE_STORE_FREE_SPACE_MARGIN_BYTES: u64 = 1024 * 1024 * 1024;
 /// wait for a permit rather than racing to fill the disk. Must be `> 0`.
 pub const DEFAULT_FILE_STORE_MAX_CONCURRENT_UPLOADS: usize = 4;
 
-/// The spine's base env, with the forge's trusted proxies under
-/// `FUZ_FORGE_TRUSTED_PROXIES`.
-///
-/// Required, with no default: the zap recipe renders the loopback nginx hop
-/// (`127.0.0.1`; the TS twin hardcodes its `trusted_proxies` in `server.ts`) — so
-/// the forge reads the *real* client out of `X-Forwarded-For` behind its own
-/// nginx hop, and `api_token.last_used_ip`, `audit_log.ip`, and the per-IP
-/// login rate limiter see the caller rather than `127.0.0.1`. Only loopback is
-/// trusted, so a direct (non-loopback) client can never spoof the header. A
-/// value that parses empty (`,`) opts out of XFF trust, not of client-IP
-/// resolution: `router::compose` mounts `client_ip_middleware` for any set,
-/// so an empty one keys on the TCP peer.
-pub const ENV_OPTIONS: ServerEnvOptions = ServerEnvOptions {
-    trusted_proxies_var: "FUZ_FORGE_TRUSTED_PROXIES",
-};
-
 /// Default fuz_forge home when `FUZ_FORGE_HOME` is unset or empty, before
 /// tilde expansion. The literal the TS `fuz_forge_home` (`src/lib/runtime/path.ts`)
 /// falls back to, character for character.
@@ -89,7 +73,7 @@ const DEFAULT_FUZ_FORGE_HOME: &str = "~/.fuz_forge";
 pub struct FuzForgeEnv {
     /// The spine's base vars: `DATABASE_URL` (absent → boot-only mode),
     /// `SECRET_FUZ_COOKIE_KEYS`, `HOST` / `PORT`, `FUZ_ALLOWED_ORIGINS`
-    /// and `FUZ_FORGE_TRUSTED_PROXIES` (both required; [`ENV_OPTIONS`]), and
+    /// and `FUZ_TRUSTED_PROXIES` (both required; `,` trusts none), and
     /// `FUZ_BOOTSTRAP_TOKEN_PATH`. `base.port` alone also feeds the git hooks'
     /// loopback callback base ([`crate::repo_storage::build_callback_url_base`]),
     /// which always targets `127.0.0.1` whatever the bind host.
@@ -210,7 +194,7 @@ impl FuzForgeEnv {
     /// `FUZ_FORGE_FILE_STORE_*`). Both backends read one env contract — no
     /// per-backend remap in the cross-backend harness.
     pub(crate) fn from_vars(get: &impl Fn(&str) -> Option<String>) -> Result<Self, StartupError> {
-        let base = BaseServerEnv::from_vars(get, ENV_OPTIONS)?;
+        let base = BaseServerEnv::from_vars(get)?;
         let git_path =
             get("PATH").unwrap_or_else(|| crate::forge_git::read::DEFAULT_GIT_PATH.to_owned());
 
@@ -350,7 +334,7 @@ mod tests {
         map.entry("FUZ_ALLOWED_ORIGINS".to_string())
             .or_insert_with(|| "http://localhost".to_string());
         // required too, and beside the point of most cases
-        map.entry("FUZ_FORGE_TRUSTED_PROXIES".to_string())
+        map.entry("FUZ_TRUSTED_PROXIES".to_string())
             .or_insert_with(|| ",".to_string());
         FuzForgeEnv::from_vars(&|k| map.get(k).cloned()).expect("env should parse")
     }
@@ -580,54 +564,5 @@ mod tests {
             .iter()
             .map(fuz_http::OriginPattern::as_str)
             .collect()
-    }
-
-    #[test]
-    fn malformed_trusted_proxies_hard_fails() {
-        // Fail-loud: a malformed proxy list must refuse boot, not warn-and-
-        // ignore — a silently-dropped list records the proxy IP (not the
-        // client) in rate-limit keys and `audit_log.ip`.
-        let err = FuzForgeEnv::from_vars(&|k| match k {
-            "FUZ_ALLOWED_ORIGINS" => Some("http://localhost".to_string()),
-            "FUZ_FORGE_TRUSTED_PROXIES" => Some("not-an-ip".to_string()),
-            _ => None,
-        })
-        .unwrap_err();
-        assert!(
-            err.to_string().contains("FUZ_FORGE_TRUSTED_PROXIES"),
-            "malformed proxy list must hard-fail naming the var, got: {err}"
-        );
-    }
-
-    #[test]
-    fn trusted_proxies_unset_or_empty_hard_fails() {
-        for value in [None, Some("")] {
-            let err = FuzForgeEnv::from_vars(&|k| match k {
-                "FUZ_ALLOWED_ORIGINS" => Some("http://localhost".to_string()),
-                "FUZ_FORGE_TRUSTED_PROXIES" => value.map(str::to_string),
-                _ => None,
-            })
-            .unwrap_err();
-            assert!(
-                err.to_string()
-                    .contains("FUZ_FORGE_TRUSTED_PROXIES: required"),
-                "{value:?}: {err}"
-            );
-        }
-    }
-
-    #[test]
-    fn trusted_proxies_read_as_stated() {
-        let explicit = env_from(&[("FUZ_FORGE_TRUSTED_PROXIES", "10.0.0.0/8")]);
-        assert_eq!(explicit.base.trusted_proxies.len(), 1);
-        // A value that parses empty (`,`) is the explicit opt-out — back to no
-        // XFF trust. The middleware still mounts (`router::compose` layers it
-        // for any set); it then keys on the TCP peer, so the opt-out narrows
-        // trust without unsetting `ClientIp`.
-        let opted_out = env_from(&[("FUZ_FORGE_TRUSTED_PROXIES", ",")]);
-        assert!(
-            opted_out.base.trusted_proxies.is_empty(),
-            "`,` must parse to an explicit empty opt-out",
-        );
     }
 }
