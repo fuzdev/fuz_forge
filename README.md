@@ -17,8 +17,8 @@ from. It is a Rust server (`fuzfd`) and client CLI (`fuzf`) on the spine crates 
 held to wire parity with the Rust one. Hosts are provisioned and deployed with
 [Zap](https://github.com/fuzdev/zap).
 
-fuz_forge is part of the Fuz stack
-([fuz.dev](https://www.fuz.dev/), [@fuzdev](https://github.com/fuzdev)).
+fuz_forge is part of the [Fuz stack](https://www.fuz.dev/stack)
+([intro post](https://www.fuz.dev/blog/1-fuz-is-a-free-software-stack-for-human-agency), [@fuzdev](https://github.com/fuzdev)).
 
 AI disclosure: this codebase is LLM-generated with uneven human review.
 
