@@ -78,7 +78,7 @@ import {
 import { certbot_webroot_switch } from '@fuzdev/zap/recipe_certbot.ts';
 import { spa_csp } from '@fuzdev/zap/recipe_csp.ts';
 import { fuz_app_bootstrap_token } from '@fuzdev/zap/recipe_fuz_app_bootstrap.ts';
-import { fuz_app_env_base } from '@fuzdev/zap/recipe_fuz_app_env.ts';
+import { fuz_app_env_base, fuz_app_trusted_proxies } from '@fuzdev/zap/recipe_fuz_app_env.ts';
 import {
 	FORGE_FILE_STORE_MAX_BYTES,
 	forge_nginx_locations
@@ -111,18 +111,11 @@ const ENV_BASE = {
 	service: SERVICE_NAME,
 	config_dir: CONFIG_DIR
 };
-// TODO: back to fuz_app_trusted_proxies() once @fuzdev/zap is upgraded past 0.4.0
 const ENV_EXTRA = `
 # Security - allowed origins for API requests
 FUZ_ALLOWED_ORIGINS='https://{{domain}}'
 
-# Trust the loopback nginx reverse proxy so the backend resolves the real
-# client IP from X-Forwarded-For (nginx connects from 127.0.0.1). Without this
-# every request is attributed to 127.0.0.1 — per-IP rate limits collapse into a
-# single shared bucket and audit_log.ip is useless. nginx is the only hop and
-# sets X-Forwarded-For to the client's address.
-FUZ_TRUSTED_PROXIES=127.0.0.1
-
+${fuz_app_trusted_proxies()}
 # File store - the upload cap, matching nginx's client_max_body_size
 FUZ_FORGE_FILE_STORE_MAX_BYTES=${FORGE_FILE_STORE_MAX_BYTES}`;
 
