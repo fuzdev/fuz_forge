@@ -204,9 +204,8 @@ const make_ts_forge_backend_config = (opts: {
 /**
  * The Node test-server spawn argv, shared by the standard and login-security
  * backends: plain Node type stripping, with the `development` condition so
- * `esm-env` reads DEV. Never through `gro run` — Gro's CLI passes a SIGTERM
- * on but then dies by the signal itself rather than exiting with the server's
- * code, which fails the harness's teardown.
+ * `esm-env` reads DEV. The harness's teardown reads this process's exit code,
+ * so a wrapper must hand on the server's.
  */
 const NODE_START_COMMAND = [
 	'node',
