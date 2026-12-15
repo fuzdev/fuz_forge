@@ -54,7 +54,7 @@
     "@fuzdev/fuz_schema": "^0.8.0",
     "@fuzdev/fuz_ui": "^0.243.0",
     "@fuzdev/fuz_util": "^0.88.0",
-    "@fuzdev/gro": "^0.245.0",
+    "@fuzdev/gro": "^0.246.0",
     "@fuzdev/mdz": "^0.14.0",
     "@fuzdev/pglet-wasm": "^0.3.0",
     "@fuzdev/zap": "0.5.0",
