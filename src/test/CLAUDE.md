@@ -26,7 +26,7 @@ src/test/
 ├── fixtures/parity/                    # shared TS↔Rust case tables + the TS loader (§ Parity fixtures)
 ├── cross_backend/                      # *.cross.test.ts — a spawned backend over HTTP
 ├── runtime/                            # path/tilde expansion, byte-chunk concatenation
-├── setup/                              # the dev/prod setup flows and the dev-DB status, over the mock runtime and a recording logger
+├── setup/                              # the dev/prod setup flows and the dev-DB status, over `create_mock_dir` and a recording logger
 ├── server/routes/                      # route/RPC integration, attack surface, files, repo_git, scoped tokens
 ├── server/git/                         # git parse + read (stderr classification chain)
 ├── server/env/                         # the `ServerEnv` contract (canonical vs. retired names)

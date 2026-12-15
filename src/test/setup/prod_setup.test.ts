@@ -1,5 +1,5 @@
 /**
- * Tests for `#lib/setup/prod_setup.ts` over the mock runtime: the env file it
+ * Tests for `#lib/setup/prod_setup.ts` over a mock project directory: the env file it
  * creates or keeps, the values it reports unset, and its refusal.
  *
  * @module
@@ -10,10 +10,10 @@ import {
 	create_recording_setup_flow_logger,
 	setup_flow_log_messages
 } from '@fuzdev/fuz_app/testing/setup_logger_helpers.ts';
+import { create_mock_dir, type MockDir } from '@fuzdev/fuz_app/runtime/mock_dir.ts';
 import { is_task_error } from '@fuzdev/gro/task_error.ts';
 
 import { run_prod_setup } from '#lib/setup/prod_setup.ts';
-import { create_mock_runtime } from '../runtime_mock.ts';
 
 const EXAMPLE =
 	'DEPLOY_HOST=\nDEPLOY_USER=fuz_forge\nDEPLOY_DOMAIN=\nDEPLOY_CERTBOT_EMAIL=\nSECRET_FUZ_COOKIE_KEYS=\n';
@@ -23,20 +23,20 @@ const FILLED =
 	'c'.repeat(64) +
 	'\n';
 
-/** Run the flow over `runtime`, returning its recorded output. */
-const run = async (runtime: ReturnType<typeof create_mock_runtime>) => {
+/** Run the flow over `project`, returning its recorded output. */
+const run = async (project: MockDir) => {
 	const log = create_recording_setup_flow_logger();
-	await run_prod_setup({ runtime, log });
+	await run_prod_setup({ project, log });
 	return log;
 };
 
 describe('run_prod_setup', () => {
 	test('creates .env.production with a generated key and lists the unset values', async () => {
-		const runtime = create_mock_runtime();
-		runtime.mock_fs.set('.env.production.example', EXAMPLE);
-		const log = await run(runtime);
+		const project = create_mock_dir();
+		project.mock_files.set('.env.production.example', EXAMPLE);
+		const log = await run(project);
 		assert.match(
-			runtime.mock_fs.get('.env.production') ?? '',
+			project.mock_files.get('.env.production') ?? '',
 			/^SECRET_FUZ_COOKIE_KEYS=[0-9a-f]{64}$/m
 		);
 		assert.deepEqual(log.entries, [
@@ -57,10 +57,10 @@ describe('run_prod_setup', () => {
 	});
 
 	test('keeps a filled file as it is and prints the deploy steps with -- before --wetrun', async () => {
-		const runtime = create_mock_runtime();
-		runtime.mock_fs.set('.env.production', FILLED);
-		const log = await run(runtime);
-		assert.strictEqual(runtime.mock_fs.get('.env.production'), FILLED);
+		const project = create_mock_dir();
+		project.mock_files.set('.env.production', FILLED);
+		const log = await run(project);
+		assert.strictEqual(project.mock_files.get('.env.production'), FILLED);
 		assert.deepEqual(setup_flow_log_messages(log, 'ok'), [
 			'DEPLOY_HOST = 203.0.113.7',
 			'DEPLOY_USER = fuz_forge',
@@ -79,15 +79,15 @@ describe('run_prod_setup', () => {
 	});
 
 	test('refuses with neither .env.production nor its example', async () => {
-		const runtime = create_mock_runtime();
+		const project = create_mock_dir();
 		let failure: unknown;
 		try {
-			await run(runtime);
+			await run(project);
 		} catch (error) {
 			failure = error;
 		}
 		assert.ok(is_task_error(failure));
 		assert.include(failure.message, '.env.production.example');
-		assert.isFalse(runtime.mock_fs.has('.env.production'));
+		assert.isFalse(project.mock_files.has('.env.production'));
 	});
 });

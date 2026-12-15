@@ -1,7 +1,7 @@
 import { create_db } from '@fuzdev/fuz_app/db/create_db.ts';
 import { default_setup_flow_logger } from '@fuzdev/fuz_app/dev/setup.ts';
-import { create_node_runtime } from '@fuzdev/fuz_app/runtime/node.ts';
 import * as s from '@fuzdev/fuz_schema/schema.ts';
+import { fs } from '@fuzdev/gro/fs.ts';
 import type { Task } from '@fuzdev/gro/task.ts';
 
 import { run_db_status } from '#lib/setup/db_status.ts';
@@ -15,7 +15,7 @@ export const task: Task<Args> = {
 	Args,
 	run: async () => {
 		await run_db_status({
-			runtime: create_node_runtime([]),
+			project: fs.project,
 			connect: (database_url) => create_db(database_url),
 			log: default_setup_flow_logger
 		});

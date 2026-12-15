@@ -14,16 +14,13 @@ import {
 	setup_flow_log_messages,
 	type RecordingSetupFlowLogger
 } from '@fuzdev/fuz_app/testing/setup_logger_helpers.ts';
+import { create_mock_dir } from '@fuzdev/fuz_app/runtime/mock_dir.ts';
 import { is_reported_error, is_task_error } from '@fuzdev/gro/task_error.ts';
 
 import { run_db_status, type DbStatusDeps } from '#lib/setup/db_status.ts';
-import { create_mock_runtime } from '../runtime_mock.ts';
 
-const runtime_with_url = (database_url: string) => {
-	const runtime = create_mock_runtime();
-	runtime.mock_fs.set('.env.development', `DATABASE_URL=${database_url}\n`);
-	return runtime;
-};
+const project_with_url = (database_url: string) =>
+	create_mock_dir({ '.env.development': `DATABASE_URL=${database_url}\n` });
 
 /** Run the status over `deps` and a recording logger, returning its output and what it threw. */
 const run = async (
@@ -43,7 +40,7 @@ describe('run_db_status', () => {
 	test('reports a reachable database on stdout, closing it', async () => {
 		let closed = false;
 		const { log, failure } = await run({
-			runtime: runtime_with_url('memory://'),
+			project: project_with_url('memory://'),
 			connect: async (url) => {
 				const result = await create_db(url);
 				return {
@@ -76,7 +73,7 @@ describe('run_db_status', () => {
 			}
 		} as unknown as Db;
 		const { log, failure } = await run({
-			runtime: runtime_with_url('postgres://user:secret@127.0.0.1:1/scratch_unreachable'),
+			project: project_with_url('postgres://user:secret@127.0.0.1:1/scratch_unreachable'),
 			connect: async (): Promise<CreateDbResult> =>
 				({
 					db: unreachable,
@@ -97,7 +94,7 @@ describe('run_db_status', () => {
 	test('refuses without a DATABASE_URL, connecting to nothing', async () => {
 		let connected = false;
 		const { failure } = await run({
-			runtime: create_mock_runtime(),
+			project: create_mock_dir(),
 			connect: async () => {
 				connected = true;
 				throw new Error('unreachable');

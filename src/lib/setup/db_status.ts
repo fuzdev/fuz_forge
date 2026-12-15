@@ -11,8 +11,8 @@
 
 import type { CreateDbResult } from '@fuzdev/fuz_app/db/create_db.ts';
 import { display_db_url, format_db_status, query_db_status } from '@fuzdev/fuz_app/db/status.ts';
-import { read_env_var, type SetupFlowLogger } from '@fuzdev/fuz_app/dev/setup.ts';
-import type { FsReadDeps } from '@fuzdev/fuz_app/runtime/deps.ts';
+import { read_env_vars, type SetupFlowLogger } from '@fuzdev/fuz_app/dev/setup.ts';
+import type { DirRead } from '@fuzdev/fuz_app/runtime/dir.ts';
 import { ReportedError, TaskError } from '@fuzdev/gro/task_error.ts';
 
 import { fuz_forge_migration_namespaces } from '../server/db/fuz_forge_schema.ts';
@@ -20,8 +20,8 @@ import { DEV_ENV_PATH } from './env_file.ts';
 
 /** Capabilities for `run_db_status`. */
 export interface DbStatusDeps {
-	/** Reads the env file. */
-	runtime: Pick<FsReadDeps, 'read_text_file'>;
+	/** The project directory, where the env file is read. */
+	project: Pick<DirRead, 'read_text_if_exists'>;
 	/** Opens the database a URL names, fuz_app's `create_db` outside tests. */
 	connect: (database_url: string) => Promise<CreateDbResult>;
 	/** Takes the report: stdout when connected, stderr when not. */
@@ -36,7 +36,9 @@ export interface DbStatusDeps {
  * @throws `ReportedError` - when the database can't be reached, after reporting why on stderr
  */
 export const run_db_status = async (deps: DbStatusDeps): Promise<void> => {
-	const database_url = await read_env_var(deps.runtime, DEV_ENV_PATH, 'DATABASE_URL');
+	const { DATABASE_URL: database_url } = await read_env_vars(deps.project, DEV_ENV_PATH, [
+		'DATABASE_URL'
+	]);
 	if (!database_url) {
 		throw new TaskError(
 			`Could not read DATABASE_URL from ${DEV_ENV_PATH}. Run \`npm run dev:setup\` first.`

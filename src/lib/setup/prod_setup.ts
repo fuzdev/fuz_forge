@@ -10,10 +10,9 @@
  * @module
  */
 
-import { read_env_var, type SetupFlowLogger } from '@fuzdev/fuz_app/dev/setup.ts';
-import type { FsReadDeps, FsWriteDeps } from '@fuzdev/fuz_app/runtime/deps.ts';
+import { read_env_vars, type SetupFlowLogger } from '@fuzdev/fuz_app/dev/setup.ts';
 
-import { ensure_env_file, PROD_ENV_PATH } from './env_file.ts';
+import { ensure_env_file, PROD_ENV_PATH, type EnvFileDir } from './env_file.ts';
 
 /** Required values that must be set manually. */
 const REQUIRED_MANUAL: ReadonlyArray<{ key: string; description: string }> = [
@@ -23,13 +22,10 @@ const REQUIRED_MANUAL: ReadonlyArray<{ key: string; description: string }> = [
 	{ key: 'DEPLOY_CERTBOT_EMAIL', description: "Email for Let's Encrypt certificates" }
 ];
 
-/** The `RuntimeDeps` slice fuz_app's setup helpers take for this flow. */
-export type ProdSetupRuntimeDeps = FsReadDeps & FsWriteDeps;
-
 /** Capabilities for the production setup flow. */
 export interface ProdSetupDeps {
-	/** fuz_app's file capabilities, which create and read `.env.production`. */
-	runtime: ProdSetupRuntimeDeps;
+	/** The project directory, where `.env.production` is created and read. */
+	project: EnvFileDir;
 	/** Takes the flow's output, fuz_app's helpers' status lines included. */
 	log: SetupFlowLogger;
 }
@@ -39,11 +35,16 @@ export interface ProdSetupDeps {
  *
  * @returns how many are still unset
  */
-const validate_required = async ({ runtime, log }: ProdSetupDeps): Promise<number> => {
+const validate_required = async ({ project, log }: ProdSetupDeps): Promise<number> => {
 	log.print('Required values:');
+	const values = await read_env_vars(
+		project,
+		PROD_ENV_PATH,
+		REQUIRED_MANUAL.map(({ key }) => key)
+	);
 	let missing = 0;
 	for (const { key, description } of REQUIRED_MANUAL) {
-		const value = await read_env_var(runtime, PROD_ENV_PATH, key);
+		const value = values[key];
 		if (value) {
 			log.ok(`${key} = ${value}`);
 		} else {
@@ -57,18 +58,18 @@ const validate_required = async ({ runtime, log }: ProdSetupDeps): Promise<numbe
 /**
  * Create and validate `.env.production`, printing what's still needed.
  *
- * @param deps - fuz_app's setup helpers' capabilities and the output sink
+ * @param deps - the project directory and the output sink
  * @throws `TaskError` - when `.env.production` and its example are both missing
  * @mutates filesystem - writes `.env.production`
  */
 export const run_prod_setup = async (deps: ProdSetupDeps): Promise<void> => {
-	const { runtime, log } = deps;
+	const { project, log } = deps;
 
 	log.print('fuz_forge production setup');
 	log.print('');
 
 	log.print('Environment file:');
-	await ensure_env_file(runtime, PROD_ENV_PATH, log);
+	await ensure_env_file(project, PROD_ENV_PATH, log);
 	log.print('');
 
 	const missing = await validate_required(deps);

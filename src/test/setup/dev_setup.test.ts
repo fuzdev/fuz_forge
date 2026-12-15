@@ -1,5 +1,5 @@
 /**
- * Tests for `#lib/setup/dev_setup.ts` over the mock runtime and mock
+ * Tests for `#lib/setup/dev_setup.ts` over a mock project directory and mock
  * `createdb` / `dropdb`: what the setup and reset create, run, and keep, and
  * their refusals.
  *
@@ -8,6 +8,7 @@
 
 import { describe, test, assert } from 'vitest';
 import { to_createdb_args, to_dropdb_args } from '@fuzdev/fuz_app/db/postgres_url.ts';
+import { create_mock_dir, type MockDir } from '@fuzdev/fuz_app/runtime/mock_dir.ts';
 import {
 	create_mock_program,
 	create_mock_program_factory,
@@ -29,31 +30,30 @@ import {
 	to_postgres_programs,
 	type DevSetupDeps
 } from '#lib/setup/dev_setup.ts';
-import { create_mock_runtime, type MockFuzForgeRuntime } from '../runtime_mock.ts';
 
-const HOME = '/scratch/project/.fuz_forge';
+const PROJECT = '/scratch/project';
+const HOME = `${PROJECT}/.fuz_forge`;
 const TOKEN_PATH = `${HOME}/secret_bootstrap_token`;
+/** The token file relative to the project directory, as `mock_files` keys it. */
+const TOKEN_FILE = '.fuz_forge/secret_bootstrap_token';
 const DEV_URL = 'postgres://localhost/fuz_forge_dev';
 const EXAMPLE = `PORT=4041\nDATABASE_URL=${DEV_URL}\nSECRET_FUZ_COOKIE_KEYS=\n`;
 const KEY = 'SECRET_FUZ_COOKIE_KEYS=' + 'a'.repeat(64) + '\n';
 const OLD_TOKEN = 'b'.repeat(64) + '\n';
 
 interface TestDeps extends DevSetupDeps {
-	runtime: MockFuzForgeRuntime;
+	project: MockDir;
 	postgres: { createdb: MockProgramFactory; dropdb: MockProgramFactory };
 	log: RecordingSetupFlowLogger;
 }
 
 /**
- * A mock runtime with `HOME` set, which fuz_app's token helpers require even
- * with `state_dir` given, `createdb` / `dropdb` that succeed unless given
- * other fakes, and a logger that records the flow's output.
+ * An empty mock project directory, `createdb` / `dropdb` that succeed unless
+ * given other fakes, and a logger that records the flow's output.
  */
 const create_deps = (postgres: Partial<TestDeps['postgres']> = {}): TestDeps => {
-	const runtime = create_mock_runtime();
-	runtime.mock_env.set('HOME', '/scratch/home');
 	return {
-		runtime,
+		project: create_mock_dir({}, PROJECT),
 		postgres: {
 			createdb: postgres.createdb ?? create_mock_program_factory(),
 			dropdb: postgres.dropdb ?? create_mock_program_factory()
@@ -81,7 +81,8 @@ const task_error_message = async (fn: () => Promise<void>): Promise<string> => {
 
 describe('to_dev_fuz_forge_home', () => {
 	test("is the project's .fuz_forge", () => {
-		assert.strictEqual(to_dev_fuz_forge_home('/scratch/project'), HOME);
+		const project = create_mock_dir({}, PROJECT);
+		assert.deepEqual(to_dev_fuz_forge_home(project), { dir: project, path: '.fuz_forge' });
 	});
 });
 
@@ -107,14 +108,16 @@ describe('to_postgres_programs', () => {
 describe('run_dev_setup', () => {
 	test('creates the env file with a generated key, the token, and the database', async () => {
 		const deps = create_deps();
-		deps.runtime.mock_fs.set('.env.development.example', EXAMPLE);
-		await run_dev_setup(deps, { fuz_forge_home: HOME });
+		deps.project.mock_files.set('.env.development.example', EXAMPLE);
+		await run_dev_setup(deps);
 
-		const env = deps.runtime.mock_fs.get('.env.development');
+		const env = deps.project.mock_files.get('.env.development');
 		assert.ok(env);
 		assert.include(env, `PORT=4041\nDATABASE_URL=${DEV_URL}\n`);
 		assert.match(env, /^SECRET_FUZ_COOKIE_KEYS=[0-9a-f]{64}$/m);
-		assert.match(deps.runtime.mock_fs.get(TOKEN_PATH) ?? '', /^[0-9a-f]{64}\n$/);
+		assert.match(deps.project.mock_files.get(TOKEN_FILE) ?? '', /^[0-9a-f]{64}\n$/);
+		assert.strictEqual(deps.project.mock_modes.get('.fuz_forge'), 0o700);
+		assert.strictEqual(deps.project.mock_modes.get(TOKEN_FILE), 0o600);
 		assert.deepEqual(calls_of(deps), {
 			createdb: [to_createdb_args('fuz_forge_dev', DEV_URL)],
 			dropdb: []
@@ -143,13 +146,13 @@ describe('run_dev_setup', () => {
 
 	test('keeps an existing env file and token as they are, creating the database it names', async () => {
 		const deps = create_deps();
-		deps.runtime.mock_fs.set('.env.development.example', EXAMPLE);
+		deps.project.mock_files.set('.env.development.example', EXAMPLE);
 		const existing = 'DATABASE_URL=postgres://localhost/mine\n' + KEY;
-		deps.runtime.mock_fs.set('.env.development', existing);
-		deps.runtime.mock_fs.set(TOKEN_PATH, OLD_TOKEN);
-		await run_dev_setup(deps, { fuz_forge_home: HOME });
-		assert.strictEqual(deps.runtime.mock_fs.get('.env.development'), existing);
-		assert.strictEqual(deps.runtime.mock_fs.get(TOKEN_PATH), OLD_TOKEN);
+		deps.project.mock_files.set('.env.development', existing);
+		deps.project.mock_files.set(TOKEN_FILE, OLD_TOKEN);
+		await run_dev_setup(deps);
+		assert.strictEqual(deps.project.mock_files.get('.env.development'), existing);
+		assert.strictEqual(deps.project.mock_files.get(TOKEN_FILE), OLD_TOKEN);
 		assert.deepEqual(calls_of(deps).createdb, [
 			to_createdb_args('mine', 'postgres://localhost/mine')
 		]);
@@ -157,12 +160,12 @@ describe('run_dev_setup', () => {
 
 	test("backfills an existing env file's empty key, keeping its other lines", async () => {
 		const deps = create_deps();
-		deps.runtime.mock_fs.set(
+		deps.project.mock_files.set(
 			'.env.development',
 			'DATABASE_URL=postgres://localhost/mine\nSECRET_FUZ_COOKIE_KEYS=\n'
 		);
-		await run_dev_setup(deps, { fuz_forge_home: HOME });
-		const env = deps.runtime.mock_fs.get('.env.development') ?? '';
+		await run_dev_setup(deps);
+		const env = deps.project.mock_files.get('.env.development') ?? '';
 		assert.include(env, 'DATABASE_URL=postgres://localhost/mine\n');
 		assert.match(env, /^SECRET_FUZ_COOKIE_KEYS=[0-9a-f]{64}$/m);
 	});
@@ -170,9 +173,9 @@ describe('run_dev_setup', () => {
 	test('an existing env file needs no example', async () => {
 		const deps = create_deps();
 		const existing = `DATABASE_URL=${DEV_URL}\n` + KEY;
-		deps.runtime.mock_fs.set('.env.development', existing);
-		await run_dev_setup(deps, { fuz_forge_home: HOME });
-		assert.strictEqual(deps.runtime.mock_fs.get('.env.development'), existing);
+		deps.project.mock_files.set('.env.development', existing);
+		await run_dev_setup(deps);
+		assert.strictEqual(deps.project.mock_files.get('.env.development'), existing);
 	});
 
 	test('reads an existing database as done', async () => {
@@ -186,47 +189,47 @@ describe('run_dev_setup', () => {
 				)
 			)
 		});
-		deps.runtime.mock_fs.set('.env.development.example', EXAMPLE);
-		await run_dev_setup(deps, { fuz_forge_home: HOME });
+		deps.project.mock_files.set('.env.development.example', EXAMPLE);
+		await run_dev_setup(deps);
 		assert.include(setup_flow_log_messages(deps.log, 'print'), 'Done. Next: gro dev');
 	});
 
 	test('an in-memory database needs no createdb', async () => {
 		const deps = create_deps();
-		deps.runtime.mock_fs.set('.env.development', 'DATABASE_URL=memory://\n' + KEY);
-		await run_dev_setup(deps, { fuz_forge_home: HOME });
+		deps.project.mock_files.set('.env.development', 'DATABASE_URL=memory://\n' + KEY);
+		await run_dev_setup(deps);
 		assert.deepEqual(calls_of(deps), { createdb: [], dropdb: [] });
 		assert.include(setup_flow_log_messages(deps.log, 'print'), 'Done. Next: gro dev');
 	});
 
 	test('refuses with neither the env file nor its example, changing nothing', async () => {
 		const deps = create_deps();
-		const message = await task_error_message(() => run_dev_setup(deps, { fuz_forge_home: HOME }));
+		const message = await task_error_message(() => run_dev_setup(deps));
 		assert.include(message, '.env.development.example');
-		assert.isFalse(deps.runtime.mock_fs.has('.env.development'));
-		assert.isFalse(deps.runtime.mock_fs.has(TOKEN_PATH));
+		assert.isFalse(deps.project.mock_files.has('.env.development'));
+		assert.isFalse(deps.project.mock_files.has(TOKEN_FILE));
 		assert.deepEqual(calls_of(deps), { createdb: [], dropdb: [] });
 	});
 
 	test('refuses an env file with no DATABASE_URL, before the token', async () => {
 		const deps = create_deps();
-		deps.runtime.mock_fs.set('.env.development', KEY);
-		const message = await task_error_message(() => run_dev_setup(deps, { fuz_forge_home: HOME }));
+		deps.project.mock_files.set('.env.development', KEY);
+		const message = await task_error_message(() => run_dev_setup(deps));
 		assert.include(message, '.env.development has no DATABASE_URL');
-		assert.isFalse(deps.runtime.mock_fs.has(TOKEN_PATH));
+		assert.isFalse(deps.project.mock_files.has(TOKEN_FILE));
 		assert.deepEqual(calls_of(deps), { createdb: [], dropdb: [] });
 	});
 
 	test('fails without createdb, after the env file and the token', async () => {
 		const deps = create_deps({ createdb: create_mock_program_factory(null) });
-		deps.runtime.mock_fs.set('.env.development.example', EXAMPLE);
-		const message = await task_error_message(() => run_dev_setup(deps, { fuz_forge_home: HOME }));
+		deps.project.mock_files.set('.env.development.example', EXAMPLE);
+		const message = await task_error_message(() => run_dev_setup(deps));
 		assert.include(message, "createdb isn't installed");
 		assert.match(setup_flow_log_messages(deps.log, 'skip').at(-1) ?? '', /^createdb not found/);
 		assert.notInclude(setup_flow_log_messages(deps.log, 'print'), 'Done. Next: gro dev');
 		assert.deepEqual(deps.postgres.createdb.envs, [{}], 'asked for createdb once');
-		assert.isTrue(deps.runtime.mock_fs.has('.env.development'));
-		assert.isTrue(deps.runtime.mock_fs.has(TOKEN_PATH));
+		assert.isTrue(deps.project.mock_files.has('.env.development'));
+		assert.isTrue(deps.project.mock_files.has(TOKEN_FILE));
 	});
 
 	test('fails when createdb fails', async () => {
@@ -237,8 +240,8 @@ describe('run_dev_setup', () => {
 				)
 			)
 		});
-		deps.runtime.mock_fs.set('.env.development.example', EXAMPLE);
-		const message = await task_error_message(() => run_dev_setup(deps, { fuz_forge_home: HOME }));
+		deps.project.mock_files.set('.env.development.example', EXAMPLE);
+		const message = await task_error_message(() => run_dev_setup(deps));
 		assert.include(message, 'was not created');
 		assert.deepEqual(deps.log.entries.slice(-2), [
 			['print', 'Database:'],
@@ -252,8 +255,8 @@ describe('run_dev_setup', () => {
 	for (const url of ['file:///scratch/pglite', 'mysql://localhost/x']) {
 		test(`refuses ${url.split(':')[0]}://, which names no Postgres database`, async () => {
 			const deps = create_deps();
-			deps.runtime.mock_fs.set('.env.development', `DATABASE_URL=${url}\n` + KEY);
-			const message = await task_error_message(() => run_dev_setup(deps, { fuz_forge_home: HOME }));
+			deps.project.mock_files.set('.env.development', `DATABASE_URL=${url}\n` + KEY);
+			const message = await task_error_message(() => run_dev_setup(deps));
 			assert.include(message, 'names no Postgres database');
 			assert.notInclude(setup_flow_log_messages(deps.log, 'print'), 'Done. Next: gro dev');
 			assert.deepEqual(calls_of(deps), { createdb: [], dropdb: [] });
@@ -267,17 +270,17 @@ describe('run_dev_reset', () => {
 	test('drops and recreates the database the env file names and re-mints the token', async () => {
 		const deps = create_deps();
 		const existing = `DATABASE_URL=${SCRATCH_URL}\n` + KEY;
-		deps.runtime.mock_fs.set('.env.development', existing);
-		deps.runtime.mock_fs.set(TOKEN_PATH, OLD_TOKEN);
-		await run_dev_reset(deps, { fuz_forge_home: HOME });
+		deps.project.mock_files.set('.env.development', existing);
+		deps.project.mock_files.set(TOKEN_FILE, OLD_TOKEN);
+		await run_dev_reset(deps);
 		assert.deepEqual(calls_of(deps), {
 			dropdb: [to_dropdb_args('scratch_dev', SCRATCH_URL)],
 			createdb: [to_createdb_args('scratch_dev', SCRATCH_URL)]
 		});
-		const token = deps.runtime.mock_fs.get(TOKEN_PATH);
+		const token = deps.project.mock_files.get(TOKEN_FILE);
 		assert.match(token ?? '', /^[0-9a-f]{64}\n$/);
 		assert.notStrictEqual(token, OLD_TOKEN);
-		assert.strictEqual(deps.runtime.mock_fs.get('.env.development'), existing, 'secrets kept');
+		assert.strictEqual(deps.project.mock_files.get('.env.development'), existing, 'secrets kept');
 		assert.deepEqual(deps.log.entries, [
 			['print', 'fuz_forge dev reset'],
 			['print', `Home: ${HOME}`],
@@ -300,8 +303,8 @@ describe('run_dev_reset', () => {
 	test("passes the URL's password in the environment, never argv", async () => {
 		const deps = create_deps();
 		const url = 'postgres://dev:hunter2@localhost/scratch_dev';
-		deps.runtime.mock_fs.set('.env.development', `DATABASE_URL=${url}\n` + KEY);
-		await run_dev_reset(deps, { fuz_forge_home: HOME });
+		deps.project.mock_files.set('.env.development', `DATABASE_URL=${url}\n` + KEY);
+		await run_dev_reset(deps);
 		assert.deepEqual(deps.postgres.dropdb.envs, [{ PGPASSWORD: 'hunter2' }]);
 		assert.deepEqual(deps.postgres.createdb.envs, [{ PGPASSWORD: 'hunter2' }]);
 		assert.notInclude(JSON.stringify(calls_of(deps)), 'hunter2');
@@ -315,69 +318,69 @@ describe('run_dev_reset', () => {
 				)
 			)
 		});
-		deps.runtime.mock_fs.set('.env.development', `DATABASE_URL=${SCRATCH_URL}\n`);
-		deps.runtime.mock_fs.set(TOKEN_PATH, OLD_TOKEN);
-		const message = await task_error_message(() => run_dev_reset(deps, { fuz_forge_home: HOME }));
+		deps.project.mock_files.set('.env.development', `DATABASE_URL=${SCRATCH_URL}\n`);
+		deps.project.mock_files.set(TOKEN_FILE, OLD_TOKEN);
+		const message = await task_error_message(() => run_dev_reset(deps));
 		assert.include(message, 'The database scratch_dev was not dropped and recreated.');
 		assert.deepEqual(calls_of(deps), {
 			dropdb: [to_dropdb_args('scratch_dev', SCRATCH_URL)],
 			createdb: []
 		});
-		assert.strictEqual(deps.runtime.mock_fs.get(TOKEN_PATH), OLD_TOKEN);
+		assert.strictEqual(deps.project.mock_files.get(TOKEN_FILE), OLD_TOKEN);
 	});
 
 	test('refuses without dropdb, before touching the token', async () => {
 		const deps = create_deps({ dropdb: create_mock_program_factory(null) });
-		deps.runtime.mock_fs.set('.env.development', `DATABASE_URL=${SCRATCH_URL}\n`);
-		deps.runtime.mock_fs.set(TOKEN_PATH, OLD_TOKEN);
-		const message = await task_error_message(() => run_dev_reset(deps, { fuz_forge_home: HOME }));
+		deps.project.mock_files.set('.env.development', `DATABASE_URL=${SCRATCH_URL}\n`);
+		deps.project.mock_files.set(TOKEN_FILE, OLD_TOKEN);
+		const message = await task_error_message(() => run_dev_reset(deps));
 		assert.include(message, 'The database scratch_dev was not dropped and recreated.');
 		assert.deepEqual(calls_of(deps), { dropdb: null, createdb: [] });
-		assert.strictEqual(deps.runtime.mock_fs.get(TOKEN_PATH), OLD_TOKEN);
+		assert.strictEqual(deps.project.mock_files.get(TOKEN_FILE), OLD_TOKEN);
 	});
 
 	test('refuses a Postgres URL naming no database, before touching the token', async () => {
 		const deps = create_deps();
-		deps.runtime.mock_fs.set('.env.development', 'DATABASE_URL=postgres://localhost\n');
-		deps.runtime.mock_fs.set(TOKEN_PATH, OLD_TOKEN);
+		deps.project.mock_files.set('.env.development', 'DATABASE_URL=postgres://localhost\n');
+		deps.project.mock_files.set(TOKEN_FILE, OLD_TOKEN);
 		assert.include(
-			await task_error_message(() => run_dev_reset(deps, { fuz_forge_home: HOME })),
+			await task_error_message(() => run_dev_reset(deps)),
 			'The DATABASE_URL in .env.development names no database.'
 		);
 		assert.deepEqual(calls_of(deps), { createdb: [], dropdb: [] });
-		assert.strictEqual(deps.runtime.mock_fs.get(TOKEN_PATH), OLD_TOKEN);
+		assert.strictEqual(deps.project.mock_files.get(TOKEN_FILE), OLD_TOKEN);
 	});
 
 	for (const url of ['file:///scratch/pglite', 'mysql://localhost/x']) {
 		test(`refuses ${url.split(':')[0]}://, which names no Postgres database, before touching the token`, async () => {
 			const deps = create_deps();
-			deps.runtime.mock_fs.set('.env.development', `DATABASE_URL=${url}\n`);
-			deps.runtime.mock_fs.set(TOKEN_PATH, OLD_TOKEN);
+			deps.project.mock_files.set('.env.development', `DATABASE_URL=${url}\n`);
+			deps.project.mock_files.set(TOKEN_FILE, OLD_TOKEN);
 			assert.include(
-				await task_error_message(() => run_dev_reset(deps, { fuz_forge_home: HOME })),
+				await task_error_message(() => run_dev_reset(deps)),
 				'names no Postgres database'
 			);
 			assert.deepEqual(calls_of(deps), { createdb: [], dropdb: [] });
-			assert.strictEqual(deps.runtime.mock_fs.get(TOKEN_PATH), OLD_TOKEN);
+			assert.strictEqual(deps.project.mock_files.get(TOKEN_FILE), OLD_TOKEN);
 		});
 	}
 
 	test('an in-memory database has nothing to reset, and the token is re-minted', async () => {
 		const deps = create_deps();
-		deps.runtime.mock_fs.set('.env.development', 'DATABASE_URL=memory://\n' + KEY);
-		deps.runtime.mock_fs.set(TOKEN_PATH, OLD_TOKEN);
-		await run_dev_reset(deps, { fuz_forge_home: HOME });
+		deps.project.mock_files.set('.env.development', 'DATABASE_URL=memory://\n' + KEY);
+		deps.project.mock_files.set(TOKEN_FILE, OLD_TOKEN);
+		await run_dev_reset(deps);
 		assert.deepEqual(calls_of(deps), { createdb: [], dropdb: [] });
-		assert.notStrictEqual(deps.runtime.mock_fs.get(TOKEN_PATH), OLD_TOKEN);
+		assert.notStrictEqual(deps.project.mock_files.get(TOKEN_FILE), OLD_TOKEN);
 	});
 
 	test('refuses without a DATABASE_URL, before touching the database or the token', async () => {
 		const deps = create_deps();
-		deps.runtime.mock_fs.set(TOKEN_PATH, OLD_TOKEN);
-		const message = await task_error_message(() => run_dev_reset(deps, { fuz_forge_home: HOME }));
+		deps.project.mock_files.set(TOKEN_FILE, OLD_TOKEN);
+		const message = await task_error_message(() => run_dev_reset(deps));
 		assert.include(message, 'Could not read DATABASE_URL from .env.development');
 		assert.include(message, 'npm run dev:setup');
 		assert.deepEqual(calls_of(deps), { createdb: [], dropdb: [] });
-		assert.strictEqual(deps.runtime.mock_fs.get(TOKEN_PATH), OLD_TOKEN);
+		assert.strictEqual(deps.project.mock_files.get(TOKEN_FILE), OLD_TOKEN);
 	});
 });
