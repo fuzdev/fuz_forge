@@ -12818,7 +12818,7 @@
 						"additionalProperties": false
 					},
 					"side_effects": true,
-					"description": "Soft-delete a cell. Per-row `can_edit_cell` (admin / owner / editor-grant).",
+					"description": "Soft-delete a cell. Per-row `can_manage_cell` (admin / owner); an editor-grant holder is refused with the 404 mask. On a scope cell the delete tears the scope down.",
 					"rate_limit_key": "mutation"
 				},
 				{
@@ -22994,7 +22994,7 @@
 						],
 						"additionalProperties": false
 					},
-					"description": "Soft-delete a cell. Per-row `can_edit_cell` (admin / owner / editor-grant).",
+					"description": "Soft-delete a cell. Per-row `can_manage_cell` (admin / owner); an editor-grant holder is refused with the 404 mask. On a scope cell the delete tears the scope down.",
 					"side_effects": true,
 					"rate_limit_key": "mutation"
 				},
