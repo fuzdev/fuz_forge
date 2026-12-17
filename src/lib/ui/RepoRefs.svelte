@@ -54,7 +54,7 @@
 </div>
 
 {#if refs_slot.failed}
-	<p class="color_c_50">{refs_slot.error && format_request_error(refs_slot.error, texts)}</p>
+	<p class="negative_60">{refs_slot.error && format_request_error(refs_slot.error, texts)}</p>
 {/if}
 
 {#if refs_slot.loading && refs.length === 0}

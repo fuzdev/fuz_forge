@@ -43,7 +43,7 @@
 		via the <code>fuz_forge_repo_updated</code> broadcast.
 	</p>
 	{#if repos_state.list.error}
-		<p class="color_c_50">{format_request_error(repos_state.list.error, texts)}</p>
+		<p class="negative_60">{format_request_error(repos_state.list.error, texts)}</p>
 	{:else}
 		<RepoList repos={repos_state.repos} {clone_url_origin} />
 	{/if}

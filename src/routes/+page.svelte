@@ -11,9 +11,9 @@
 	<section class="width_atmost_md">
 		<h2 class="mt_0">What is <code>fuz_forge</code>?</h2>
 		<blockquote>
-			⚠️ <strong class="color_e_50">Not ready to be used.</strong> There is no release, no supported
+			⚠️ <strong class="color_e_60">Not ready to be used.</strong> There is no release, no supported
 			install, and no public instance. APIs and formats break without notice, and its security is
-			<span class="color_c_50">not ready to be trusted</span>.
+			<span class="negative_60">not ready to be trusted</span>.
 		</blockquote>
 		<div>
 			<p>

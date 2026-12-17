@@ -39,7 +39,7 @@
 	{#each trail as seg (seg.sub_path)}
 		<span>/</span>
 		{#if seg.is_blob_last}
-			<span class="color_a_50">{seg.label}</span>
+			<span class="color_a_60">{seg.label}</span>
 		{:else}
 			<a
 				href={resolve('/admin/repos/[id]/tree/[...rest]', {

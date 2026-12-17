@@ -82,7 +82,7 @@
 </div>
 
 {#if blob_slot.failed}
-	<p class="color_c_50">{blob_slot.error && format_request_error(blob_slot.error, texts)}</p>
+	<p class="negative_60">{blob_slot.error && format_request_error(blob_slot.error, texts)}</p>
 {/if}
 
 {#if blob}

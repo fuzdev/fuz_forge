@@ -32,7 +32,7 @@
 				{#if tables_state.list.loading}<PendingAnimation />{/if}
 			</button>
 			{#if tables_state.list.error}
-				<p class="color_c_50">{format_request_error(tables_state.list.error, texts)}</p>
+				<p class="negative_60">{format_request_error(tables_state.list.error, texts)}</p>
 			{:else if tables_state.tables.length === 0}
 				<p class="text_50">No tables found.</p>
 			{:else}

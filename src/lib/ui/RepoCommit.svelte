@@ -69,7 +69,7 @@
 {#if commit_slot.loading && !commit}
 	<p><PendingAnimation /> loading commit…</p>
 {:else if commit_slot.failed}
-	<p class="color_c_50">{commit_slot.error && format_request_error(commit_slot.error, texts)}</p>
+	<p class="negative_60">{commit_slot.error && format_request_error(commit_slot.error, texts)}</p>
 {:else if commit && diff}
 	<div class="row gap_md mb_md" style:align-items="center">
 		<h2 class="flex:1 min-width:0" style:margin="0">{commit.subject}</h2>
@@ -134,7 +134,7 @@
 	<section>
 		<h3 class="font_size_md mb_sm">Diff</h3>
 		{#if diff.truncated}
-			<p class="color_c_50">
+			<p class="negative_60">
 				Diff exceeded the size limit and was not returned. View it locally with
 				<code>git show {commit.short_sha}</code>.
 			</p>
@@ -145,5 +145,5 @@
 		{/if}
 	</section>
 {:else if !commit_slot.loading}
-	<p class="color_c_50">Commit not found.</p>
+	<p class="negative_60">Commit not found.</p>
 {/if}

@@ -29,7 +29,7 @@
 	{#if files_state.list.loading}
 		<p class="text_50">Loading files...</p>
 	{:else if files_state.list.error}
-		<p class="color_c_50">{format_request_error(files_state.list.error, texts)}</p>
+		<p class="negative_60">{format_request_error(files_state.list.error, texts)}</p>
 	{:else if files_state.files.length === 0}
 		<p class="text_50">
 			No files in the store. Upload with <code>fuzf file put &lt;path&gt;</code>.

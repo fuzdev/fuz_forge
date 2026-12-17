@@ -129,11 +129,11 @@
 </form>
 
 {#if log_state.first_page.failed}
-	<p class="color_c_50">
+	<p class="negative_60">
 		{log_state.first_page.error && format_request_error(log_state.first_page.error, texts)}
 	</p>
 {:else if log_state.next_page.failed}
-	<p class="color_c_50">
+	<p class="negative_60">
 		{log_state.next_page.error && format_request_error(log_state.next_page.error, texts)}
 	</p>
 {/if}

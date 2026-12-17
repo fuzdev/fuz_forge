@@ -113,7 +113,7 @@
 </div>
 
 {#if tree_slot.failed}
-	<p class="color_c_50">{tree_slot.error && format_request_error(tree_slot.error, texts)}</p>
+	<p class="negative_60">{tree_slot.error && format_request_error(tree_slot.error, texts)}</p>
 {/if}
 
 {#if !tree_slot.loading && entries.length === 0 && !tree_slot.failed}

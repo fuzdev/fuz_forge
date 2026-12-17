@@ -9,7 +9,7 @@
 </script>
 
 {#if split.ref === ''}
-	<p class="p_lg color_c_50">missing ref in URL</p>
+	<p class="p_lg negative_60">missing ref in URL</p>
 {:else}
 	<RepoTree {id} ref={split.ref} path={split.path} />
 {/if}

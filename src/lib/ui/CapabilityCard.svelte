@@ -74,7 +74,7 @@
 	</div>
 
 	{#if capability.error}
-		<p class="color_c_50">
+		<p class="negative_60">
 			{format_request_error(capability.error, texts)}
 		</p>
 	{/if}

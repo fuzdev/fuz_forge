@@ -120,13 +120,13 @@
 	</form>
 
 	{#if tokens_state.create.error}
-		<p class="color_c_50">{format_request_error(tokens_state.create.error, texts)}</p>
+		<p class="negative_60">{format_request_error(tokens_state.create.error, texts)}</p>
 	{/if}
 
 	{#if tokens_state.list.loading}
 		<p class="text_50">loading tokens...</p>
 	{:else if tokens_state.list.error}
-		<p class="color_c_50">{format_request_error(tokens_state.list.error, texts)}</p>
+		<p class="negative_60">{format_request_error(tokens_state.list.error, texts)}</p>
 	{:else if tokens_state.tokens.length === 0}
 		<p class="text_50">no API tokens</p>
 	{:else}
@@ -161,7 +161,9 @@
 						{tokens_state.revoke.loading(token.id) ? 'revoking…' : 'revoke'}
 					</button>
 					{#if revoke_error}
-						<span class="color_c_50 font_size_sm">{format_request_error(revoke_error, texts)}</span>
+						<span class="negative_60 font_size_sm">
+							{format_request_error(revoke_error, texts)}
+						</span>
 					{/if}
 				</div>
 			{/each}

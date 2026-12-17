@@ -59,7 +59,7 @@
 	</nav>
 
 	{#if repo_state.error}
-		<p class="color_c_50">{format_request_error(repo_state.error, texts)}</p>
+		<p class="negative_60">{format_request_error(repo_state.error, texts)}</p>
 	{/if}
 
 	{#if repo_state.repo}

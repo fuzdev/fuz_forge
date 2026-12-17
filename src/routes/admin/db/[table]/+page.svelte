@@ -74,7 +74,7 @@
 {#if table_state.list.loading}
 	<p class="text_50">Loading...</p>
 {:else if table_state.list.error}
-	<p class="color_c_50">{format_request_error(table_state.list.error, texts)}</p>
+	<p class="negative_60">{format_request_error(table_state.list.error, texts)}</p>
 {:else}
 	<section class="mb_lg">
 		<h2>Schema ({table_state.columns.length} columns)</h2>
@@ -106,7 +106,7 @@
 			{/if}
 		</div>
 		{#if table_state.delete_error}
-			<p class="color_c_50 mb_sm">{format_request_error(table_state.delete_error, texts)}</p>
+			<p class="negative_60 mb_sm">{format_request_error(table_state.delete_error, texts)}</p>
 		{/if}
 		{#if table_state.rows.length === 0}
 			<p class="text_50">No rows.</p>

@@ -9,7 +9,7 @@
 </script>
 
 {#if split.ref === '' || split.path === ''}
-	<p class="p_lg color_c_50">missing ref or path in URL</p>
+	<p class="p_lg negative_60">missing ref or path in URL</p>
 {:else}
 	<RepoBlob {id} ref={split.ref} path={split.path} />
 {/if}

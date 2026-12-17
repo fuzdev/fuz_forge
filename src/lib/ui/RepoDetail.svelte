@@ -135,7 +135,7 @@
 		{#if commits_slot.loading && !commits_slot.data}
 			<p class="text_50"><PendingAnimation /> loading commits…</p>
 		{:else if commits_slot.failed}
-			<p class="color_c_50">
+			<p class="negative_60">
 				{commits_slot.error && format_request_error(commits_slot.error, texts)}
 			</p>
 		{:else if !commits_slot.data || commits_slot.data.length === 0}
