@@ -240,11 +240,10 @@ Repo hosting is server-local: no SSH or remote targets.
 
 ## Cell shape
 
-The cell's `data`:
+The cell's `kind` is `repo` (the write-once column, never in `data`). Its `data`:
 
 ```ts
 {
-	kind: 'repo',            // cell-kind discriminator
 	slug,                    // immutable; mirrored into cell.path
 	name,
 	default_branch,
