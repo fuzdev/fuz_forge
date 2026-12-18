@@ -43,7 +43,10 @@ fuz_storage.workspace = true
 # `ReleaseTarget`, the `--target` flag's type (already in the graph through
 # `fuz_release` / `fuz_sign`).
 fuz_artifact.workspace = true
-fuz_sys = { workspace = true, features = ["argh"] }
+# `tls` names `fuz_sys::tls::UnsupportedCpu`, which `forge_client_builder`
+# returns on a CPU the TLS provider can't run on (`fuz_storage` enables the
+# feature already; this states the use).
+fuz_sys = { workspace = true, features = ["argh", "tls"] }
 # The workspace's single hashing home — `file put`/`get` verify blake3 via
 # `fuz_crypto::Hasher` / `ContentHash` rather than a parallel digest type.
 fuz_crypto.workspace = true

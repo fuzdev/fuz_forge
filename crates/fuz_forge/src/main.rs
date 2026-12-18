@@ -27,8 +27,8 @@
 //!   token, or one the forge refuses — `401` / `403` / `-32001` / `-32002`).
 //!   "Don't retry as-is."
 //! - `1` — anything else: a server/RPC error, a transient network failure,
-//!   local I/O, a decode error, or a missing target. "A retry may help, or it
-//!   is out of the caller's hands."
+//!   local I/O, a decode error, a missing target, or a CPU the TLS provider
+//!   can't run on. "A retry may help, or it is out of the caller's hands."
 //!
 //! `--json` shapes success output only; errors are text on stderr, with no
 //! further exit codes.

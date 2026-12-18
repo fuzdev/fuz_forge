@@ -71,6 +71,10 @@ pub enum ClientError {
     #[error("{0}")]
     Http(#[from] reqwest::Error),
 
+    /// This CPU can't run the TLS provider, so no client can be built.
+    #[error(transparent)]
+    UnsupportedCpu(#[from] fuz_sys::tls::UnsupportedCpu),
+
     /// Could not construct a request URL from the configured server.
     #[error("invalid server URL: {0}")]
     Url(String),
@@ -161,7 +165,8 @@ impl ClientError {
     /// Process exit code: caller-side failures are `2` — a bad local path or
     /// server URL, a request the forge refused as malformed (`400`, RPC
     /// `-32602`), or a credential it refused (`401` / `403`, RPC `-32001` /
-    /// `-32002`). Every other client failure is runtime (`1`).
+    /// `-32002`). Every other client failure is runtime (`1`), a CPU the TLS
+    /// provider can't run on included: no change to the invocation fixes it.
     pub const fn exit_code(&self) -> u8 {
         const INVALID_PARAMS: i64 = JsonrpcErrorCode::InvalidParams.as_i32() as i64;
         const UNAUTHENTICATED: i64 = JsonrpcErrorCode::Unauthenticated.as_i32() as i64;
@@ -241,7 +246,7 @@ impl ForgeClient {
     /// `Referer`, `https_only` for an `https` base, and the environment's
     /// proxies bypassed for a loopback `http` base.
     pub fn new(base: BaseUrl, token: String) -> Result<Self, ClientError> {
-        let client = forge_client_builder(&base, Redirects::Refuse).build()?;
+        let client = forge_client_builder(&base, Redirects::Refuse)?.build()?;
         Ok(Self {
             client,
             base_url: base.url,

@@ -155,6 +155,14 @@ mod tests {
             CliError::Client(ClientError::FileNotFound("x".to_string())).exit_code(),
             1
         );
+        // A CPU the TLS provider can't run on, by the client and by the
+        // publish path's storage: no change to the invocation fixes it.
+        let cpu = fuz_sys::tls::UnsupportedCpu;
+        assert_eq!(CliError::Client(cpu.into()).exit_code(), 1);
+        assert_eq!(
+            CliError::Publish(crate::cli::tool::PublishError::Storage(cpu.into())).exit_code(),
+            1
+        );
         for status in [404, 409, 413, 500, 502, 507] {
             assert_eq!(client_status(status).exit_code(), 1, "{status}");
         }
