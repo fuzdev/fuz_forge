@@ -636,7 +636,6 @@ async fn update_repo_cell(
         None,
         None,
         None,
-        true,
     )
     .await)
     .map_err(|e| internal_error_with_source("repo cell update", &e))

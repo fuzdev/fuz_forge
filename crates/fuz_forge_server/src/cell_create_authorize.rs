@@ -1,4 +1,4 @@
-//! The forge's [`fuz_cell_actions::CellContributionAuthorize`]: the cell kinds the
+//! The forge's [`fuz_cell_actions::CellCreateAuthorize`]: the cell kinds the
 //! forge's own routes trust are the global admin's to create.
 //!
 //! Twin of `src/lib/server/fuz_forge_cell_create_authorize.ts`.
@@ -16,23 +16,10 @@
 //! — write their cells directly, not through `cell_create`, so this gates only
 //! the generic verbs. `cell_clone` asks the authorizer as a parentless create
 //! of the source's kind, so it is no side door.
-//!
-//! It answers an edit (`op: Edit`, asked of a content write on an admitted
-//! contribution) as it answers a create of the same kind: an admitted kind
-//! writes directly, a reserved kind by a non-admin is staged for review.
-//!
-//! Mounting an authorizer moves one other answer: a contribution (a create
-//! under a parent) is born `review_state = 'admitted'`, not the `null` of the
-//! spine's open create, since [`CellContributionVerdict::Allow`] always
-//! carries a review outcome. The trait's default `validate_policy` keeps every
-//! root `policy` write refused `cell_policy_unsupported`, as with no
-//! authorizer.
 
 use futures::future::BoxFuture;
 use fuz_auth::{ROLE_ADMIN, RequestActorContext};
-use fuz_cell_actions::{
-    CellContributionAuthorize, CellContributionAuthorizeInput, CellContributionVerdict,
-};
+use fuz_cell_actions::{CellCreateAuthorize, CellCreateAuthorizeInput, CellCreateVerdict};
 use fuz_db::ActionDb;
 use fuz_http::JsonrpcError;
 
@@ -53,35 +40,31 @@ pub fn cell_create_admits(kind: Option<&str>, is_admin: bool) -> bool {
     is_admin || kind.is_none_or(|kind| !RESERVED_CELL_KINDS.contains(&kind))
 }
 
-/// The forge's contribution authorizer — [`cell_create_admits`] over the caller's
+/// The forge's create authorizer — [`cell_create_admits`] over the caller's
 /// global `admin` grant. Pure: it reads nothing but its input.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct ReservedKindCreateAuthorize;
 
 impl ReservedKindCreateAuthorize {
     /// The verdict for `auth` creating a cell of `kind`: [`cell_create_admits`]
-    /// over a **global** `admin` grant (a scoped one confers nothing), and an
-    /// admitted create is never reviewed, so a contribution under a parent is
-    /// born `review_state = 'admitted'`.
+    /// over a **global** `admin` grant (a scoped one confers nothing).
     #[must_use]
-    pub fn verdict(auth: &RequestActorContext, kind: Option<&str>) -> CellContributionVerdict {
+    pub fn verdict(auth: &RequestActorContext, kind: Option<&str>) -> CellCreateVerdict {
         if cell_create_admits(kind, auth.has_scoped_role(ROLE_ADMIN, None)) {
-            CellContributionVerdict::Allow {
-                review_required: false,
-            }
+            CellCreateVerdict::Allow
         } else {
-            CellContributionVerdict::Deny
+            CellCreateVerdict::Deny
         }
     }
 }
 
-impl CellContributionAuthorize for ReservedKindCreateAuthorize {
+impl CellCreateAuthorize for ReservedKindCreateAuthorize {
     fn authorize<'a>(
         &'a self,
         auth: &'a RequestActorContext,
-        input: &'a CellContributionAuthorizeInput,
+        input: &'a CellCreateAuthorizeInput,
         _db: &'a ActionDb<'a>,
-    ) -> BoxFuture<'a, Result<CellContributionVerdict, JsonrpcError>> {
+    ) -> BoxFuture<'a, Result<CellCreateVerdict, JsonrpcError>> {
         let verdict = Self::verdict(auth, input.kind.as_deref());
         Box::pin(async move { Ok(verdict) })
     }
@@ -135,14 +118,10 @@ mod tests {
     }
 
     /// The wiring over the predicate: only a global `admin` grant admits a
-    /// reserved kind, and an admitted create carries no review — the
-    /// `review_state = 'admitted'` a contribution is born with. Twin of the TS
-    /// `reserved_kind_create_authorize` cases.
+    /// reserved kind. Twin of the TS `reserved_kind_create_authorize` cases.
     #[test]
-    fn the_verdict_reads_a_global_admin_grant_and_never_reviews() {
-        let admitted = CellContributionVerdict::Allow {
-            review_required: false,
-        };
+    fn the_verdict_reads_a_global_admin_grant() {
+        let admitted = CellCreateVerdict::Allow;
         let global = context(&[(ROLE_ADMIN, None)]);
         let scoped = context(&[(ROLE_ADMIN, Some(uuid::Uuid::from_u128(1)))]);
         let roleless = context(&[]);
@@ -154,12 +133,12 @@ mod tests {
             );
             assert_eq!(
                 ReservedKindCreateAuthorize::verdict(&scoped, Some(kind)),
-                CellContributionVerdict::Deny,
+                CellCreateVerdict::Deny,
                 "{kind}: a scoped admin grant is no admin"
             );
             assert_eq!(
                 ReservedKindCreateAuthorize::verdict(&roleless, Some(kind)),
-                CellContributionVerdict::Deny,
+                CellCreateVerdict::Deny,
                 "{kind}: roleless"
             );
         }

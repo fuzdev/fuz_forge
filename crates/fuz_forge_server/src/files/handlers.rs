@@ -271,7 +271,6 @@ impl UploadCellWrite<'_> {
                 None,
                 None,
                 Some(Some(actor_id)),
-                true,
             )
             .await
             .map_err(|e| internal_error_response_with_source("files.upload cell_update", &e))?

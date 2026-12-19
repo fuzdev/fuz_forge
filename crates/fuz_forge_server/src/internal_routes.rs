@@ -332,7 +332,7 @@ async fn handle_repo_receive_callback(
     // The spine's content write: `refs` re-derived and `revision` moved, and
     // `updated_by` kept, since a push hook acts for no actor (the pusher is
     // `data.push.last_pushed_by`). Twin of the TS route's `query_cell_update`.
-    if let Err(e) = query_cell_update(&tx, verified.id, Some(&next), None, None, None, true).await {
+    if let Err(e) = query_cell_update(&tx, verified.id, Some(&next), None, None, None).await {
         return internal_error_response_with_source("internal_routes: repo cell write", &e);
     }
     if let Err(e) = fuz_db::commit_checked(tx).await {

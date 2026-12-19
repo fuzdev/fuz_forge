@@ -44,7 +44,7 @@ fn mounted_specs(app: &FuzForgeApp) -> Vec<fuz_actions::ActionSpec> {
     specs.extend(crate::actions::all(app));
 
     // Unified cell surface from the `fuz_cell_actions` spine crate — the full
-    // verb set (CRUD + policy + grant ACL + field + item + audit). Twin-impl with
+    // verb set (CRUD + grant ACL + field + item + audit). Twin-impl with
     // the TS forge's `create_cell_actions` family; repos and the file store
     // are reflected as cells. `build_cell_spec_set` internally concatenates
     // the grant/field/item/audit verbs, so it's the single mount point —
@@ -58,8 +58,7 @@ fn mounted_specs(app: &FuzForgeApp) -> Vec<fuz_actions::ActionSpec> {
     // validator, and no grant
     // authorizers = open grant. The create authorizer reserves the kinds the
     // forge's own routes trust (`repo`, `file`) to the global admin, for
-    // `cell_create` and `cell_clone` alike; it accepts no root `policy`, so
-    // every policy write is still refused `cell_policy_unsupported`. Twin:
+    // `cell_create` and `cell_clone` alike. Twin:
     // `cell_bundle.ts`.
     specs.extend(fuz_cell_actions::build_cell_spec_set(
         fuz_cell_actions::CellSpecSetOptions::new(
