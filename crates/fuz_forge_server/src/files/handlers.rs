@@ -292,8 +292,6 @@ impl UploadCellWrite<'_> {
                     Some(self.cell_path),
                     None, // parent_id — files are unparented (no containment tree)
                     None, // root_id
-                    None, // review_state — not a gated contribution
-                    None, // policy
                     Some(actor_id),
                 )
                 .await

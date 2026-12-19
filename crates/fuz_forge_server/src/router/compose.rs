@@ -293,9 +293,7 @@ pub(super) fn compose_full_router(
     // Content-addressed fact serving — the shared `fuz_fact_serving`
     // reader-facade, mounted as both routes (`fact_routers`): the cell-scoped
     // per-reference read (`GET /api/cells/{cell_id}/facts/{hash}`, pure cell
-    // visibility plus the steward arm: a reviewer of the governing root
-    // reading a pending or rejected contribution) and the admin-only bare-hash read
-    // (`GET /api/facts/{hash}`). The generic form of the path-keyed `files`
+    // visibility) and the admin-only bare-hash read (`GET /api/facts/{hash}`). The generic form of the path-keyed `files`
     // store above: it serves any viewable cell's referenced bytes (registry
     // blobs, README / blog images), not only `files/<filename>` cells. The TS
     // twin mounts the same pair through `create_serve_cell_fact_route_spec` +
@@ -314,7 +312,6 @@ pub(super) fn compose_full_router(
         gate: gate.clone(),
         facts_dir: env.fact_store_root(),
         x_accel: None,
-        roles: Arc::clone(&app.roles),
     });
 
     // Admin-gated audit-log SSE stream (`GET /api/admin/audit/stream`) — the

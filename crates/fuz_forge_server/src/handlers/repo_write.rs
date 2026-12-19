@@ -210,8 +210,6 @@ pub fn fuz_forge_repo_create(
             Some(&cell_path),
             None,
             None,
-            None,
-            None,
             Some(actor_id),
         )
         .await)
