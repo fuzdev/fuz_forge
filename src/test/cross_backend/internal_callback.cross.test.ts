@@ -444,23 +444,14 @@ describe('only a served repo cell names a hook secret (cross-process, both backe
 		assert.isTrue(admitted.ok, `note: ${JSON.stringify(admitted)}`);
 		if (!admitted.ok) return;
 
-		// Mounting an authorizer moves one answer: an admitted contribution (a
-		// create under a parent) is born `review_state: 'admitted'`, where the
-		// spine's open create leaves it `null`. A root stays unmarked.
-		const root = (admitted.result as { cell: { id: string; review_state: unknown } }).cell;
-		assert.isNull(root.review_state, 'a root carries no review marker');
+		// A contribution under the authorizer is admitted the same way.
+		const root = (admitted.result as { cell: { id: string } }).cell;
 		const child = await cell_create(fixture, headers, {
 			kind: 'note',
 			parent_id: root.id,
 			data: {}
 		});
 		assert.isTrue(child.ok, `child: ${JSON.stringify(child)}`);
-		if (!child.ok) return;
-		assert.strictEqual(
-			(child.result as { cell: { review_state: unknown } }).cell.review_state,
-			'admitted',
-			'a contribution under an authorizer is born admitted'
-		);
 	});
 
 	test('the correct secret on a cell that is not a repo at repos/<slug> → bare 401', async () => {

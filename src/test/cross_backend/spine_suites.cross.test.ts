@@ -54,8 +54,6 @@ const overrides: SuiteOverrides = {
 
 // the gated skips both backends owe, each by what the forge lacks — a skip
 // nobody listed here fails the run (`check_declared_skips`)
-const NO_ROOT_POLICY =
-	"the spine's seeder stages through a review-gated root policy, which the forge's contribution authorizer refuses (cell_policy_unsupported); the forge stages a proposal only for a non-admin's edit of an admin-made repo/file contribution";
 const NO_ROLE_GATED_WS =
 	'the forge mounts no second, role-gated WS endpoint beside its admin-gated /api/ws (ws_role_gated)';
 
@@ -81,11 +79,7 @@ describe_spine_cross_suites(handle, {
 	// the forge's own verbs are all admin-gated (`admin:role`), so it seeds none;
 	// the spine's seeders for the spine methods it mounts are inherited
 	id_seeders: {},
-	id_seeding_skips: {
-		cell_proposal_list: NO_ROOT_POLICY,
-		cell_proposal_review: NO_ROOT_POLICY,
-		cell_proposal_withdraw: NO_ROOT_POLICY
-	},
+	id_seeding_skips: {},
 	// one line per capability flag the forge lacks: every skip that flag
 	// explains is declared by it (`check_declared_skips`)
 	expected_capability_skips: {

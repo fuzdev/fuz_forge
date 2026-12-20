@@ -1,5 +1,5 @@
 /**
- * The forge's `CellContributionAuthorize`: the cell kinds the forge's own routes
+ * The forge's `CellCreateAuthorize`: the cell kinds the forge's own routes
  * trust are the global admin's to create.
  *
  * Twin of `crates/fuz_forge_server/src/cell_create_authorize.rs`.
@@ -18,22 +18,12 @@
  * generic verbs. `cell_clone` asks the authorizer as a parentless create of the
  * source's kind, so it is no side door.
  *
- * It answers an edit (`op: 'edit'`, asked of a content write on an admitted
- * contribution) as it answers a create of the same kind: an admitted kind
- * writes directly, a reserved kind by a non-admin is staged for review.
- *
- * Mounting an authorizer moves one other answer: a contribution (a create under
- * a parent) is born `review_state: 'admitted'`, not the `null` of the spine's
- * open create, since an allowing verdict always carries a review outcome. With
- * no `validate_policy`, every root `policy` write is still refused
- * `cell_policy_unsupported`, as with no authorizer.
- *
  * @module
  */
 
 import { has_scoped_role } from '@fuzdev/fuz_app/auth/request_context.ts';
 import { ROLE_ADMIN } from '@fuzdev/fuz_app/auth/role_schema.ts';
-import type { CellContributionAuthorize } from '@fuzdev/fuz_app/auth/cell_contribution_authorize.ts';
+import type { CellCreateAuthorize } from '@fuzdev/fuz_app/auth/cell_create_authorize.ts';
 
 /**
  * The cell kinds only a global admin may create through the generic cell verbs:
@@ -58,13 +48,11 @@ export const cell_create_admits = (kind: string | null, is_admin: boolean): bool
 	is_admin || kind === null || !RESERVED_CELL_KINDS.includes(kind);
 
 /**
- * The forge's contribution authorizer — `cell_create_admits` over the caller's
- * global `admin` grant, for a create and an edit alike. Pure: it reads nothing
- * but its input.
+ * The forge's create authorizer — `cell_create_admits` over the caller's
+ * global `admin` grant. Pure: it reads nothing but its input.
  */
-export const reserved_kind_create_authorize: CellContributionAuthorize = {
-	authorize: (auth, input) =>
-		cell_create_admits(input.kind, has_scoped_role(auth, ROLE_ADMIN, null))
-			? { allow: true, review_required: false }
-			: { allow: false }
+export const reserved_kind_create_authorize: CellCreateAuthorize = {
+	authorize: (auth, input) => ({
+		allow: cell_create_admits(input.kind, has_scoped_role(auth, ROLE_ADMIN, null))
+	})
 };
