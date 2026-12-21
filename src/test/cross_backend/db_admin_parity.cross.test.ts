@@ -52,7 +52,7 @@ const EXPECTED_TABLES = [
 	'cell',
 	'cell_field',
 	'cell_grant',
-	'cell_item',
+	'cell_member',
 	'fact',
 	'fact_ref',
 	'fuz_forge_api_token_policy',

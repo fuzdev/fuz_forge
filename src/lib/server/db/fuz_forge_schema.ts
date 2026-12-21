@@ -26,7 +26,7 @@ import { init_fuz_forge_api_token_policy_schema } from './fuz_forge_api_token_po
 export const fuz_forge_domain_truncate_tables = [
 	// Unified `fuz_cell` tables (children first; no hub).
 	'cell_field',
-	'cell_item',
+	'cell_member',
 	'cell_grant',
 	'cell',
 	// Fact substrate. The file store is cell-primary — file bytes are facts,

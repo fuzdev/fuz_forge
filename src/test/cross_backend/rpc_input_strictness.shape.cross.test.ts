@@ -639,7 +639,7 @@ describe('spine branded wire grammars (cross-process, both backends)', () => {
 			headers: fixture.create_session_headers()
 		});
 		assert.ok(control.ok, `a grammar-valid ref must reach the query: ${JSON.stringify(control)}`);
-		assert.deepStrictEqual(control.result, { cells: [] });
+		assert.deepStrictEqual(control.result, { items: [], next_cursor: null });
 	});
 });
 

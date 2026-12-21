@@ -369,6 +369,6 @@ describe('spine UUID id fields (cross-process, both backends)', () => {
 			control.ok,
 			`a grammar-valid id list must reach the query: ${JSON.stringify(control)}`
 		);
-		assert.deepStrictEqual(control.result, { cells: [] });
+		assert.deepStrictEqual(control.result, { items: [], next_cursor: null });
 	});
 });

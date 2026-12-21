@@ -34,7 +34,8 @@ allow_logged_error(
 );
 
 describe_standard_attack_surface_tests({
-	build: create_fuz_forge_app_surface_spec,
+	surface_source: create_fuz_forge_app_surface_spec(),
+	rebuild_surface_source: create_fuz_forge_app_surface_spec,
 	snapshot_path: resolve_fuz_forge_fixture_path('auth_attack_surface.json'),
 	expected_public_routes: [
 		'GET /health',
@@ -136,7 +137,7 @@ describe_standard_attack_surface_tests({
 
 /**
  * The unified-cell read actions (`cell_get`, `cell_list`, `cell_field_list`,
- * `cell_item_list`) are declared `account: 'optional'` by the package — they
+ * `cell_member_list`) are declared `account: 'optional'` by the package — they
  * admit an unauthenticated caller and filter rows by the SQL-side visibility
  * predicate. The RPC attack-surface harness treats every non-public method
  * as auth-required (unauthenticated → 401), which is inconsistent with that
@@ -154,7 +155,7 @@ const EXEMPT_OPTIONAL_CELL_READS: ReadonlySet<string> = new Set([
 	'cell_get',
 	'cell_list',
 	'cell_field_list',
-	'cell_item_list'
+	'cell_member_list'
 ]);
 
 const build_rpc_surface_without_exempt_methods = (): AppSurfaceSpec => {
@@ -172,7 +173,7 @@ const build_rpc_surface_without_exempt_methods = (): AppSurfaceSpec => {
 };
 
 describe_rpc_attack_surface_tests({
-	build: build_rpc_surface_without_exempt_methods,
+	surface_source: build_rpc_surface_without_exempt_methods(),
 	roles: ['admin', 'keeper']
 });
 

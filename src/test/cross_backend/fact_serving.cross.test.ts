@@ -89,7 +89,7 @@ describe('external facts under facts_dir (cross-process, both backends)', () => 
 			params: { ref: hash }
 		});
 		assert.strictEqual(listed.status, 200, JSON.stringify(listed.body));
-		const cells = (listed.body.result as { cells: Array<{ id: string; kind: string }> }).cells;
+		const cells = (listed.body.result as { items: Array<{ id: string; kind: string }> }).items;
 		assert.strictEqual(cells.length, 1, `expected one cell referencing ${hash}`);
 		const cell = cells[0];
 		assert.ok(cell);
