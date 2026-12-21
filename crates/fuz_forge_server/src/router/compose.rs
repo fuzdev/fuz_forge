@@ -175,7 +175,7 @@ pub(super) fn compose_full_router(
     // Every method on the IP axis is the spine's, not the forge's:
     // `peer/ping` declares `RateLimitClass::Ip` on both spines (`rate_limit:
     // 'ip'` on the TS `peer_ping_action_spec`), and the mounted cell bundle
-    // adds `cell_get` / `cell_list` / `cell_field_list` / `cell_item_list`,
+    // adds `cell_get` / `cell_list` / `cell_field_list` / `cell_member_list`,
     // whose TS twins carry the same class. On this backend `peer/ping`'s class
     // is what stops an anonymous HTTP caller looping the no-transport refusal
     // for two pool checkouts apiece; the TS twin's public auth shape skips the

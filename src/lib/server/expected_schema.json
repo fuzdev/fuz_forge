@@ -94,10 +94,10 @@
 		"role",
 		"scope_id"
 	],
-	"cell_item": [
-		"child_id",
+	"cell_member": [
 		"created_at",
-		"parent_id",
+		"list_id",
+		"member_id",
 		"position"
 	],
 	"fact": [

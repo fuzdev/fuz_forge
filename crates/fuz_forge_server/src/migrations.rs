@@ -26,7 +26,7 @@
 //!
 //! The fact substrate (`fact`, `fact_ref`, `memo`, `fact_holder`) is defined by
 //! `fuz_fact::FACT_MIGRATIONS`, and the unified `cell` / `cell_grant` /
-//! `cell_field` / `cell_item` tables in
+//! `cell_field` / `cell_member` tables in
 //! `fuz_cell::CELL_MIGRATIONS` — not here.
 
 use fuz_db::{Migration, MigrationNamespace};
@@ -41,7 +41,7 @@ use crate::router::FUZ_FORGE_MIGRATIONS_NAMESPACE;
 /// `api_token(id)` `ON DELETE CASCADE`, tying policy lifetime to token
 /// lifetime.
 ///
-/// The cell substrate (`cell`, `cell_grant`, `cell_field`, `cell_item`) is
+/// The cell substrate (`cell`, `cell_grant`, `cell_field`, `cell_member`) is
 /// owned by `fuz_cell::CELL_MIGRATIONS` and runs in
 /// its own namespace. There are no convergence tables — the forge delegates
 /// provisioning/deployment to the `zap` CLI.
