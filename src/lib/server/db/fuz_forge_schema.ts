@@ -7,6 +7,7 @@
  * @module
  */
 
+import type { Db } from '@fuzdev/fuz_app/db/db.ts';
 import type { MigrationNamespace } from '@fuzdev/fuz_app/db/migrate.ts';
 import { AUTH_MIGRATION_NS } from '@fuzdev/fuz_app/auth/migrations.ts';
 import { CELL_MIGRATION_NS } from '@fuzdev/fuz_app/db/cell_ddl.ts';
@@ -43,7 +44,7 @@ export const FUZ_FORGE_MIGRATION_NS: MigrationNamespace = {
 	migrations: [
 		{
 			name: 'fuz_forge_initial',
-			up: async (db) => {
+			up: async (db: Db): Promise<void> => {
 				await db.query(FUZ_FORGE_API_TOKEN_POLICY_SCHEMA);
 			}
 		}
