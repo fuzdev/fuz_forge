@@ -1,24 +1,17 @@
 /**
- * On-disk storage for forge-hosted bare git repositories.
+ * On-disk storage for the forge's bare git repos, one directory a repo, at
+ * `<store root>/<id>.git`.
  *
- * Repos live at `<store>/<id>.git/`. All write paths are atomic: assemble
- * the bare repo (or clone) in a temp sibling directory then `rename` over
- * the canonical path so partial state is never visible. Failures clean up
- * the temp dir best-effort.
+ * A repo is assembled in a temp directory beside its final path and renamed into place,
+ * so a half-built one never appears there. What follows changes it in place: its `HEAD`
+ * and its hook scripts.
  *
- * Hook scripts (`pre-receive`, `post-receive`) installed under `hooks/` are
- * short python3 scripts that call back into the forge server over `127.0.0.1` (HTTP
- * POST to a localhost-bound endpoint with a per-repo shared secret).
- * `pre-receive` enforces force-push protection on the default branch;
- * `post-receive` records push metadata on the repo cell.
+ * The two hook scripts call back into the server over `127.0.0.1`, authenticated by a
+ * secret of the repo's own that they embed. `pre-receive` is the default branch's
+ * force-push guard, and `post-receive` reports each push to the server.
  *
- * Repo hosting is server-local, so this module operates against `RuntimeDeps`
- * for filesystem + env access. Subprocesses go through the forge's own
- * `SpawnCollect` (`RepoCommandDeps`), which is handed each subprocess's
- * environment explicitly — see that type for why.
- *
- * Structural twin of `crates/fuz_forge_server/src/repo_storage.rs`, which
- * carries the same operations over the same `git_env` isolation.
+ * Twin of `crates/fuz_forge_server/src/repo_storage.rs`, down to the text of the hook
+ * scripts.
  *
  * @module
  */
@@ -36,10 +29,8 @@ import { is_spawn_timeout, type SpawnCollect } from '../../server/subprocess.ts'
 import { git_env } from '../../server/git/read.ts';
 
 /**
- * Resolve the repo store root. `FUZ_FORGE_REPO_STORE_PATH` overrides it
- * (tilde-expanded); otherwise it defaults to `<fuz_forge_home>/repos`, so it
- * follows `FUZ_FORGE_HOME` like every other fuz_forge state path (see
- * `fuz_forge_home` in `runtime/path.ts`).
+ * The directory the repos live under: `FUZ_FORGE_REPO_STORE_PATH`, tilde-expanded, or
+ * `<fuz_forge_home>/repos` when that is unset or empty.
  */
 export const repo_store_root = (deps: Pick<EnvDeps, 'env_get'>): string => {
 	const raw = deps.env_get('FUZ_FORGE_REPO_STORE_PATH');
@@ -47,40 +38,44 @@ export const repo_store_root = (deps: Pick<EnvDeps, 'env_get'>): string => {
 	return `${fuz_forge_home(deps)}/repos`;
 };
 
-/** Derive the on-disk path for a repo by id (absolute). */
+/**
+ * A repo's bare directory on disk. Nothing checks `id`, so pass the id of a cell that
+ * was looked up, never a client's string.
+ */
 export const repo_path = (deps: Pick<EnvDeps, 'env_get'>, id: string): string => {
 	return `${repo_store_root(deps)}/${id}.git`;
 };
 
 /**
- * Cap on stdout/stderr collected from storage subprocesses (git/chmod).
- * Twin of `MAX_CMD_OUTPUT` in `repo_storage.rs`, same literal — a runaway
- * `git clone --bare` against a hostile upstream is SIGKILL'd at the cap on
- * both backends rather than buffered without bound.
+ * Cap in bytes on each output stream of a storage subprocess, which is killed past it.
+ * Without one, the output of a `git clone` from a hostile upstream would be buffered
+ * without bound. Twin of `MAX_CMD_OUTPUT` in `repo_storage.rs`.
  */
 const MAX_CMD_OUTPUT = 1_000_000;
 
 /**
- * Wall-clock budget for a repo create's whole on-disk assembly: the init or
- * seed clone, the config, the `chmod`s, the hooks, and the seeded-tip read.
+ * Wall-clock budget for a repo create's whole on-disk assembly: the init or seed clone,
+ * the config, the `chmod`s, the hooks, and the seeded-tip read. A seed slower than this
+ * fails the create.
  *
- * One budget over the steps rather than a limit per step, because the create
- * holds its transaction open across all of them without a statement: it bounds
- * what that transaction idles. A seed slower than this fails the create; push
- * the mirror instead. Twin of `REPO_ASSEMBLY_TIMEOUT` in `repo_storage.rs`.
+ * One budget covers all the steps because the create's transaction sits idle across
+ * them. It has to end before the 30 seconds after which the database closes an idle
+ * transaction (`DEFAULT_DB_SESSION_TIMEOUTS` in fuz_app). Twin of
+ * `REPO_ASSEMBLY_TIMEOUT` in `repo_storage.rs`.
  */
 export const REPO_ASSEMBLY_TIMEOUT_MS = 25_000;
 
 /**
  * Wall-clock budget for one pass over a repo's hook scripts: the rewrite, and
- * separately the restore after a failed one, which run in one transaction.
- * Twin of `HOOK_WRITE_TIMEOUT` in `repo_storage.rs`.
+ * separately the restore after a failed one. Both run in one transaction, so the two
+ * together have to fit in the same 30 seconds as `REPO_ASSEMBLY_TIMEOUT_MS`. Twin of
+ * `HOOK_WRITE_TIMEOUT` in `repo_storage.rs`.
  */
 export const HOOK_WRITE_TIMEOUT_MS = 10_000;
 
 /**
- * Thrown when a storage subprocess outlives its limit and is killed. The
- * message is operator-only. Twin of `StorageError::TimedOut` in
+ * Thrown when a storage subprocess outlives its limit and is killed. The message is for
+ * the operator's log, not for a client. Twin of `StorageError::TimedOut` in
  * `repo_storage.rs`.
  */
 export class RepoStorageTimeoutError extends Error {
@@ -110,26 +105,18 @@ const remove_best_effort = async (
 };
 
 /**
- * The `-c` overrides every `seed_from` clone runs under, in argv order.
+ * The `-c` overrides every `seed_from` clone runs under, in argument order.
  *
- * - `http.followRedirects=false` — git's default (`initial`) follows a
- *   redirect on the first request, so an admitted public host could answer
- *   `302` to a loopback, link-local or LAN address and send the clone past
- *   the host policy (`seed_from_host_is_private`), which judges only the URL it
- *   was given. With redirects refused, the host the policy judged is the only
- *   host git dials; a seed that redirects fails, and the operator gives the
- *   final URL instead. Refusing redirects also refuses dumb-HTTP alternates on
- *   another host.
- * - `protocol.allow=never` + `protocol.{http,https}.allow=always` — the
- *   transports the `seed_from` grammar admits, pinned in git itself so a
- *   transport the grammar never meant to admit is refused even if the grammar
- *   regresses.
+ * - `http.followRedirects=false`: by default git follows a redirect of its first
+ *   request, so an admitted host could send the clone on to a loopback or LAN address,
+ *   past the host policy (`seed_from_host_is_private`). A seed that redirects fails,
+ *   and the operator gives the final URL.
+ * - `protocol.allow=never`, then `http` and `https` allowed: the transports the
+ *   `seed_from` grammar admits, held in git too in case the grammar regresses.
  *
- * Command-line `-c` outranks every config file, and `git_env` already keeps
- * `/etc/gitconfig`, `~/.gitconfig` and any inherited `GIT_CONFIG_PARAMETERS`
- * out, so nothing can undo these. Twin of `SEED_CLONE_GIT_CONFIG` in
- * `repo_storage.rs`; both are asserted against
- * `src/test/fixtures/parity/seed_clone.json`.
+ * These hold only because `git_env` keeps the system and user config out. A
+ * `http.<url>.followRedirects` in one of those files is more specific than the `-c`
+ * here and wins over it. Twin of `SEED_CLONE_GIT_CONFIG` in `repo_storage.rs`.
  */
 export const SEED_CLONE_GIT_CONFIG: ReadonlyArray<string> = [
 	'http.followRedirects=false',
@@ -139,13 +126,11 @@ export const SEED_CLONE_GIT_CONFIG: ReadonlyArray<string> = [
 ];
 
 /**
- * The `git` argv for a `seed_from` clone: the `SEED_CLONE_GIT_CONFIG`
- * overrides, then `clone --bare <url> <dest>`. Twin of `seed_clone_args` in
- * `repo_storage.rs`.
+ * The arguments after `git` for a seed clone, under `SEED_CLONE_GIT_CONFIG`. Twin of
+ * `seed_clone_args` in `repo_storage.rs`.
  *
  * @param url - the canonical seed URL
  * @param dest - the temp path the bare clone assembles in
- * @returns the argv after `git`
  */
 export const seed_clone_args = (url: string, dest: string): Array<string> => [
 	...SEED_CLONE_GIT_CONFIG.flatMap((entry) => ['-c', entry]),
@@ -156,15 +141,12 @@ export const seed_clone_args = (url: string, dest: string): Array<string> => [
 ];
 
 /**
- * The subprocess capability the storage module runs `git` and `chmod` through.
+ * What the storage module runs `git` and `chmod` through.
  *
- * Every subprocess gets an explicit `env`, never the daemon's whole
- * environment: its `HOME`, and with it `~/.gitconfig`'s `credential.helper` /
- * `url.<base>.insteadOf`, would defeat the `seed_from` scheme allowlist and
- * canonicalization outright. `SpawnCollect` takes that `env` and closes
- * stdin, which is what the read layer
- * (`server/git/read.ts`) and the CGI proxy already use, and what the Rust twin
- * (`repo_storage.rs`) gets from its own `spawn_collect`.
+ * It takes a `SpawnCollect`, and not a runner that inherits the server's environment,
+ * because `HOME` would bring in `~/.gitconfig`. A `url.<base>.insteadOf` there would
+ * send a seed clone to a host nothing checked, and a `credential.helper` would hand it
+ * credentials.
  */
 export interface RepoCommandDeps {
 	env_get: EnvDeps['env_get'];
@@ -172,18 +154,16 @@ export interface RepoCommandDeps {
 }
 
 /**
- * Run a storage subprocess under `git_env`, mapping a non-zero exit — or
- * a spawn failure — to a thrown error carrying stderr (falling back to
- * stdout). Twin of `run_ok` in `repo_storage.rs`, down to both message shapes:
- * `<label>: spawn failed: <detail>` when the process never ran, and
- * `<label> failed: <detail>` when it ran and exited non-zero. Callers pass the
- * same label strings on both sides.
+ * Runs a storage subprocess under `git_env`, and throws unless it exits 0. The message
+ * starts with `label` and carries what the command printed, which can name paths on the
+ * host. It is for the log, not for a client.
  *
- * The detail is log-only — every caller's failure surfaces to clients as the
- * route's own generic message, never as this string.
+ * The limit here is the longest any budget allows. A caller bounds a sequence of runs
+ * by passing in a `spawn_collect` from `spawn_collect_within`.
  *
- * A caller bounds a sequence of these by passing a `spawn_collect` cut to its
- * budget (`spawn_collect_within`); the limit here is the longest any budget is.
+ * @throws RepoStorageTimeoutError when the run outlives its limit
+ * @throws Error on any other failure. One killed at `MAX_CMD_OUTPUT` reads
+ * `spawn failed`, as one that never started does.
  */
 const run_ok = async (
 	deps: RepoCommandDeps,
@@ -212,43 +192,25 @@ const run_ok = async (
 };
 
 /**
- * Recursively narrow the bare repo's permissions to owner-only
- * (0700 dirs / 0600 files). `git init --bare` and `git clone --bare`
- * respect the umask, which defaults to 022 on most distros — leaving
- * the repo world-traversable. The hook scripts under `hooks/` already
- * carry the per-repo callback secret in plaintext (their file mode is
- * tightened separately to 0700), and we want the same posture for the
- * entire bare repo: any local account on the daemon host that can
- * `cat` files under the repo root could exfiltrate refs, packs, or
- * future secrets we add. Locked-down posture: shrink the read surface
- * by default.
+ * Strips group and world access from a whole bare repo, whose hook scripts embed the
+ * callback secret. `git init` and `git clone` follow the umask, which commonly leaves a
+ * repo readable by every local account.
  *
- * Uses `chmod -R go-rwx` because applying a literal `0700` to files
- * would strip the loose objects' read bit too unevenly to keep
- * `git fsck` happy — `go-rwx` keeps the owner bits as git set them
- * while reliably stripping group and world access.
+ * `go-rwx` leaves the owner's bits as git set them, where a fixed mode would make every
+ * file executable or no directory traversable. Files git writes later follow the umask
+ * again: what covers them is the `0700` this leaves on the repo's root directory.
  */
 const restrict_repo_perms = async (deps: RepoCommandDeps, repo_dir: string): Promise<void> => {
 	await run_ok(deps, 'chmod', ['-R', 'go-rwx', repo_dir], 'chmod -R go-rwx');
 };
 
 /**
- * Make the bare repo exportable over HTTP via `git http-backend`.
+ * Lets `git http-backend` serve a bare repo.
  *
- * Per-repo opt-in is the locked-down stance: `GIT_HTTP_EXPORT_ALL=1` is
- * intentionally NOT set on the subprocess (see
- * `server/routes/repo_git.ts`), so `git http-backend` will only
- * serve a repo that has BOTH:
- *
- * - A `git-daemon-export-ok` marker file at the repo root (git's
- *   per-repo "this is exportable" gate).
- * - `http.receivepack=true` (and explicitly `http.uploadpack=true` for
- *   symmetry, even though `true` is the default) so push and fetch are
- *   both honored by the backend.
- *
- * If either is missing, `git http-backend` returns 404 "Repository not
- * exported" — exactly the surface we want for arbitrary bare repos on
- * disk that happen to share the store root.
+ * The `git-daemon-export-ok` marker is what opts a repo in. `GIT_HTTP_EXPORT_ALL` is
+ * never set (`server/routes/git_cgi.ts`), so any other repo under the store root
+ * answers 404. The two `http.*` keys spell out git's own defaults for a request with a
+ * `REMOTE_USER`, which the forge always sends.
  */
 const configure_http_export = async (
 	deps: RepoCommandDeps & Pick<FsWriteDeps, 'write_text_file'>,
@@ -265,26 +227,21 @@ const configure_http_export = async (
 	}
 };
 
-/** Deps for repo storage — narrow union of `RuntimeDeps` capabilities. */
 export type RepoStorageDeps = Pick<FsReadDeps, 'stat' | 'read_text_file'> &
 	Pick<FsWriteDeps, 'mkdir' | 'write_text_file' | 'rename'> &
 	Pick<FsRemoveDeps, 'remove'> &
 	RepoCommandDeps;
 
-/** Result of a storage operation. */
 export interface RepoStorageResult {
-	/** Absolute path to the bare repo. */
+	/** The bare repo, as `repo_path` names it. */
 	path: string;
 }
 
 /**
- * Initialize a bare repository at `<store>/<id>.git/` via `git init --bare`.
+ * Creates an empty bare repo at `repo_path`, ready to serve over HTTP but without its
+ * hooks (`install_hooks`).
  *
- * Atomic: builds in `<final>.tmp.<ts>.<rand>/`, then renames into place.
- * Throws if the path already exists (caller should detect first and
- * skip).
- *
- * @mutates filesystem - creates `<store>/<id>.git/`
+ * @throws Error when something is already at that path
  */
 export const init_bare_repo = async (
 	deps: RepoStorageDeps,
@@ -310,12 +267,12 @@ export const init_bare_repo = async (
 };
 
 /**
- * Clone a bare repository into `<store>/<id>.git/` from an upstream URL.
+ * Creates a bare repo at `repo_path` by cloning an upstream, once: nothing keeps the
+ * two in step. Like `init_bare_repo`, it leaves the hooks to `install_hooks`.
  *
- * Used for the one-shot `seed_from` import. Atomic — clones into
- * a temp sibling then renames into place.
- *
- * @mutates filesystem - creates `<store>/<id>.git/`
+ * @param seed_from_url - a URL from `seed_from_url_canonical` that the host policy let
+ * through. Nothing here checks it.
+ * @throws Error when something is already at that path
  */
 export const clone_bare_repo = async (
 	deps: RepoStorageDeps,
@@ -330,15 +287,6 @@ export const clone_bare_repo = async (
 	}
 	const tmp = tmp_path_for(final_path);
 	try {
-		// `run_ok` bounds git's output at `MAX_CMD_OUTPUT` on both backends and
-		// SIGKILLs the child on the trip, and the create's budget bounds it in
-		// time, so a hostile or hanging upstream holds the create's open
-		// transaction no longer than that. `seed_from` is grammar-checked, host-checked
-		// and canonicalized at the RPC input boundary
-		// (`seed_from_url_canonical` + `seed_from_host_is_private`), so the
-		// remote is an absolute credential-free public http(s) URL — in its
-		// serialized form, and `SEED_CLONE_GIT_CONFIG` refuses redirects, so
-		// the host that was validated is the only host git dials here.
 		await run_ok(deps, 'git', seed_clone_args(seed_from_url, tmp), 'git clone --bare');
 		await configure_http_export(deps, tmp);
 		await restrict_repo_perms(deps, tmp);
@@ -351,14 +299,9 @@ export const clone_bare_repo = async (
 };
 
 /**
- * Point the bare repo's `HEAD` at `refs/heads/<default_branch>` via
- * `git symbolic-ref`.
- *
- * `git init`'s default varies by git config and a seed clone inherits
- * upstream's default, so normalize it to the requested branch. Twin of
+ * Points a repo's `HEAD` at `refs/heads/<default_branch>`, whether or not that branch
+ * exists yet. Without this `HEAD` is whatever git or the seed's upstream chose. Twin of
  * `set_default_head` in `repo_storage.rs`.
- *
- * @mutates filesystem - rewrites `<store>/<id>.git/HEAD`
  */
 export const set_default_head = async (
 	deps: RepoStorageDeps,
@@ -374,13 +317,9 @@ export const set_default_head = async (
 };
 
 /**
- * Remove a repo's on-disk bare directory (`<store>/<id>.git/`),
- * best-effort. Used to unwind a partially-created repo when
- * `fuz_forge_repo_create` fails after the disk write but before the
- * transaction commits — the filesystem isn't transactional, so the cell
- * rollback alone would otherwise orphan the directory.
- *
- * @mutates filesystem - removes `<store>/<id>.git/` if present
+ * Removes a repo's bare directory, and swallows any failure to. It unwinds a create
+ * that fails after its disk write: the transaction rolls the cell back, but not the
+ * directory.
  */
 export const remove_repo_dir = async (
 	deps: Pick<EnvDeps, 'env_get'> & Pick<FsRemoveDeps, 'remove'>,
@@ -393,7 +332,6 @@ export const remove_repo_dir = async (
 export const HOOK_NAMES = ['pre-receive', 'post-receive'] as const;
 export type HookName = (typeof HOOK_NAMES)[number];
 
-/** Inputs for `install_hooks`. */
 export interface InstallHooksOptions {
 	id: string;
 	/**
@@ -406,10 +344,8 @@ export interface InstallHooksOptions {
 }
 
 /**
- * Shared shebang + import preamble for both generated hook scripts (the
- * pre- and post-receive headers are byte-identical, so they single-source
- * here). Twin of the Rust `HOOK_HEADER` in `repo_storage.rs`; the two
- * backends must write the same bytes to disk.
+ * The shebang and imports both hook scripts start with. Twin of `HOOK_HEADER` in
+ * `repo_storage.rs`.
  */
 export const HOOK_HEADER = `#!/usr/bin/env python3
 # Installed by fuz_forge.
@@ -422,20 +358,15 @@ import urllib.request
 `;
 
 /**
- * Render the pre-receive hook script.
+ * The pre-receive hook script, the default branch's force-push guard. Deleting that
+ * branch counts as a force push.
  *
- * Fetches `default_branch` from the daemon and rejects non-fast-forward
- * updates against it. Fails closed if the callback is unreachable: a
- * hook that cannot read the default branch rejects the push rather than
- * letting a force-push through.
+ * It asks the server for the default branch on every push, and fails closed: when that
+ * call fails, a push to any ref is refused.
  *
- * Written in python3 rather than bash: parsing JSON with `sed` and
- * building request URLs by string concat is fragile against any
- * non-trivial branch name. python3 + urllib give
- * us a real HTTP client and a real JSON parser with no extra
- * dependencies (the daemon already requires python3 on the host for
- * unrelated tooling). Git invokes the hook directly as an executable,
- * so the shebang chooses the runtime — no bash wrapper needed.
+ * The scripts are python3 so that JSON and HTTP go through the standard library, where
+ * a shell would build both out of strings. Twin of `render_pre_receive_hook` in
+ * `repo_storage.rs`.
  */
 export const render_pre_receive_hook = (options: InstallHooksOptions): string => {
 	const { id, hook_secret, callback_url_base } = options;
@@ -497,24 +428,14 @@ if __name__ == "__main__":
 };
 
 /**
- * Render the post-receive hook script.
+ * The post-receive hook script, which posts a push's ref updates to the server.
  *
- * Reads `<old> <new> <ref>` triples from stdin and POSTs them to the
- * daemon's internal callback. The transport is an HTTP POST carrying
- * the per-repo shared secret.
+ * By then the refs have moved, so a failed call can't refuse the push. It leaves the
+ * repo's cell stale, which `fuz_forge_repo_resync` mends for `head_sha` alone.
  *
- * Push attribution (`account_id`, `username`) is threaded from the git
- * endpoint into the subprocess env as `FUZ_FORGE_PUSH_ACCOUNT_ID` /
- * `FUZ_FORGE_PUSH_USERNAME`. The hook forwards them verbatim; the callback
- * handler authoritatively decides what to persist. If either is unset
- * (e.g. a future code path that bypasses the endpoint) the hook
- * substitutes a JSON `null`.
- *
- * python3 with stdlib `json` handles encoding correctly regardless of
- * what an audit field contains — string concatenation in the shell
- * would be robust only as long as `account.username` stays within the
- * server-validated character set. Locked-down posture: don't depend
- * on upstream input shape for output correctness.
+ * The pusher arrives in `FUZ_FORGE_PUSH_ACCOUNT_ID` and `FUZ_FORGE_PUSH_USERNAME`, set
+ * by `server/routes/git_cgi.ts`. One that is unset or empty is posted as `null`. Twin
+ * of `render_post_receive_hook` in `repo_storage.rs`.
  */
 export const render_post_receive_hook = (options: InstallHooksOptions): string => {
 	const { id, hook_secret, callback_url_base } = options;
@@ -565,12 +486,12 @@ if __name__ == "__main__":
 };
 
 /**
- * Install pre-receive + post-receive hook scripts under
- * `<store>/<id>.git/hooks/` and mark them executable.
+ * Writes both hook scripts into a repo, over any already there, and makes them
+ * executable.
  *
- * Replaces any existing script of the same name.
- *
- * @mutates filesystem - writes hook scripts and chmods them
+ * The scripts are written in place one after the other, so a throw can leave them out
+ * of step. To replace the hooks of a live repo, take a `snapshot_hooks` first and
+ * `restore_hooks` on failure.
  */
 export const install_hooks = async (
 	deps: RepoStorageDeps,
@@ -587,10 +508,7 @@ export const install_hooks = async (
 	for (const name of HOOK_NAMES) {
 		const path = `${hooks_dir}/${name}`;
 		await deps.write_text_file(path, scripts[name]);
-		// Owner-only — the script embeds the per-repo callback secret in
-		// plaintext, so anything wider would leak the secret to any local
-		// account with shell access on the daemon host. Locked-down
-		// posture: defense holds even when other local users exist.
+		// Owner-only, since the script embeds the callback secret.
 		await run_ok(deps, 'chmod', ['0700', path], `chmod 0700 ${name}`);
 	}
 };
@@ -601,26 +519,26 @@ const path_exists = async (deps: Pick<FsReadDeps, 'stat'>, path: string): Promis
 };
 
 /**
- * A repo's hook scripts as they stood before a rewrite, so a failed rewrite can
- * put them back (`restore_hooks`). The cell keeps only a digest of the hook
- * secret, so a rollback cannot re-render the old scripts from the cell; it
- * restores their text instead. `null` records a script that was absent. Twin
- * of `HookSnapshot` in `repo_storage.rs`.
+ * A repo's hook scripts as they stood before a rewrite, for `restore_hooks` to put
+ * back. `null` is a script that was absent.
+ *
+ * The cell keeps only a digest of the hook secret, so the old scripts can't be rendered
+ * again from it. The texts hold the secret itself: don't log them. Twin of
+ * `HookSnapshot` in `repo_storage.rs`.
  */
 export type HookSnapshot = Record<HookName, string | null>;
 
 /**
- * Whether a thrown filesystem error means the path does not exist. Node, Bun,
- * and the fuz_app mock all set `code: 'ENOENT'`. `stat` can't answer this: it
- * returns `null` for every failure, a permission error included.
+ * Whether a thrown filesystem error means the path doesn't exist. The `stat` of
+ * `RuntimeDeps` can't tell: it returns `null` on every failure, a permission error
+ * included.
  */
 const is_not_found_error = (error: unknown): boolean =>
 	typeof error === 'object' && error !== null && (error as { code?: unknown }).code === 'ENOENT';
 
 /**
- * Read a repo's installed hook scripts into a `HookSnapshot`. A missing script
- * is recorded as absent; any other read failure throws, before the caller has
- * written anything.
+ * Reads a repo's installed hook scripts. A missing one is `null`, and any other read
+ * failure throws.
  */
 export const snapshot_hooks = async (deps: RepoStorageDeps, id: string): Promise<HookSnapshot> => {
 	const hooks_dir = `${repo_path(deps, id)}/hooks`;
@@ -636,10 +554,8 @@ export const snapshot_hooks = async (deps: RepoStorageDeps, id: string): Promise
 };
 
 /**
- * Put a repo's hook scripts back as a `HookSnapshot` recorded them: each
- * recorded script rewritten and re-`chmod`ed `0700`, each absent one removed.
- *
- * @mutates filesystem - rewrites or removes the hook scripts
+ * Puts a repo's hook scripts back as a `HookSnapshot` recorded them, removing one that
+ * was absent.
  */
 export const restore_hooks = async (
 	deps: RepoStorageDeps,
@@ -664,31 +580,15 @@ export const restore_hooks = async (
 };
 
 /**
- * Default daemon callback port when `PORT` is unset. Mirrors this backend's own
- * default bind port — `BaseServerEnv.PORT` (4040) — so a hook callback always
- * targets the port this server actually listens on.
- *
- * **Intentional divergence from the Rust twin**, which falls back to 4041
- * (`callback_base_from_port` in `repo_storage.rs`, mirroring its own
- * `DEFAULT_ADDR` bind). Each backend's fallback matches its own default bind, so
- * the callback can never point at the wrong port — converging the *numbers*
- * (e.g. "make Rust 4040") was rejected because it would aim one backend's hook
- * at a port it isn't on. This fallback is **dead-path** in practice: `PORT` is
- * always set explicitly (dev `.env.development` = 4041 for both backends, prod
- * `.env.production` = 4040, tests = 14041/14141), so the swap-backends-behind-
- * one-URL dev workflow already works without converging this default.
+ * The callback port when `PORT` is unset, which is the port this server then binds
+ * (`BaseServerEnv`). The Rust server binds 4041 by default and falls back to that, so
+ * the two numbers differ on purpose.
  */
 const DEFAULT_CALLBACK_PORT = 4040;
 
 /**
- * Compose the localhost callback base URL embedded into hook scripts.
- *
- * The hooks POST to `<base>/internal/repo-receive-callback`. Reads the
- * server `PORT` env var and assumes the daemon listens on `127.0.0.1`.
- *
- * Shared between `execute_repo` (initial install) and the
- * `fuz_forge_repo_rotate_secret` handler (re-render with new secret) so the
- * base URL is composed identically on both code paths.
+ * The base URL the hook scripts call back to: `127.0.0.1`, on the port in `PORT`. When
+ * the server isn't listening there, the pre-receive hook refuses every push.
  */
 export const build_callback_url_base = (deps: Pick<EnvDeps, 'env_get'>): string => {
 	const raw_port = deps.env_get('PORT');
@@ -697,16 +597,8 @@ export const build_callback_url_base = (deps: Pick<EnvDeps, 'env_get'>): string 
 };
 
 /**
- * Render `value` as a safe Python 3 string literal — single-quoted, with
- * any embedded single quote, backslash, or non-printable rendered via
- * `\xNN` / `\uNNNN`. Used to embed config values into hook scripts
- * without depending on any whitelisting of the input character set.
- *
- * `JSON.stringify` is deliberately not used: JSON's `U+2028` line
- * separator and other surrogates aren't legal in single-quoted Python
- * literals, and JSON's `"` quoting collides with double-quoted strings
- * in our generated source. Hand-rolled is small, total, and obviously
- * correct.
+ * A single-quoted Python 3 string literal for `value`, in ASCII whatever it holds. No
+ * character in `value` can end the literal or its line.
  */
 const python_literal = (value: string): string => {
 	let out = "'";

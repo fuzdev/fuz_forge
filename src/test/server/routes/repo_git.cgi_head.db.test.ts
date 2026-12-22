@@ -327,7 +327,7 @@ describe_db('repo_git CGI head error paths', (get_db) => {
 			// parent), so its key set is a contract: `GIT_CONFIG_NOSYSTEM` keeps
 			// `/etc/gitconfig` — and any system `core.hooksPath` — away from
 			// `git http-backend`, and `GIT_HTTP_EXPORT_ALL` must never appear
-			// (per-repo `http.receivepack`/`http.uploadpack` is the export switch).
+			// (the `git-daemon-export-ok` marker is the export switch).
 			const head = new TextEncoder().encode(
 				'Status: 200 OK\r\nContent-Type: application/x-git-upload-pack-advertisement\r\n\r\nbody-bytes'
 			);

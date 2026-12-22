@@ -229,9 +229,9 @@ Repo hosting is server-local: no SSH or remote targets.
 
 - **Owner-only permissions** (`chmod -R go-rwx`) — the hooks embed the secret,
   the only place its plaintext is kept.
-- **`git-daemon-export-ok`** plus per-repo `http.receivepack=true` /
-  `http.uploadpack=true`: smart-HTTP serves only repos that opt in (not
-  `GIT_HTTP_EXPORT_ALL`).
+- **`git-daemon-export-ok`**: smart-HTTP serves only repos with this marker file
+  (not `GIT_HTTP_EXPORT_ALL`). Each repo's `http.receivepack=true` and
+  `http.uploadpack=true` allow pushes and fetches.
 - **`hooks/pre-receive`** and **`hooks/post-receive`** — Python 3 scripts that
   call the daemon's `/internal/repo-config/:id` and
   `/internal/repo-receive-callback` (loopback-only, per-repo secret). The
@@ -292,7 +292,8 @@ Filter grammars:
   resolves to *now*, dropping every past commit, rather than erroring.
 - `repo log --author` is a regex handed to `git log --author`; one git refuses
   is `-32602 invalid author pattern`.
-- A ref or cursor that resolves to nothing is an empty page.
+- A branch, tag or cursor that resolves to nothing is an empty page. A full sha
+  the repo doesn't have, given as the ref, is an error.
 
 `repo clone --with-auth` (only with `--exec`) passes an `Authorization: Basic`
 header for that one URL through git's `GIT_CONFIG_COUNT` environment, so the

@@ -1,26 +1,18 @@
 /**
- * Read-only git subprocess wrappers against forge-hosted bare repos.
+ * The read-only git commands behind the browse RPCs, each run against one bare repo and
+ * mapped to a result that tells a missing ref or path from a failed read.
  *
- * Uses the buffered subprocess primitive (`SpawnCollect`) — a
- * bounded `git log` invocation writes a small, finite amount of output,
- * so streaming would be overkill. Output parsing is shared via
- * `server/git/parse.ts`; this module owns argv construction + env isolation +
- * error mapping.
+ * A client chooses the refs, paths, shas, and filters here, so every command runs under
+ * the same limits:
  *
- * Locked-down posture (`server/routes/git_cgi.ts`'s CGI env is built separately
- * on the same principles, `GIT_CONFIG_NOSYSTEM` included):
+ * - `git_env` is its whole environment.
+ * - A ref, sha, or path is checked first (`is_safe_ref_name`, `is_full_sha`,
+ *   `is_safe_path`), or goes after `--` or an `--option=`, so none can be read as a
+ *   flag.
+ * - Its output is capped, and so is its time (`GIT_READ_TIMEOUT_MS`). Past either it is
+ *   killed.
  *
- * - Subprocess env is empty plus `PATH` + `LC_ALL` + `GIT_TERMINAL_PROMPT` +
- *   `GIT_CONFIG_NOSYSTEM` only (`git_env`) — server env is NOT
- *   inherited.
- * - Ref names are validated against `git check-ref-format` semantics
- *   (`is_safe_ref_name`) before being passed as a rev argument so
- *   a malformed input can't be interpreted as a flag or pathspec.
- * - Pagination cursors must be a full SHA-1 hex string (40 chars,
- *   `[0-9a-f]`); other shapes are rejected to keep the argv tight.
- * - Output is capped at `MAX_LOG_BYTES`; oversize output kills
- *   the subprocess and returns an error rather than buffering unbounded
- *   memory.
+ * Twin of `crates/fuz_forge_server/src/forge_git/read.rs`.
  *
  * @module
  */
@@ -72,33 +64,28 @@ export const GIT_READ_TIMEOUT_MS = 10_000;
 /** Max bytes captured from `git log` stdout before the subprocess is killed. */
 export const MAX_LOG_BYTES = 1_000_000;
 
-/** Default page size for `read_log`. Detail-page recent-commits panel uses this implicitly via `fuz_forge_repo_log` defaults. */
+/** Page size of `fuz_forge_repo_log`, and of `read_log`, when no `limit` is given. */
 export const DEFAULT_LOG_LIMIT = 50;
 
-/** Maximum page size for `fuz_forge_repo_log`, enforced by the handler (mirrors the Rust backend) and the spec input cap. */
+/** Largest page `fuz_forge_repo_log` serves. The handler enforces it, not `read_log`. */
 export const MAX_LOG_LIMIT = 200;
 
 /**
- * Max bytes captured from the metadata `git show --no-patch` call.
- * Commit headers are tiny; 1 MB matches `MAX_LOG_BYTES` so the
- * envelope is uniform across read-only forge subprocess calls.
+ * Max bytes captured of a commit's metadata, its whole message included. Past it
+ * `read_commit` fails.
  */
 export const MAX_COMMIT_META_BYTES = 1_000_000;
 
 /**
- * Max bytes captured from the diff body `git show -p` call. Diff
- * bodies can legitimately be much larger than commit metadata —
- * vendored libraries, generated code, etc. — so this cap is set well
- * above the metadata cap. Hitting the cap surfaces a structured
- * `truncated: true` outcome to the UI rather than throwing.
+ * Max bytes captured of a commit's diff. Past it `read_commit` answers the commit with
+ * an empty diff marked `truncated`.
  */
 export const MAX_DIFF_BYTES = 5_000_000;
 
 /**
- * Outcome of a read. `ok` cases carry the parsed records; `error` cases
- * distinguish "no such ref" (empty repo / branch not yet pushed / cursor
- * pointing at a GC'd commit) from "subprocess failed" so callers can
- * map them to different HTTP statuses.
+ * Outcome of `read_log`. A branch, tag, or cursor the repo doesn't have is an empty page, with
+ * `ok: true`. An absent sha as the `ref` is `subprocess_failed`. `no_such_ref` is only for one
+ * refused before git ran, as malformed.
  */
 export type GitLogResult =
 	| { ok: true; commits: Array<LogRecord> }
@@ -109,10 +96,9 @@ export type GitLogResult =
 	  };
 
 /**
- * Fixed message both backends answer an uncompilable `--author` pattern with.
- * Fixed rather than git's stderr, which echoes the pattern back and carries a
- * platform-dependent `regcomp` message. Twin: `INVALID_AUTHOR_PATTERN_MESSAGE`
- * in `forge_git/read.rs`.
+ * The message for an `author` pattern that doesn't compile. It is fixed, since git's
+ * own echoes the pattern and varies by platform. Twin of
+ * `INVALID_AUTHOR_PATTERN_MESSAGE` in `forge_git/read.rs`.
  */
 export const INVALID_AUTHOR_PATTERN_MESSAGE = 'invalid author pattern';
 
@@ -121,75 +107,64 @@ export interface GitReadDeps {
 	runtime: Pick<EnvDeps, 'env_get'>;
 }
 
-/**
- * Filter / pagination options for `read_log`.
- *
- * `cursor` is a commit SHA of the last record shown on the previous
- * page. The next page is requested as `git log <cursor>^` — i.e. start
- * from the parent of the cursor. That means a force-push that rewrites
- * history between requests yields an empty next page (the cursor SHA
- * may have been GC'd) rather than silently skipping or duplicating
- * commits, which is the desired fail-loud behavior.
- */
+/** The filters and paging of `read_log`. */
 export interface ReadLogOptions {
 	repo_path: string;
 	ref: string;
+	/** Not capped here. `DEFAULT_LOG_LIMIT` when omitted. */
 	limit?: number;
-	/** Continue after this commit SHA (exclusive). Must be a full SHA-1. */
+	/**
+	 * The full SHA-1 of the previous page's last commit. The page starts from that
+	 * commit's first parent, so it needs no ref to stay put.
+	 *
+	 * Only that parent's ancestors follow. In a history with merges, commits of another
+	 * line that the earlier pages hadn't reached are skipped, with no error. After a
+	 * force push the old history goes on paging until git collects it, and then the
+	 * page is empty.
+	 */
 	cursor?: string;
-	/** `--author=<pattern>` regex. Passed through unmodified. */
+	/** A basic regex for `--author`, matched against the author's `Name <email>`. */
 	author?: string;
 	/** `--since=<approxidate>` (e.g. "2 weeks ago", ISO date). */
 	since?: string;
-	/** Path filter (after the `--` separator). */
+	/**
+	 * A git pathspec, not a plain path: glob characters such as `*`, and a leading `:`,
+	 * are special. One git refuses, such as `../x`, comes back as `subprocess_failed`.
+	 */
 	path?: string;
 }
 
 /**
- * Fallback `PATH` for the forge's git subprocesses when the server's own
- * environment carries none.
- *
- * Twin of `DEFAULT_GIT_PATH` in `forge_git/read.rs`, which pins the same
- * literal — a shorter list on either side would resolve `git` differently
- * than the other backend on a host that starts the server without `PATH`.
- * Both sides assert the literal in a unit test so a one-sided edit fails.
+ * The `PATH` git runs with when the server has none. Twin of `DEFAULT_GIT_PATH` in
+ * `forge_git/read.rs`.
  */
 export const DEFAULT_GIT_PATH = '/usr/local/bin:/usr/local/sbin:/usr/bin:/usr/sbin:/bin:/sbin';
 
 /**
- * Locked-down subprocess env for every `git` the forge runs outside the CGI
- * proxy: `PATH` + `LC_ALL` + `GIT_TERMINAL_PROMPT` + `GIT_CONFIG_NOSYSTEM`
- * only, never the server's own environment.
+ * The whole environment of every `git` the forge runs, apart from `git http-backend`,
+ * which `server/routes/git_cgi.ts` builds one for.
  *
- * Twin of `git_env` in `forge_git/read.rs`, and shared with the repo storage
- * layer (`fuz_forge/repo/storage.ts`) the same way the Rust `repo_storage.rs`
- * imports it — one env means `git clone --bare` and `git log` are isolated
- * identically.
+ * It keeps the host's git config out: `GIT_CONFIG_NOSYSTEM` skips `/etc/gitconfig`, and
+ * with no `HOME` there is no `~/.gitconfig`. A `url.<base>.insteadOf` in either would
+ * send a seed clone somewhere other than the URL that was checked, and a
+ * `credential.helper` would hand it credentials. `GIT_TERMINAL_PROMPT=0` makes git fail
+ * where it would wait for a password.
  *
- * `GIT_CONFIG_NOSYSTEM=1` is load-bearing, not hygiene: without it
- * `/etc/gitconfig` can carry a `url.<base>.insteadOf` that silently rewrites
- * the remote a validated `seed_from` names, or a `credential.helper` that
- * hands credentials to it. `HOME` is already absent (so `~/.gitconfig` is out
- * of reach) and `GIT_TERMINAL_PROMPT=0` keeps git from blocking on an
- * interactive credential prompt.
+ * Twin of `git_env` in `forge_git/read.rs`.
  */
 export const git_env = (deps: Pick<EnvDeps, 'env_get'>): Record<string, string> => ({
 	PATH: deps.env_get('PATH') ?? DEFAULT_GIT_PATH,
-	// Some git plumbing reads LC_ALL for output formatting; leave other
-	// vars unset so the server's environment doesn't leak through.
+	// UTF-8, so a `.` in an `--author` pattern matches a whole character, and English,
+	// which the stderr classifiers match on.
 	LC_ALL: 'C.UTF-8',
 	GIT_TERMINAL_PROMPT: '0',
 	GIT_CONFIG_NOSYSTEM: '1'
 });
 
 /**
- * Spawn `git -C <repo_path> <sub_args...>` with the locked-down `git_env`
- * envelope, an output cap and a wall-clock limit, returning the raw `SpawnCollectResult` (or
- * throwing — e.g. `SpawnOutputTooLargeError` on cap overflow). The exact
- * structural twin of the Rust backend's `git_collect`
- * (`crates/fuz_forge_server/src/forge_git/read.rs`): both factor the same `-C`-prefix
- * + spawn options shared by every read-only git call. The error-mapping
- * envelope is layered on top in `run_git`.
+ * Runs `git -C <repo_path>` under `git_env`, with an output cap and
+ * `GIT_READ_TIMEOUT_MS`. It rejects as a `SpawnCollect` does. Twin of `git_collect` in
+ * `forge_git/read.rs`.
  */
 const git_collect = (
 	deps: GitReadDeps,
@@ -204,14 +179,8 @@ const git_collect = (
 	});
 
 /**
- * Outcome of `run_git`: the `spawn → try/catch → !success →
- * decode-stderr` scaffold normalized into one discriminated value so each
- * `read_*` maps it to its own reason union. `nonzero` carries the stderr
- * (decoded once) and exit code; `too_large` is split from `thrown` so a caller
- * can turn a cap overflow into a structured outcome (e.g. `read_commit`'s
- * `truncated`) rather than a generic failure. Twin of the Rust `GitFail`
- * (`crates/fuz_forge_server/src/forge_git/read.rs`), which splits the same
- * failure kinds off an `Ok(stdout)`.
+ * Outcome of `run_git`. `thrown` is a spawn that failed, and `nonzero` an exit code,
+ * with git's stderr. Twin of `GitFail` in `forge_git/read.rs`.
  */
 type GitRun =
 	| { ok: true; stdout: Uint8Array }
@@ -221,13 +190,8 @@ type GitRun =
 	| { ok: false; kind: 'nonzero'; stderr: string; code: number };
 
 /**
- * `git_collect` wrapped in the shared error envelope: catches the spawn
- * throw (splitting `SpawnOutputTooLargeError` into `too_large` and
- * `SpawnTimeoutError` into `timed_out`) and folds
- * a non-zero exit into `nonzero` with stderr decoded once. Twin of the Rust
- * `git_run` — the recurring scaffold is factored here so callers own only the
- * reason mapping, and a spawn failure can never reach a caller as anything but
- * a classified failure.
+ * Runs `git_collect` and sorts every way it can fail into a `GitRun`, so it never
+ * rejects. Twin of `git_run` in `forge_git/read.rs`.
  */
 const run_git = async (
 	deps: GitReadDeps,
@@ -250,11 +214,7 @@ const run_git = async (
 	return { ok: true, stdout: result.stdout };
 };
 
-/**
- * Render the `subprocess_failed` detail for a non-ok `run_git` outcome:
- * the stderr (or `exit code N` when stderr is empty) for `nonzero`, else the
- * thrown message.
- */
+/** The `detail` of a failed `GitRun`: git's stderr, or `exit code N` when it printed none. */
 const fail_detail = (r: Extract<GitRun, { ok: false }>): string =>
 	r.kind === 'nonzero' ? r.stderr || `exit code ${r.code}` : r.detail;
 
@@ -285,13 +245,8 @@ const collect_git_log = async (
 };
 
 /**
- * Resolve a rev to a full object SHA via `git rev-parse`, mapping the outcome
- * to the `no_such_ref`-vs-`subprocess_failed` distinction shared by
- * `read_default_branch_tip` and `read_tree`. (`read_blob` resolves
- * its own rev inline — it needs the extra ref-vs-path disambiguation probe.)
- * Twin of the Rust `resolve_sha` + `ResolveFail`
- * (`crates/fuz_forge_server/src/forge_git/read.rs`), which splits the same two
- * reasons off an `Ok(sha)`.
+ * Runs a `git rev-parse` and reads the one SHA it prints, telling a missing ref from a
+ * failure. Twin of `resolve_sha` in `forge_git/read.rs`.
  */
 const resolve_sha = async (
 	deps: GitReadDeps,
@@ -319,21 +274,7 @@ const resolve_sha = async (
 	return { ok: true, sha };
 };
 
-/**
- * Run a filtered `git log` against a bare repo and parse the result.
- *
- * Cursor pagination: when `cursor` is set, the rev becomes `<cursor>^`
- * so the next page starts at the parent of the previous page's last
- * commit. On a merge commit cursor, `^` is the first parent — linear
- * mainline pagination is the v1 trade-off for force-push immunity.
- *
- * Returns a structured error on:
- * - unknown ref / cursor not present (e.g. GC'd by force-push) →
- *   `no_such_ref`
- * - an `author` pattern git's regex compiler refuses → `invalid_pattern`
- * - other subprocess failure → `subprocess_failed` with stderr detail
- * - output exceeded `MAX_LOG_BYTES` → `output_too_large`
- */
+/** Runs a filtered `git log` from a ref, or from a cursor in its place. */
 export const read_log = async (
 	deps: GitReadDeps,
 	options: ReadLogOptions
@@ -375,31 +316,15 @@ export const read_log = async (
 };
 
 /**
- * Outcome of `read_default_branch_tip`. `no_such_ref` is the
- * expected response when the branch hasn't been pushed yet (empty
- * repo) or when the configured `default_branch` no longer exists on
- * disk — the resync handler maps this to `head_sha: null`.
- * `subprocess_failed` is preserved separately so callers can refuse
- * to overwrite a known-good `head_sha` based on a transient error.
+ * Outcome of `read_default_branch_tip`. `no_such_ref` means the branch isn't there, as
+ * in a repo never pushed to. The other reasons say nothing about the branch, so don't
+ * clear a recorded `head_sha` on them.
  */
 export type GitDefaultBranchTipResult =
 	| { ok: true; sha: string }
 	| { ok: false; reason: 'no_such_ref' | 'subprocess_failed' | 'timed_out'; detail: string };
 
-/**
- * Resolve the tip SHA of `refs/heads/<default_branch>` in a bare repo
- * via `git rev-parse --verify`. Used by `fuz_forge_repo_resync` to refresh
- * the cell's `head_sha` from on-disk truth.
- *
- * Distinguishes "branch absent" (empty repo or renamed-away default)
- * from a real subprocess failure or timeout so the handler can write `null` on
- * the former but leave the cell untouched on the latter. Shares the
- * env-isolation envelope with the read-only forge family.
- *
- * `--verify` on an absent `refs/heads/<b>` prints `Needed a single revision`,
- * not the `bad revision` `read_log` sees — see
- * `is_no_such_ref_stderr`'s per-argv table.
- */
+/** Reads the SHA at the tip of `refs/heads/<default_branch>`. */
 export const read_default_branch_tip = async (
 	deps: GitReadDeps,
 	options: { repo_path: string; default_branch: string }
@@ -418,10 +343,9 @@ export interface ReadCommitOptions {
 }
 
 /**
- * Outcome of a `read_commit` call. Diff is structured so a
- * size-cap hit surfaces as `{text: '', truncated: true}` rather than
- * an error — the UI renders the commit metadata and a "diff too
- * large" notice instead of failing the whole page.
+ * Outcome of `read_commit`. A diff past `MAX_DIFF_BYTES` is
+ * `{ text: '', truncated: true }`, with the commit still answered. `no_such_ref` also
+ * covers a sha that names something other than a commit, such as an annotated tag.
  */
 export type GitCommitResult =
 	| {
@@ -432,20 +356,12 @@ export type GitCommitResult =
 	| { ok: false; reason: 'no_such_ref' | 'subprocess_failed'; detail: string };
 
 /**
- * Fetch a single commit's metadata + diff body via two `git show`
- * subprocesses with independent byte caps.
+ * Reads one commit's metadata and its diff.
  *
- * Two subprocesses (vs one combined `git show --format=… -p`):
- * - Metadata header has a tight cap (`MAX_COMMIT_META_BYTES`)
- *   matching the read-only forge family's 1 MB budget.
- * - Diff body has a much larger cap (`MAX_DIFF_BYTES`, 5 MB);
- *   merging them would force a single 6 MB envelope where 99% of
- *   responses fit in <10 KB.
- * - The diff body's `truncated: true` outcome must not poison the
- *   metadata fetch — splitting keeps the surfaces independent.
+ * The diff of a merge is git's combined form, which leaves out what the merge took whole
+ * from one parent. So a merge that drops a side's changes can show an empty diff.
  *
- * Both calls share `git_env` so the env-isolation contract is
- * identical to `read_log`.
+ * It runs `git show` twice, so that a diff over its cap doesn't cost the metadata.
  */
 export const read_commit = async (
 	deps: GitReadDeps,
@@ -503,9 +419,8 @@ export const read_commit = async (
 
 	// Diff body fetch — empty `--format=` makes show emit only the
 	// patch (no header), so the body field is pure unified diff.
-	// `--no-color` blocks ANSI escapes if the operator ever sets
-	// `color.ui=always` in /etc/gitconfig; `--full-index` produces
-	// stable hash output for future hunk-level diffing.
+	// `--no-color` blocks ANSI escapes if the repo's own config sets `color.ui=always`;
+	// `--full-index` prints whole blob ids.
 	const diff = await run_git(
 		deps,
 		repo_path,
@@ -528,23 +443,20 @@ export const read_commit = async (
 };
 
 /**
- * Max bytes captured from `git for-each-ref`. Even a fairly busy repo
- * with hundreds of refs comfortably fits in 1 MB.
+ * Max bytes captured from `git for-each-ref`. Past it `read_refs` fails with
+ * `output_too_large`.
  */
 export const MAX_REFS_BYTES = 1_000_000;
 
 /**
- * Max bytes captured from `git ls-tree`. Trees at monorepo roots can
- * be large (thousands of entries × ~80 bytes/line), but a single tree
- * level rarely exceeds a few hundred KB. 5 MB matches the diff cap.
+ * Max bytes captured from `git ls-tree`, for one level of a tree. Past it `read_tree`
+ * fails with `output_too_large`.
  */
 export const MAX_TREE_BYTES = 5_000_000;
 
 /**
- * Max bytes captured from `git cat-file blob`. Matches the diff cap —
- * larger files surface as `{kind: 'truncated'}` so the UI shows a
- * notice + fallback command rather than streaming megabytes into the
- * JSON-RPC envelope.
+ * Largest blob whose contents `read_blob` returns. A larger one comes back as
+ * `truncated`, with its size.
  */
 export const MAX_BLOB_BYTES = 5_000_000;
 
@@ -552,13 +464,7 @@ export type GitRefsResult =
 	| { ok: true; refs: Array<RefRecord> }
 	| { ok: false; reason: 'subprocess_failed' | 'output_too_large'; detail: string };
 
-/**
- * List all branches and tags in a bare repo via `git for-each-ref`.
- *
- * Filtered to `refs/heads` and `refs/tags` only — `refs/remotes`,
- * `refs/notes`, etc. are not surfaced because fuz_forge doesn't host remotes
- * or notes (bare repos receive pushes directly).
- */
+/** Lists a repo's branches and tags. Refs outside `refs/heads` and `refs/tags` are left out. */
 export const read_refs = async (
 	deps: GitReadDeps,
 	options: { repo_path: string }
@@ -584,13 +490,10 @@ export type GitTreeResult =
 	  };
 
 /**
- * List entries at a path within a tree. `path === ''` means the root
- * tree. Returns both the parsed entries and the resolved tree-ish SHA
- * (for breadcrumb anchoring and stable URLs even when refs move).
+ * Lists the entries of one directory of a tree, `''` being the root.
  *
- * Resolution: a separate `git rev-parse <ref>` returns the SHA the
- * ref currently points at — done as a second subprocess so the
- * `ls-tree` output cap doesn't impact the SHA fetch.
+ * `resolved_sha` is what `ref` pointed at, to link to after the ref moves. For an
+ * annotated tag it is the tag object's SHA, not the commit's.
  */
 export const read_tree = async (
 	deps: GitReadDeps,
@@ -613,8 +516,7 @@ export const read_tree = async (
 	}
 	const resolved_sha = resolved.sha;
 
-	// `<sha>:<path>` lands as a single argv slot before `--`. When path
-	// is empty, `<sha>:` resolves to the root tree of the commit.
+	// When `path` is empty, `<sha>:` resolves to the root tree of the commit.
 	const rev = `${resolved_sha}:${path}`;
 	const tr = await run_git(deps, repo_path, ['ls-tree', '-l', rev], MAX_TREE_BYTES);
 	if (tr.ok) return { ok: true, entries: parse_tree_records(tr.stdout), resolved_sha };
@@ -642,14 +544,12 @@ export type GitBlobResult =
 	  };
 
 /**
- * Bytes of a blob scanned for a NUL when classifying text vs binary. Twin of
- * `BLOB_BINARY_SNIFF_BYTES` in `forge_git/read.rs`: a wider window on one
- * backend would classify a blob whose first NUL sits past the other's window
- * as binary where the other serves it as text.
+ * How many leading bytes of a blob are searched for a NUL, which marks it `binary`.
+ * Twin of `BLOB_BINARY_SNIFF_BYTES` in `forge_git/read.rs`.
  */
 export const BLOB_BINARY_SNIFF_BYTES = 8192;
 
-/** Heuristic: a NUL byte in the first window means binary. */
+/** Whether a NUL turns up in the first `BLOB_BINARY_SNIFF_BYTES`. */
 const looks_binary = (bytes: Uint8Array): boolean => {
 	const sniff_len = Math.min(bytes.length, BLOB_BINARY_SNIFF_BYTES);
 	for (let i = 0; i < sniff_len; i++) {
@@ -659,14 +559,8 @@ const looks_binary = (bytes: Uint8Array): boolean => {
 };
 
 /**
- * Fetch a single blob via three subprocesses: peel-to-blob (resolves
- * SHA and asserts type), size probe, body fetch. Separating size from
- * body lets us return `{kind: 'truncated', size}` without ever
- * materializing the oversize blob — important when a hosted repo
- * contains a 200 MB lockfile or generated SQL dump.
- *
- * `spawn_collect` has no stdin, so `git cat-file --batch-check` (which
- * would collapse sha+type+size into one call) isn't reachable.
+ * Reads one file at a ref. The size is read before the contents, so an oversize blob is
+ * never loaded. Text that isn't valid UTF-8 comes back with replacement characters.
  */
 export const read_blob = async (
 	deps: GitReadDeps,

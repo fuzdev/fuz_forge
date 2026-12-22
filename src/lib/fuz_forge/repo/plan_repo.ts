@@ -1,16 +1,10 @@
 /**
- * Shared cell-data types for forge-hosted repos.
+ * The cell a forge repo lives in: its `data` shape, and the `cell.path` it sits at.
  *
- * Each forge repo is one cell with the top-level `cell.kind = 'repo'`. The
- * cell's `id`
- * (a `Uuid`) is the public handle — the on-disk bare-repo directory name
- * (`<uuid>.git`), the admin browse URL segment, and the wire id every
- * repo RPC accepts. The cell's `path` is `repos/<slug>` (the `org/repo`
- * clone handle, also stored in `data.slug`): the global-unique path index
- * enforces slug uniqueness and backs the indexed slug→cell lookup. The
- * repo browse/push/resync routes narrow a cell's `data` to
- * `RepoCellData` for slug-immutability and `default_branch` drift
- * checks, and surface malformed cells as planning errors.
+ * A repo is one cell with `kind = 'repo'`. The cell's `id` names the bare repo's
+ * directory on disk, and is the id the browse URLs and the repo RPCs take. Its `path`
+ * is `repos/<slug>`, whose unique index keeps slugs unique and serves the lookup by
+ * slug.
  *
  * @module
  */
@@ -19,16 +13,8 @@ import type { JsonObject } from '@fuzdev/fuz_util/json.ts';
 import { ISO8601_SECONDS } from '@fuzdev/fuz_app/timestamp.ts';
 
 /**
- * Cell `data` shape for a forge repo (one cell per repo).
- *
- * `slug` (the `org/repo` clone handle) and `name` (its repo segment) are
- * set at create time and immutable thereafter — `slug` is mirrored into
- * `cell.path` as `repos/<slug>`. Push-derived fields (`head_sha`,
- * `last_pushed_at`, `last_pushed_by`, `last_push_username`) are written by
- * the internal `post-receive` callback handler on each push — they are
- * absent on a freshly-created cell and surface as `null` until the first
- * push lands. Extends `JsonObject` so the literal is directly assignable
- * to `cell.data: Json` without a cast.
+ * The `data` of a forge repo's cell. The forge sets `slug` and `name` at create and never
+ * changes them. The Rust twin is `RepoCellData` in `handlers/repo_cell.rs`.
  */
 export interface RepoCellData extends JsonObject {
 	/** Canonical `org/repo` clone handle; mirrored into `cell.path`. */
@@ -36,7 +22,12 @@ export interface RepoCellData extends JsonObject {
 	/** Repo-name segment of the slug (`fuzdev/fuz_app` → `fuz_app`). */
 	name: string;
 	default_branch: string;
+	/**
+	 * The canonical URL the repo was cloned from at create, or `null`. Nothing fetches
+	 * it again.
+	 */
 	seed_from: string | null;
+	/** When the seeded create ran, stamped before its clone, or `null` for an unseeded repo. */
 	seed_completed_at: string | null;
 	/**
 	 * BLAKE3 digest (bare lowercase hex) of the per-repo hook secret. The
@@ -44,66 +35,57 @@ export interface RepoCellData extends JsonObject {
 	 * in `server/routes/fuz_forge_repo_cell.ts`.
 	 */
 	hook_secret_hash: string;
-	/** Tip SHA of the default branch as of the last observed push. */
+	/**
+	 * The default branch's tip as the server last recorded it, `null` when there was
+	 * none. `fuz_forge_repo_resync` reads it again from the repo.
+	 */
 	head_sha: string | null;
-	/** ISO-8601 timestamp of the most recent push that touched any ref. */
+	/** When the last push landed, whichever refs it touched. UTC ISO 8601 with second precision. */
 	last_pushed_at: string | null;
 	/** Account id (uuid) backing the API token used for the most recent push. */
 	last_pushed_by: string | null;
 	/**
-	 * HTTP Basic username supplied with the most recent push. Per
-	 * locked-down posture, this is required to equal the
-	 * account's `username` at push time; capturing the literal value is
-	 * a small audit-trail nicety in case the policy ever loosens.
+	 * The username of the account in `last_pushed_by` at push time. The HTTP Basic
+	 * username isn't checked or kept.
 	 */
 	last_push_username: string | null;
 }
 
 /**
- * Global `cell.path` prefix for forge-hosted repo cells. A repo's cell
- * lives at `${REPO_PATH_PREFIX}<slug>` — the prefix keeps repo paths from
- * colliding with other cell kinds (e.g. files at `files/<filename>`) now
- * that `path` is globally unique rather than hub-scoped. The path carries
- * the `org/repo` slug (with its `/`), not the cell-id handle.
+ * The prefix of a repo's `cell.path`, which keeps slugs apart from the paths of other
+ * kinds, such as `files/<filename>`.
  */
 export const REPO_PATH_PREFIX = 'repos/';
 
-/** Build the canonical `cell.path` for a repo from its `RepoSlug`. */
+/** The `cell.path` of a repo. `slug` is the output of `RepoSlug`: nothing here lowercases it. */
 export const repo_cell_path = (slug: string): string => `${REPO_PATH_PREFIX}${slug}`;
 
 /**
- * Whether a value is an acceptable optional string field: absent, `null`, or
- * a string. A wrong-typed value (a number, a bool, an object) is **not**
- * coerced to `null` — it fails the narrow, so the whole cell reads as
- * malformed. Twin of the Rust `RepoCellData`'s `Option<String>` fields, where
- * serde rejects `{"head_sha": 5}` outright, so a type-corrupt cell reads the
- * same on both backends.
+ * Whether an optional string field is usable: absent, `null`, or a string. Another type
+ * fails the narrow instead of reading as `null`, as serde does for the `Option<String>`
+ * fields of the Rust twin.
  */
 const is_optional_str = (v: unknown): v is string | null | undefined =>
 	v === undefined || v === null || typeof v === 'string';
 
 /**
- * An optional stamp the forge minted: absent, `null`, or the wire timestamp
- * (`ISO8601_SECONDS`). The repo output types the stamps as `Timestamp`, which
- * the browser checks, so a cell holding another string (an admin's
- * `cell_update` can write one) narrows to `null` and is skipped, as on Rust
- * (`deserialize_optional_stamp`), rather than failing the whole list.
+ * Whether an optional timestamp is usable: absent, `null`, or shaped like the wire form
+ * (`ISO8601_SECONDS`). Only the shape is checked, so an impossible date passes.
+ *
+ * An admin's `cell_update` can write any string here. The browser checks the repo list
+ * against its schema, so one bad stamp sent to it would fail the whole list. Twin of
+ * `deserialize_optional_stamp` in `handlers/repo_cell.rs`.
  */
 const is_optional_stamp = (v: unknown): v is string | null | undefined =>
 	v === undefined || v === null || (typeof v === 'string' && ISO8601_SECONDS.test(v));
 
 /**
- * Narrow a cell's `data` JSON to `RepoCellData`. Returns `null`
- * for any required-field shape mismatch — and for a wrong-typed optional
- * field (`is_optional_str`) — so a malformed cell behaves
- * like a missing cell, which keeps repo listing/browsing making
- * forward progress on cell corruption rather than getting stuck. The
- * cell-kind discriminator lives on the top-level `cell.kind` column, not
- * in `data`, so it plays no part here.
+ * Reads a cell's `data` as `RepoCellData`. Returns `null` when a required field is
+ * missing or a field has the wrong type. Callers treat that as a missing cell, so one
+ * corrupt cell doesn't fail a listing. `cell.kind` is the caller's to check.
  *
- * Keys the shape doesn't name are dropped from the returned narrow but are
- * **not** an error; every write-back path spreads over the cell's raw `data`
- * object rather than this narrow, so they survive a mutation.
+ * Keys the shape doesn't name are left out of the result. An update spreads over the
+ * cell's raw `data`, not over this, or it loses them.
  */
 export const narrow_repo_cell_data = (data: unknown): RepoCellData | null => {
 	if (typeof data !== 'object' || data === null || Array.isArray(data)) return null;

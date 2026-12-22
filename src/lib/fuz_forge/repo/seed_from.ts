@@ -1,79 +1,40 @@
 /**
- * The `seed_from` URL grammar for `fuz_forge_repo_create`.
+ * The checks a `seed_from` URL passes before `fuz_forge_repo_create` clones it: the
+ * grammar, which also gives the canonical form (`seed_from_url_canonical`), then the
+ * host policy (`seed_from_host_is_private`).
  *
- * `seed_from` is handed straight to `git clone --bare` as the remote, so its
- * grammar is a security boundary rather than a nicety. Git's transport set is
- * much wider than "an upstream on the web": a `file://` seed imports any bare
- * repo on the host's disk into a served repo, and `ext::`/`ssh://`/`git://`
- * hand git a remote helper or an unvetted protocol from the daemon's network
- * position. The value is also recorded on the repo cell as provenance — in its
- * canonical form, see below — which is why userinfo is refused separately from
- * the scheme: a `user:pw@` remote would persist the secret into a readable
- * row.
+ * These are a security boundary, since the value becomes the remote of a
+ * `git clone --bare` that the server runs. Git takes far more than a web URL: a
+ * `file://` seed would import any bare repo on the host's disk into a served one.
+ * Credentials are refused because the URL is stored on the repo's cell, where they
+ * could be read back.
  *
- * The validator **returns the canonical serialization**, not a boolean,
- * because the WHATWG parser and git's own URL handling do not agree on every
- * input. `https://example.invalid\user:pw@evil.invalid/x.git` parses here as
- * host `example.invalid` with no userinfo — the backslash is a path
- * separator — while git/curl treat `\` as an ordinary character and would
- * dial `evil.invalid` with `example.invalid\user:pw` as credentials. Passing
- * the raw string on would mean validating one authority and contacting
- * another. Storing and cloning the *serialized* URL closes that by
- * construction: the host this module inspected is the host git dials.
- *
- * The grammar is one of two gates and runs first. The second is the **host
- * policy** — `seed_from_host_is_private` — which refuses a canonicalized host
- * naming the daemon's own machine or a network only it can reach, unless the
- * operator sets `FUZ_FORGE_SEED_FROM_ALLOW_PRIVATE_HOSTS`. The order is
- * grammar → canonicalize → host policy on both backends, so an off-grammar
- * value is refused as a grammar failure whatever its host.
- *
- * The Rust twin is `require_seed_from_url` in
- * `crates/fuz_forge_server/src/handlers/seed_from.rs` (which folds both
- * gates into one call, the flag being reachable there). Both sides parse
- * with a WHATWG URL parser (`new URL()` here, `url::Url` there), so scheme and
- * host arrive lowercase-canonicalized, IP literals arrive in one spelling
- * apiece, IDNA hosts arrive punycoded, and the two agree on every input;
- * both unit suites read the shared accept/reject/canonicalized/host cases
- * from `src/test/fixtures/parity/seed_from_url.json` and
- * `seed_from_host_policy.json`.
+ * Both backends parse with a WHATWG URL parser and run the checks in this order, so a
+ * URL off the grammar is refused as one whatever its host. The Rust twin is
+ * `require_seed_from_url` in `crates/fuz_forge_server/src/handlers/seed_from.rs`, which
+ * does both in one call.
  *
  * @module
  */
 
 /**
- * The one rejection message both sides raise for a malformed `seed_from`.
- * Deliberately a single string across every rejection reason: the reasons are
- * identical on both backends, but their wording would drift, and a caller can
- * only act on the grammar as a whole.
- *
- * Only the Rust backend puts it on the wire. On TS the grammar is a
- * `check` on the input schema, and the dispatcher flattens every schema
- * failure to a bare `invalid params` — this message reaches the client only
- * as a DEV-mode `data.issues` entry. Both sides answer `-32602`, so that code
- * is the cross-backend contract; the text is not.
+ * The message for a `seed_from` off the grammar, whichever rule it broke. The two
+ * backends agree on the `-32602` code and not on the text: here the dispatcher answers
+ * a plain `invalid params`, and this shows only in the issues it adds in development.
  */
 export const SEED_FROM_URL_MESSAGE =
 	'seed_from must be an absolute http(s) URL with a host and no embedded credentials';
 
 /**
- * Canonicalize a `seed_from` URL, or refuse it.
+ * The canonical form of a `seed_from` URL, or `null` unless it is an `http` or `https`
+ * URL with a host and no credentials.
  *
- * Accepts only what `git clone --bare` may be pointed at: an absolute
- * `http`/`https` URL with a non-empty host and no userinfo. The return value
- * is the parser's serialization (`URL.href`) — lowercased scheme and host,
- * punycoded IDNA, backslashes resolved as path separators — and *that* string
- * is what callers must store on the cell and hand to git, so the authority
- * this function admitted is the authority git contacts.
+ * Store and clone the result, never the input, because git reads some URLs differently.
+ * `https://example.invalid\user:pw@evil.invalid/x.git` has the host `example.invalid`
+ * here, while git given the same string dials `evil.invalid`.
  *
- * The host *range* policy is a second, separable gate —
- * `seed_from_host_is_private`, applied by the caller after this
- * function has canonicalized the value, so the host it judges is the host git
- * dials.
- *
- * @param value - the raw `seed_from` string off the wire
- * @returns the canonical URL, or `null` when the value is not an absolute
- * credential-free http(s) URL
+ * A private host passes: that is `seed_from_host_is_private`, run on the result's
+ * `hostname`.
  */
 export const seed_from_url_canonical = (value: string): string | null => {
 	let url;
@@ -89,31 +50,12 @@ export const seed_from_url_canonical = (value: string): string | null => {
 };
 
 /**
- * The one rejection message both sides raise for a `seed_from` whose host is
- * private. Single-string for the same reason as `SEED_FROM_URL_MESSAGE`:
- * the ranges are identical on both backends, their wording would drift, and a
- * caller can only act on the policy as a whole.
- *
- * Unlike the grammar message, this one reaches the wire on **both** backends:
- * the refusal is raised from the handler on TS (the dispatcher forwards a
- * thrown error's message) and from `require_seed_from_url` on Rust, so the
- * `-32602` envelope is byte-identical. The code is still the contract; the
- * text is not.
+ * The message for a `seed_from` whose host `seed_from_host_is_private` refuses. Unlike
+ * `SEED_FROM_URL_MESSAGE`, both backends send it to the client, so the two copies stay
+ * the same.
  */
 export const SEED_FROM_HOST_MESSAGE =
 	'seed_from must not name a loopback, link-local, unspecified, or private-range host';
-
-/*
- * Identifier parity with the Rust twin is partial here, and deliberately so.
- * Three of the five helpers below are true twins —
- * `seed_from_host_is_private`, `ipv4_is_private`, `ipv6_is_private` carry the
- * same names and the same range tables on both sides. The other two,
- * `ipv4_octets` and `ipv6_groups`, have **no** Rust counterpart: Rust reaches
- * the same octets and groups through `Ipv4Addr::from_str` / `Ipv6Addr::from_str`
- * + `Ipv6Addr::segments` from `std::net`, so these two exist only to give the
- * TS side the parsed form the standard library hands Rust for free. Adding
- * matching Rust wrappers would be parity theater over `std`.
- */
 
 /** The eight 16-bit groups of an IPv6 address, once expanded. */
 type Ipv6Groups = [number, number, number, number, number, number, number, number];
@@ -121,21 +63,15 @@ type Ipv6Groups = [number, number, number, number, number, number, number, numbe
 /** The four octets of an IPv4 address. */
 type Ipv4Octets = [number, number, number, number];
 
-/** Narrow a parsed group list to the fixed IPv6 width. */
 const is_ipv6_groups = (groups: Array<number>): groups is Ipv6Groups => groups.length === 8;
 
-/** Narrow a parsed octet list to the fixed IPv4 width. */
 const is_ipv4_octets = (octets: Array<number>): octets is Ipv4Octets => octets.length === 4;
 
 /**
- * Expand a canonical IPv6 serialization into its eight 16-bit groups, or
- * `null` when the text is not one.
- *
- * The input is always a WHATWG URL parser's `hostname` with its brackets
- * stripped, so it is lowercase hex with at most one `::` run and no zone id or
- * embedded dotted-quad tail (`::ffff:127.0.0.1` serializes as
- * `::ffff:7f00:1`). Stands in for Rust's `Ipv6Addr::from_str` +
- * `Ipv6Addr::segments`; it is not a named twin — see the note above.
+ * The eight groups of an IPv6 address, or `null` when `text` isn't one. It reads only
+ * the form a WHATWG URL parser gives a `hostname`, without the brackets: lowercase hex,
+ * at most one `::`, and no dotted-quad tail (`::ffff:127.0.0.1` arrives as
+ * `::ffff:7f00:1`). The Rust twin parses with `std::net`.
  */
 const ipv6_groups = (text: string): Ipv6Groups | null => {
 	const halves = text.split('::');
@@ -160,14 +96,9 @@ const ipv6_groups = (text: string): Ipv6Groups | null => {
 };
 
 /**
- * Split a dotted-quad IPv4 serialization into its four octets, or `null` when
- * the text is not one.
- *
- * Strict decimal, no leading zeros — the shape a WHATWG parser emits, and the
- * shape Rust's `Ipv4Addr::from_str` accepts. Stands in for that call rather
- * than twinning a Rust function — see the note above. The parser has already
- * folded the octal / hex / integer spellings (`0177.0.0.1`, `2130706433`) into
- * this one, so the policy never sees them.
+ * The four octets of a dotted-quad IPv4 address, or `null` when `text` isn't one. The
+ * WHATWG URL parser has already turned the other spellings, such as `0177.0.0.1` and
+ * `2130706433`, into this one. The Rust twin parses with `std::net`.
  */
 const ipv4_octets = (text: string): Ipv4Octets | null => {
 	const parts = text.split('.');
@@ -211,35 +142,25 @@ const ipv6_is_private = (groups: Ipv6Groups): boolean => {
 };
 
 /**
- * Whether a canonical `seed_from` host names the daemon's own machine or a
- * network only it can reach.
+ * Whether the host policy refuses the host of a `seed_from`, because it names the
+ * server itself or a private network.
  *
- * `seed_from` is handed to `git clone --bare` from the daemon's network
- * position, so an unrestricted host is an admin-only SSRF into whatever the
- * host can reach — a cloud metadata endpoint (`169.254.169.254`), a sibling
- * service on loopback, a LAN-internal admin panel. Refusing the ranges below
- * is the default; an operator who wants LAN mirrors sets
- * `FUZ_FORGE_SEED_FROM_ALLOW_PRIVATE_HOSTS` and this predicate stops being
- * consulted.
+ * A seed makes the server fetch a URL, so with any host allowed an admin could reach
+ * whatever the server can, such as a cloud metadata endpoint at `169.254.169.254` or a
+ * service on loopback. Setting `FUZ_FORGE_SEED_FROM_ALLOW_PRIVATE_HOSTS` turns the
+ * policy off, to mirror from a LAN. The caller reads that variable, not this function.
  *
- * Refused: loopback (127/8, `::1`), link-local (169.254/16, fe80::/10),
- * unspecified (0.0.0.0, `::`), RFC 1918 (10/8, 172.16/12, 192.168/16), CGNAT
- * (100.64/10), ULA (fc00::/7), IPv4-mapped IPv6 spellings of any of those, and
- * the RFC 6761 `localhost` name — the bare label and anything under the
- * reserved `.localhost` TLD, with or without a trailing root dot. The TLD half
- * matters: a stock Debian resolver answers `evil.localhost` with `::1`, so the
- * bare-label check alone would admit a loopback dial.
+ * It refuses loopback (127/8, `::1`), link-local (169.254/16, fe80::/10), unspecified
+ * (0.0.0.0, `::`), RFC 1918 (10/8, 172.16/12, 192.168/16), CGNAT (100.64/10), and ULA
+ * (fc00::/7) addresses, and the IPv4-mapped IPv6 form of each IPv4 one. It also refuses
+ * `localhost` and any name under `.localhost`, which a resolver may send to loopback,
+ * with or without a trailing dot.
  *
- * **Only literals and `localhost`.** This is a check on the URL's host text,
- * not a DNS resolution: a name that resolves into a refused range —
- * `127.0.0.1.nip.io`, a `localtest.me` subdomain, an operator's own internal
- * record — is admitted here and reaches git. Closing that means resolving the
- * name and pinning the connection to the resolved address, which git's own
- * transport does not expose; the honest boundary is the literal.
+ * Only the text is judged. A name that resolves into one of those ranges, such as
+ * `127.0.0.1.nip.io`, passes, and git dials it.
  *
- * @param host - the `hostname` of a canonicalized `seed_from` URL, as
- * `seed_from_url_canonical` produced it (IPv6 still bracketed)
- * @returns whether the policy refuses this host when the operator override is off
+ * @param host - the `hostname` of a URL from `seed_from_url_canonical`, an IPv6 one
+ * still in its brackets
  */
 export const seed_from_host_is_private = (host: string): boolean => {
 	if (host.startsWith('[') && host.endsWith(']')) {
@@ -248,10 +169,7 @@ export const seed_from_host_is_private = (host: string): boolean => {
 	}
 	const octets = ipv4_octets(host);
 	if (octets !== null) return ipv4_is_private(octets);
-	// RFC 6761 reserves `localhost` and the whole `.localhost` TLD for the
-	// loopback interface, and resolvers honor it — a stock Debian answers
-	// `evil.localhost` with `::1` — so the subdomain form is refused alongside
-	// the bare label. A single trailing root dot is the same name either way.
+	// A trailing root dot names the same host.
 	const name = host.endsWith('.') ? host.slice(0, -1) : host;
 	return name === 'localhost' || name.endsWith('.localhost');
 };

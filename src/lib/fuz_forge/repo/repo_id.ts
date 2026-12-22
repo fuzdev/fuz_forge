@@ -1,18 +1,10 @@
 /**
- * Repo identity primitives — `RepoSlug` and the `<id-or-slug>` lookup
- * shape.
+ * The two names of a forge repo: `RepoId`, the UUID of its cell, and `RepoSlug`, its
+ * human `org/repo`.
  *
- * A forge repo's stable machine key is its cell's `id` (a `Uuid`). That
- * UUID is also the public handle: the admin browse URL segment
- * (`/admin/repos/<uuid>/log`), the on-disk bare-repo directory
- * (`<uuid>.git`), and the wire id every repo RPC accepts. It is
- * slash-free by construction, which is what the nested SvelteKit browse
- * routes require (rest params must be the final segment).
- *
- * The human identity is the `RepoSlug` (`org/repo`) — the clone-URL path
- * and `data.slug` on the cell. It is also mirrored into `cell.path` as
- * `repos/<slug>` so the global-unique path index enforces slug
- * uniqueness and gives an indexed slug→cell lookup.
+ * The id never changes and has no slash, so it is what the browse URLs, the repo RPCs,
+ * and the bare repo's directory on disk (`<id>.git`) use. The slug is the clone URL's
+ * path.
  *
  * @module
  */
@@ -30,69 +22,40 @@ import {
 	type Infer
 } from '@fuzdev/fuz_schema/schema.ts';
 
-/**
- * Min length for one segment of a `RepoSlug`. Single-char names are
- * permitted — rare but legitimate (math notation, scratch buckets,
- * short codenames).
- */
+/** Min length for one segment of a `RepoSlug`. */
 export const REPO_SEGMENT_LENGTH_MIN = 1;
 
 /** Max length for one segment of a `RepoSlug`. */
 export const REPO_SEGMENT_LENGTH_MAX = 64;
 
 /**
- * Shared character pattern for each half of a `RepoSlug`. Inspired by
- * `Username` in `@fuzdev/fuz_app`'s `primitive_schemas.ts` but stricter:
- *
- * - starts and ends with `[a-zA-Z0-9]`
- * - between: alphanumeric, or a single `-`/`_` followed by alphanumeric
- *   — no consecutive non-alphanumerics, no leading or trailing `-`/`_`
- *
- * Unanchored — callers anchor with `^` / `$` (or compose with `/`
- * between segments for the slug regex). Mixed-case input is allowed at
- * the schema level and canonicalized to lowercase via `to_lower_case`.
+ * One segment of a `RepoSlug`: letters and digits, with single `-` or `_` between them.
+ * Unanchored, so the regex it goes in adds `^` and `$`.
  */
 const REPO_SEGMENT_PATTERN = '[a-zA-Z0-9](?:[a-zA-Z0-9]|[_-][a-zA-Z0-9])*';
 
 /**
- * The wire/dir/URL handle for a forge repo: the cell's `id`, a UUID.
+ * A forge repo's id: the UUID of its cell.
  *
- * Deliberately **unbranded** (it infers a plain `string`) — the id flows
- * through frontend route params, the typed RPC client, and the CLI as a bare
- * string, so a nominal brand would force casts at every boundary for no
- * safety win. The server casts to the package's branded `Uuid` only at the
- * `query_cell_get` seam.
+ * Takes either case and outputs lowercase, the form Postgres renders. So a parsed id
+ * equals the same id read back from the database, which ids kept as strings rely on,
+ * such as the `repo_ids` of a token template. It is unbranded, since route params and the
+ * RPC client carry it as a plain string.
  *
- * This schema **is the one repo-id wire grammar** on both backends:
- * fuz_schema's `uuid`, the grammar of `@fuzdev/fuz_app`'s `Uuid` — hyphenated
- * 8-4-4-4-12 hex with the RFC 9562 version nibble in 1-8 and variant in
- * `[89abAB]`, plus nil and max as special cases, the max in any case. Every
- * real repo cell id is a Postgres `gen_random_uuid()` v4, so the strictness
- * rejects nothing a legitimate flow produces. The Rust twin is
- * `fuz_forge_wire`'s `is_valid_repo_id`, enforced at the Rust server's id
- * ingresses so both backends refuse the same strings with the same `-32602`;
- * a grammar-valid but absent id (including nil/max) is `-32003` on both.
- * (`fuz_forge_wire`'s `looks_like_uuid` is looser on purpose — it is the
- * CLI's slug-vs-id disambiguator, not a validator.)
- *
- * Accepts either case and outputs lowercase, like `@fuzdev/fuz_app`'s `Uuid`:
- * lowercase is the form Postgres renders a `uuid` in, so a parsed id equals
- * the same id read back from the database — which matters wherever an id is
- * kept as a string rather than cast, as the token templates' `repo_ids`
- * become policy map keys matched against the cell's own id.
+ * It is narrower than a Postgres `uuid` cast: only the hyphenated form, with an RFC
+ * 9562 version and variant, or the nil or max UUID. The Rust twin is `is_valid_repo_id`
+ * in the `fuz_forge_wire` crate, and the two refuse the same strings.
  */
 export const RepoId = pipe(string, uuid, to_lower_case);
 export type RepoId = Infer<typeof RepoId>;
 
 /**
- * Public path segment for a forge repo's clone URL (`<slug>.git`) and the
- * canonical human identity. Lowercase-canonicalized. Exactly one `/`,
- * each side a slug segment.
+ * A forge repo's `org/repo` name, such as `fuzdev/fuz_app`. Takes either case and
+ * outputs lowercase.
  *
- * Mirrored into `cell.path` as `repos/<slug>`; the global-unique path
- * index makes the slug unique forge-wide.
- *
- * `fuzdev/fuz_app` and `org_1/repo-2` are conforming slugs.
+ * The clone URL ends in `<slug>.git`. The repo's `cell.path` is `repos/<slug>`, whose
+ * unique index keeps slugs unique across the forge. The Rust twin is
+ * `validate_repo_slug` in the `fuz_forge_wire` crate.
  */
 export const RepoSlug = pipe(
 	pipe(
@@ -118,8 +81,7 @@ export const RepoSlug = pipe(
 export type RepoSlug = Infer<typeof RepoSlug>;
 
 /**
- * Recover the repo-name segment (the part after the `/`) from a slug.
- * `fuzdev/fuz_app` → `fuz_app`. The slug is already validated to contain
- * exactly one `/`, so this is total on a parsed `RepoSlug`.
+ * The repo segment of a slug: `fuzdev/fuz_app` → `fuz_app`. A string with no `/`, which
+ * no parsed `RepoSlug` is, comes back whole.
  */
 export const repo_name_from_slug = (slug: string): string => slug.slice(slug.indexOf('/') + 1);
