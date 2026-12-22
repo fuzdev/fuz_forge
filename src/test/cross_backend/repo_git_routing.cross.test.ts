@@ -75,10 +75,8 @@
 import { assert, test, describe } from 'vitest';
 import { inject_backend_handle } from '@fuzdev/fuz_app/testing/cross_backend/provided_context.ts';
 import { default_cross_process_setup } from '@fuzdev/fuz_app/testing/cross_backend/setup.ts';
-import { rpc_call } from '@fuzdev/fuz_app/testing/rpc_helpers.ts';
-import { SPINE_RPC_PATH } from '@fuzdev/fuz_app/testing/cross_backend/spine_surface_constants.ts';
 
-import { keeper_token } from './git_helpers.ts';
+import { keeper_token, create_repo, basic_header } from './git_helpers.ts';
 
 const handle = inject_backend_handle();
 const setup_test = default_cross_process_setup(handle);
@@ -88,25 +86,6 @@ const { base_url } = handle.config;
 const ADVERTISEMENT_CONTENT_TYPE = 'application/x-git-upload-pack-advertisement';
 /** First pkt-line of an upload-pack advertisement body. */
 const ADVERTISEMENT_PREAMBLE = '# service=git-upload-pack';
-
-/** Build a `Basic <base64(user:pass)>` header value. */
-const basic_header = (username: string, password: string): string =>
-	`Basic ${Buffer.from(`${username}:${password}`).toString('base64')}`;
-
-/** Create a forge-hosted repo over the keeper session. */
-const create_repo = async (
-	fixture: Awaited<ReturnType<typeof setup_test>>,
-	slug: string
-): Promise<void> => {
-	const created = await rpc_call({
-		app: fixture.transport,
-		path: SPINE_RPC_PATH,
-		method: 'fuz_forge_repo_create',
-		params: { slug, default_branch: 'main' },
-		headers: fixture.create_session_headers()
-	});
-	assert.isTrue(created.ok, `create ${slug} failed: ${JSON.stringify(created)}`);
-};
 
 /**
  * `GET <base>/<path_prefix>/info/refs?service=git-upload-pack` with a valid

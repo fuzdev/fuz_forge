@@ -28,51 +28,28 @@ import { rpc_call } from '@fuzdev/fuz_app/testing/rpc_helpers.ts';
 import type { TestApp, TestAccount } from '@fuzdev/fuz_app/testing/test_app.ts';
 import { Logger } from '@fuzdev/fuz_util/log.ts';
 
-import { repo_cell_path, type RepoCellData } from '#lib/fuz_forge/repo/plan_repo.ts';
-import { query_cell_create } from '@fuzdev/fuz_app/db/cell_queries.ts';
+import { type RepoCellData } from '#lib/fuz_forge/repo/plan_repo.ts';
+import { create_mock_runtime } from '@fuzdev/fuz_app/runtime/mock.ts';
 import { build_rpc_endpoint_specs } from '#lib/server/routes/fuz_forge_route_specs.ts';
-import { type SpawnCollect, SpawnOutputTooLargeError } from '#lib/server/subprocess.ts';
+import { SpawnOutputTooLargeError } from '#lib/server/subprocess.ts';
 
-import { create_mock_runtime } from '../../runtime_mock.ts';
 import { describe_db } from '../../db_fixture.ts';
 import { create_fuz_forge_test_app } from './fuz_forge_test_helpers.ts';
+import {
+	ABSENT_UUID,
+	create_fake_spawn_collect,
+	create_repo_cell_data,
+	seed_repo_cell,
+	type SpawnCall,
+	type SpawnResponse
+} from './repo_cell_test_helpers.ts';
 
-/** A well-formed UUID that no seeded cell uses. */
-const ABSENT_UUID = '99999999-9999-4999-8999-999999999999';
-
-const SAMPLE_DATA = (overrides: Partial<RepoCellData> = {}): RepoCellData => ({
-	slug: 'fuzdev/fuz_app',
-	name: 'fuz_app',
-	default_branch: 'main',
-	seed_from: null,
-	seed_completed_at: null,
-	hook_secret_hash: 'secret-must-not-leak',
-	head_sha: 'a'.repeat(40),
-	last_pushed_at: '2026-05-13T00:00:00Z',
-	last_pushed_by: null,
-	last_push_username: null,
-	...overrides
-});
-
-/** Seed a repo cell at `repos/<slug>`; returns the cell-id UUID (the wire id). */
-const seed_repo_cell = async (
-	get_db: () => import('@fuzdev/fuz_app/db/db.ts').Db,
-	data: RepoCellData
-): Promise<string> => {
-	const deps = { db: get_db() };
-	const cell = await query_cell_create(deps, {
-		path: repo_cell_path(data.slug),
-		data,
-		kind: 'repo'
+const SAMPLE_DATA = (overrides: Partial<RepoCellData> = {}): RepoCellData =>
+	create_repo_cell_data({
+		head_sha: 'a'.repeat(40),
+		last_pushed_at: '2026-05-13T00:00:00Z',
+		...overrides
 	});
-	return cell.id;
-};
-
-interface SpawnCall {
-	cmd: string;
-	args: Array<string>;
-	env: Record<string, string>;
-}
 
 const FS = '\x00';
 
@@ -133,40 +110,18 @@ describe_db('fuz_forge_repo_commit', (get_db) => {
 	let test_app: TestApp;
 	let admin: TestAccount;
 	let fake_calls: Array<SpawnCall>;
-	let meta_response: (call: SpawnCall) => { stdout?: string; stderr?: string; code: number };
-	let diff_response: (
-		call: SpawnCall
-	) => { stdout?: string; stderr?: string; code: number } | 'throw_too_large' | 'throw_generic';
+	let meta_response: (call: SpawnCall) => SpawnResponse;
+	let diff_response: (call: SpawnCall) => SpawnResponse;
 
 	beforeEach(async () => {
-		fake_calls = [];
 		meta_response = () => ({ stdout: '', code: 0 });
 		diff_response = () => ({ stdout: '', code: 0 });
-		const fake_spawn: SpawnCollect = (cmd, args, options) => {
-			const call: SpawnCall = { cmd, args: [...args], env: options.env };
-			fake_calls.push(call);
-			let r;
-			if (is_meta_call(call)) {
-				r = meta_response(call);
-			} else if (is_diff_call(call)) {
-				const d = diff_response(call);
-				if (d === 'throw_too_large') {
-					return Promise.reject(new SpawnOutputTooLargeError('git', 5_000_000));
-				}
-				if (d === 'throw_generic') {
-					return Promise.reject(new Error('spawn ENOENT'));
-				}
-				r = d;
-			} else {
-				r = { stdout: '', code: 0 };
-			}
-			return Promise.resolve({
-				stdout: new TextEncoder().encode(r.stdout ?? ''),
-				stderr: new TextEncoder().encode(r.stderr ?? ''),
-				code: r.code,
-				success: r.code === 0
-			});
-		};
+		const fake = create_fake_spawn_collect((call) => {
+			if (is_meta_call(call)) return meta_response(call);
+			if (is_diff_call(call)) return diff_response(call);
+			return { code: 0 };
+		});
+		fake_calls = fake.calls;
 
 		const runtime = create_mock_runtime();
 
@@ -176,7 +131,7 @@ describe_db('fuz_forge_repo_commit', (get_db) => {
 					fuz_forge_deps: {
 						runtime,
 						query_deps: { db: ctx.deps.db },
-						spawn_collect: fake_spawn,
+						spawn_collect: fake.spawn_collect,
 						seed_from_allow_private_hosts: true,
 						log: new Logger('test')
 					},
@@ -194,7 +149,7 @@ describe_db('fuz_forge_repo_commit', (get_db) => {
 	});
 
 	test('returns commit metadata + diff on the happy path', async () => {
-		const id = await seed_repo_cell(get_db, SAMPLE_DATA());
+		const id = await seed_repo_cell(get_db(), SAMPLE_DATA());
 		meta_response = () => ({ stdout: fake_meta_output(sample_meta()), code: 0 });
 		diff_response = () => ({ stdout: SAMPLE_DIFF, code: 0 });
 
@@ -238,7 +193,7 @@ describe_db('fuz_forge_repo_commit', (get_db) => {
 	});
 
 	test('parses a root commit (no parents) with empty parents list', async () => {
-		const id = await seed_repo_cell(get_db, SAMPLE_DATA());
+		const id = await seed_repo_cell(get_db(), SAMPLE_DATA());
 		meta_response = () => ({ stdout: fake_meta_output(sample_meta({ parents: '' })), code: 0 });
 		diff_response = () => ({ stdout: SAMPLE_DIFF, code: 0 });
 
@@ -255,7 +210,7 @@ describe_db('fuz_forge_repo_commit', (get_db) => {
 	});
 
 	test('parses a merge commit (multiple parents)', async () => {
-		const id = await seed_repo_cell(get_db, SAMPLE_DATA());
+		const id = await seed_repo_cell(get_db(), SAMPLE_DATA());
 		const parent_a = 'b'.repeat(40);
 		const parent_b = 'd'.repeat(40);
 		meta_response = () => ({
@@ -276,7 +231,7 @@ describe_db('fuz_forge_repo_commit', (get_db) => {
 	});
 
 	test('rejects malformed SHA pre-spawn with 404', async () => {
-		const id = await seed_repo_cell(get_db, SAMPLE_DATA());
+		const id = await seed_repo_cell(get_db(), SAMPLE_DATA());
 		const res = await rpc_call({
 			app: test_app.app,
 			path: '/api/rpc',
@@ -292,7 +247,7 @@ describe_db('fuz_forge_repo_commit', (get_db) => {
 	});
 
 	test('maps bad-object stderr from metadata fetch to 404', async () => {
-		const id = await seed_repo_cell(get_db, SAMPLE_DATA());
+		const id = await seed_repo_cell(get_db(), SAMPLE_DATA());
 		meta_response = () => ({
 			stdout: '',
 			stderr: `fatal: bad object ${SAMPLE_SHA}\n`,
@@ -313,9 +268,11 @@ describe_db('fuz_forge_repo_commit', (get_db) => {
 	});
 
 	test('flips truncated: true when diff body exceeds the cap, preserves metadata', async () => {
-		const id = await seed_repo_cell(get_db, SAMPLE_DATA());
+		const id = await seed_repo_cell(get_db(), SAMPLE_DATA());
 		meta_response = () => ({ stdout: fake_meta_output(sample_meta()), code: 0 });
-		diff_response = () => 'throw_too_large';
+		diff_response = () => {
+			throw new SpawnOutputTooLargeError('git', 5_000_000);
+		};
 
 		const res = await rpc_call({
 			app: test_app.app,
@@ -338,7 +295,7 @@ describe_db('fuz_forge_repo_commit', (get_db) => {
 		expect_logged_error(
 			'[fuz_forge_repo_commit] subprocess failed for repos/fuzdev/fuz_app: fatal: not a git repository'
 		);
-		const id = await seed_repo_cell(get_db, SAMPLE_DATA());
+		const id = await seed_repo_cell(get_db(), SAMPLE_DATA());
 		meta_response = () => ({
 			stdout: '',
 			stderr: 'fatal: not a git repository\n',
@@ -360,7 +317,7 @@ describe_db('fuz_forge_repo_commit', (get_db) => {
 		expect_logged_error(
 			'[fuz_forge_repo_commit] subprocess failed for repos/fuzdev/fuz_app: fatal: not a git repository'
 		);
-		const id = await seed_repo_cell(get_db, SAMPLE_DATA());
+		const id = await seed_repo_cell(get_db(), SAMPLE_DATA());
 		meta_response = () => ({ stdout: fake_meta_output(sample_meta()), code: 0 });
 		diff_response = () => ({
 			stdout: '',
@@ -383,9 +340,11 @@ describe_db('fuz_forge_repo_commit', (get_db) => {
 		expect_logged_error(
 			'[fuz_forge_repo_commit] subprocess failed for repos/fuzdev/fuz_app: spawn ENOENT'
 		);
-		const id = await seed_repo_cell(get_db, SAMPLE_DATA());
+		const id = await seed_repo_cell(get_db(), SAMPLE_DATA());
 		meta_response = () => ({ stdout: fake_meta_output(sample_meta()), code: 0 });
-		diff_response = () => 'throw_generic';
+		diff_response = () => {
+			throw new Error('spawn ENOENT');
+		};
 
 		const res = await rpc_call({
 			app: test_app.app,

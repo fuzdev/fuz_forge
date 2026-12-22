@@ -67,26 +67,14 @@ import { hash_blake3 } from '@fuzdev/fuz_util/hash_blake3.ts';
 import { SPINE_RPC_PATH } from '@fuzdev/fuz_app/testing/cross_backend/spine_surface_constants.ts';
 import { assert_iso8601_seconds } from '@fuzdev/fuz_app/testing/cross_backend/wire_shapes.ts';
 
+import { keeper_token } from './git_helpers.ts';
+
 const handle = inject_backend_handle();
 const setup_test = default_cross_process_setup(handle);
 
 const { base_url } = handle.config;
 
 type Fixture = Awaited<ReturnType<typeof setup_test>>;
-
-/**
- * Extract a raw bearer token from a fixture's (or a minted account's) bearer
- * headers regardless of header casing, with the `Bearer ` scheme stripped, so
- * requests can send it with no `Origin`/`Referer`.
- */
-const raw_bearer = (create_bearer_headers: () => Record<string, string>): string => {
-	const headers = create_bearer_headers();
-	const value = headers.Authorization ?? headers.authorization;
-	assert.ok(value, 'expected a bearer Authorization header');
-	return value.replace(/^Bearer /, '');
-};
-
-const keeper_bearer = (fixture: Fixture): string => raw_bearer(fixture.create_bearer_headers);
 
 const upload = async (bearer: string, filename: string, bytes: Uint8Array): Promise<Response> =>
 	fetch(`${base_url}/api/fuz_forge/files/${filename}`, {
@@ -144,7 +132,7 @@ const assert_upload_body = (
 describe('file store CRUD (cross-process, both backends)', () => {
 	test('upload status matrix: created / unchanged / created / updated, all 200', async () => {
 		const fixture = await setup_test();
-		const bearer = keeper_bearer(fixture);
+		const bearer = keeper_token(fixture.create_bearer_headers());
 		const bytes = new Uint8Array([1, 2, 3, 4]);
 		const other_bytes = new Uint8Array([9, 9, 9]);
 
@@ -219,7 +207,7 @@ describe('file store CRUD (cross-process, both backends)', () => {
 
 	test('?meta carries exactly the metadata fields', async () => {
 		const fixture = await setup_test();
-		const bearer = keeper_bearer(fixture);
+		const bearer = keeper_token(fixture.create_bearer_headers());
 		const bytes = new Uint8Array([5, 6, 7]);
 
 		const up = await upload(bearer, 'meta_fields.json', bytes);
@@ -247,7 +235,7 @@ describe('file store CRUD (cross-process, both backends)', () => {
 		// the first upload's second: without the wait both timestamps could agree
 		// whichever column the list read.
 		const fixture = await setup_test();
-		const bearer = keeper_bearer(fixture);
+		const bearer = keeper_token(fixture.create_bearer_headers());
 		const first = await upload(bearer, 'overwrite_at.bin', new Uint8Array([1, 2]));
 		assert.strictEqual(first.status, 200);
 		const first_meta = (await (await get_file(bearer, 'overwrite_at.bin?meta')).json()) as {
@@ -271,7 +259,7 @@ describe('file store CRUD (cross-process, both backends)', () => {
 
 	test('delete → 200, then read → 404; deleting an absent key is the same 404', async () => {
 		const fixture = await setup_test();
-		const bearer = keeper_bearer(fixture);
+		const bearer = keeper_token(fixture.create_bearer_headers());
 
 		await upload(bearer, 'delete_me.bin', new Uint8Array([1]));
 
@@ -311,7 +299,7 @@ describe('file store CRUD (cross-process, both backends)', () => {
 
 	test('content-type inference maps the same extensions to the same types', async () => {
 		const fixture = await setup_test();
-		const bearer = keeper_bearer(fixture);
+		const bearer = keeper_token(fixture.create_bearer_headers());
 		// The whole table, byte-for-byte, plus the extensions that must NOT be
 		// mapped — an entry added on one backend only would fail here.
 		const cases: Array<[string, string]> = [
@@ -366,7 +354,7 @@ describe('file cell fact address (cross-process, both backends)', () => {
 
 	test('a blake3 off the fact-address grammar is a missing file', async () => {
 		const fixture = await setup_test();
-		const bearer = keeper_bearer(fixture);
+		const bearer = keeper_token(fixture.create_bearer_headers());
 		const bytes = new Uint8Array([4, 2, 7]);
 		const up = await upload(bearer, 'fact_address_real.bin', bytes);
 		assert.strictEqual(up.status, 200);
@@ -410,7 +398,7 @@ describe('file cell fact address (cross-process, both backends)', () => {
 
 	test('a pathless file cell is no list entry', async () => {
 		const fixture = await setup_test();
-		const bearer = keeper_bearer(fixture);
+		const bearer = keeper_token(fixture.create_bearer_headers());
 		const bytes = new Uint8Array([9, 9, 4]);
 		const up = await upload(bearer, 'pathless_control.bin', bytes);
 		assert.strictEqual(up.status, 200);
@@ -447,7 +435,7 @@ describe('file cell fact address (cross-process, both backends)', () => {
 
 	test("an external row naming another fact's file downloads as a missing file", async () => {
 		const fixture = await setup_test();
-		const bearer = keeper_bearer(fixture);
+		const bearer = keeper_token(fixture.create_bearer_headers());
 
 		// fact A: one byte past the embedded threshold, so its bytes are a real
 		// file under `facts_dir` at A's own `file:<shard>/<rest>` address
@@ -491,7 +479,7 @@ describe('file list is unbounded (cross-process, both backends)', () => {
 
 	test(`a store of ${BULK_COUNT} files lists all of them`, { timeout: 120_000 }, async () => {
 		const fixture = await setup_test();
-		const bearer = keeper_bearer(fixture);
+		const bearer = keeper_token(fixture.create_bearer_headers());
 
 		const names = Array.from(
 			{ length: BULK_COUNT },
@@ -543,7 +531,7 @@ describe('acting resolves before the role gate (cross-process, both backends)', 
 	test('roleless account + foreign acting UUID → 400 actor_not_on_account', async () => {
 		const fixture = await setup_test();
 		const account = await fixture.create_account();
-		const bearer = raw_bearer(account.create_bearer_headers);
+		const bearer = keeper_token(account.create_bearer_headers());
 		const bytes = new Uint8Array([1, 2, 3]);
 
 		const res = await fetch(
@@ -565,7 +553,7 @@ describe('acting resolves before the role gate (cross-process, both backends)', 
 	test('roleless account without acting → 403 insufficient_permissions', async () => {
 		const fixture = await setup_test();
 		const account = await fixture.create_account();
-		const bearer = raw_bearer(account.create_bearer_headers);
+		const bearer = keeper_token(account.create_bearer_headers());
 
 		// The control the negative above needs: with nothing for the actor phase
 		// to refuse, the same account reaches the role gate and is refused there.
@@ -579,7 +567,7 @@ describe('acting resolves before the role gate (cross-process, both backends)', 
 
 	test('a duplicated acting key collapses to its first value', async () => {
 		const fixture = await setup_test();
-		const bearer = keeper_bearer(fixture);
+		const bearer = keeper_token(fixture.create_bearer_headers());
 		const own = fixture.actor.id;
 		const bytes = new Uint8Array([1, 2, 3]);
 
@@ -642,7 +630,7 @@ describe('acting resolves before the role gate (cross-process, both backends)', 
 
 	test('a JSON-quoted acting UUID → 400 invalid_query_params', async () => {
 		const fixture = await setup_test();
-		const bearer = keeper_bearer(fixture);
+		const bearer = keeper_token(fixture.create_bearer_headers());
 		const own = fixture.actor.id;
 		const bytes = new Uint8Array([1, 2, 3]);
 
@@ -674,7 +662,7 @@ describe('acting resolves before the role gate (cross-process, both backends)', 
 
 	test('a hyphenless acting UUID → 400 invalid_query_params', async () => {
 		const fixture = await setup_test();
-		const bearer = keeper_bearer(fixture);
+		const bearer = keeper_token(fixture.create_bearer_headers());
 		const bytes = new Uint8Array([1, 2, 3]);
 
 		// The other half of the selector's grammar. the UUID grammar accepts only the
@@ -704,7 +692,7 @@ describe('acting resolves before the role gate (cross-process, both backends)', 
 	test('roleless account + foreign acting UUID on delete → 400 actor_not_on_account', async () => {
 		const fixture = await setup_test();
 		const account = await fixture.create_account();
-		const bearer = raw_bearer(account.create_bearer_headers);
+		const bearer = keeper_token(account.create_bearer_headers());
 
 		const res = await fetch(
 			`${base_url}/api/fuz_forge/files/roleless_delete.bin?acting=${FOREIGN_ACTOR_UUID}`,
@@ -733,7 +721,7 @@ describe('?meta query leniency (cross-process, both backends)', () => {
 
 	test('meta present with any value (or none, or twice) selects the metadata branch', async () => {
 		const fixture = await setup_test();
-		const bearer = keeper_bearer(fixture);
+		const bearer = keeper_token(fixture.create_bearer_headers());
 		const bytes = new Uint8Array([1, 2, 3]);
 		await seed_meta_file(bearer, bytes);
 
@@ -753,7 +741,7 @@ describe('?meta query leniency (cross-process, both backends)', () => {
 
 	test('a query without meta downloads the bytes', async () => {
 		const fixture = await setup_test();
-		const bearer = keeper_bearer(fixture);
+		const bearer = keeper_token(fixture.create_bearer_headers());
 		const bytes = new Uint8Array([1, 2, 3]);
 		await seed_meta_file(bearer, bytes);
 

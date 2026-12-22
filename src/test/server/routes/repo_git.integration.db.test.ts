@@ -47,7 +47,7 @@ import { spawn_collect, spawn_streaming } from '#lib/server/subprocess.ts';
 import { init_bare_repo, install_hooks } from '#lib/fuz_forge/repo/storage.ts';
 import { repo_cell_path, type RepoCellData } from '#lib/fuz_forge/repo/plan_repo.ts';
 import { hash_hook_secret } from '#lib/server/routes/fuz_forge_repo_cell.ts';
-import { query_cell_create, query_cell_get_by_path } from '@fuzdev/fuz_app/db/cell_queries.ts';
+import { query_cell_get_by_path } from '@fuzdev/fuz_app/db/cell_queries.ts';
 
 import { git } from '../../cross_backend/git_helpers.ts';
 import { describe_db } from '../../db_fixture.ts';
@@ -56,6 +56,7 @@ import {
 	test_audit_sse_deps,
 	test_facts_dir
 } from './fuz_forge_test_helpers.ts';
+import { create_repo_cell_data, seed_repo_cell } from './repo_cell_test_helpers.ts';
 
 const SLUG = 'fuzdev/fuz_app';
 const HOOK_SECRET = 'integration-secret';
@@ -171,21 +172,10 @@ const boot_server = async (get_db: () => Db): Promise<BootedServer> => {
 	// Seed cell + bare repo + hooks pointed at the live server. The cell is
 	// created first so its DB-generated id becomes the on-disk dir name and
 	// the hook scripts' repo id (the new identity model).
-	const deps: QueryDeps = { db: get_db() };
-	const data: RepoCellData = {
-		slug: SLUG,
-		name: 'fuz_app',
-		default_branch: 'main',
-		seed_from: null,
-		seed_completed_at: null,
-		hook_secret_hash: hash_hook_secret(HOOK_SECRET),
-		head_sha: null,
-		last_pushed_at: null,
-		last_pushed_by: null,
-		last_push_username: null
-	};
-	const created = await query_cell_create(deps, { path: repo_cell_path(SLUG), data, kind: 'repo' });
-	const repo_id = created.id;
+	const repo_id = await seed_repo_cell(
+		get_db(),
+		create_repo_cell_data({ slug: SLUG, hook_secret_hash: hash_hook_secret(HOOK_SECRET) })
+	);
 
 	const storage_deps = { ...scoped_runtime, spawn_collect };
 	await init_bare_repo(storage_deps, repo_id);

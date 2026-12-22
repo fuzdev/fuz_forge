@@ -33,8 +33,6 @@ import { Logger } from '@fuzdev/fuz_util/log.ts';
 
 import { FUZ_FORGE_SESSION_COOKIE_NAME } from '#lib/server/routes/account.ts';
 import { create_fuz_forge_app_route_specs } from '#lib/server/routes/fuz_forge_route_specs.ts';
-import { repo_cell_path, type RepoCellData } from '#lib/fuz_forge/repo/plan_repo.ts';
-import { query_cell_create } from '@fuzdev/fuz_app/db/cell_queries.ts';
 import { query_actor_soft_delete } from '@fuzdev/fuz_app/auth/account_queries.ts';
 
 import { describe_db } from '../../db_fixture.ts';
@@ -43,6 +41,7 @@ import {
 	test_audit_sse_deps,
 	test_facts_dir
 } from './fuz_forge_test_helpers.ts';
+import { seed_repo_cell } from './repo_cell_test_helpers.ts';
 
 const SLUG = 'fuzdev/fuz_app';
 
@@ -105,23 +104,6 @@ const build_test_app = async (
  * check, which answers a foreign one with `403` first.
  */
 const ALLOWED_ORIGIN = TEST_ORIGIN;
-
-const seed_repo_cell = async (db: Db): Promise<void> => {
-	const deps: QueryDeps = { db };
-	const data: RepoCellData = {
-		slug: SLUG,
-		name: 'fuz_app',
-		default_branch: 'main',
-		seed_from: null,
-		seed_completed_at: null,
-		hook_secret_hash: 'secret',
-		head_sha: null,
-		last_pushed_at: null,
-		last_pushed_by: null,
-		last_push_username: null
-	};
-	await query_cell_create(deps, { path: repo_cell_path(SLUG), data, kind: 'repo' });
-};
 
 /** Build a Basic auth header from username + password. */
 const basic_header = (username: string, password: string): string =>

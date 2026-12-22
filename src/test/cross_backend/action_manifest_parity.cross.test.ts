@@ -49,16 +49,14 @@ const ACTION_MANIFEST_METHOD_FLOOR = 60;
 
 describe('cross-backend action-manifest parity', () => {
 	test('TS and Rust forge RPC method sets match', async () => {
-		const ts = inject_parity_handles().a;
-		const rust = inject_parity_handles().b;
+		const { a: ts, b: rust } = inject_parity_handles();
 		const [ts_manifest, rust_manifest] = await Promise.all([
 			capture_action_manifest(ts),
 			capture_action_manifest(rust)
 		]);
 		// Loud floor first: two *empty* manifests are trivially equal, so a
 		// backend that lost its mount (or a manifest built before the registry
-		// was assembled) would pass the diff silently. The live surface is 67
-		// methods; the floor sits just under it.
+		// was assembled) would pass the diff silently.
 		assert.ok(
 			ts_manifest.methods.length >= ACTION_MANIFEST_METHOD_FLOOR,
 			`ts manifest has ${ts_manifest.methods.length} methods, expected at least ${ACTION_MANIFEST_METHOD_FLOOR}`

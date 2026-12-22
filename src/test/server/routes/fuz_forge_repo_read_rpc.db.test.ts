@@ -19,46 +19,12 @@ import { ROLE_ADMIN } from '@fuzdev/fuz_app/auth/role_schema.ts';
 import { rpc_call } from '@fuzdev/fuz_app/testing/rpc_helpers.ts';
 import type { TestApp, TestAccount } from '@fuzdev/fuz_app/testing/test_app.ts';
 
-import { repo_cell_path, type RepoCellData } from '#lib/fuz_forge/repo/plan_repo.ts';
+import { repo_cell_path } from '#lib/fuz_forge/repo/plan_repo.ts';
 import { query_cell_create } from '@fuzdev/fuz_app/db/cell_queries.ts';
 
 import { describe_db } from '../../db_fixture.ts';
 import { create_fuz_forge_admin_test_app } from './fuz_forge_test_helpers.ts';
-
-/** A well-formed UUID that no seeded cell uses. */
-const ABSENT_UUID = '99999999-9999-4999-8999-999999999999';
-
-const SAMPLE_DATA = (overrides: Partial<RepoCellData> = {}): RepoCellData => ({
-	slug: 'fuzdev/fuz_app',
-	name: 'fuz_app',
-	default_branch: 'main',
-	seed_from: null,
-	seed_completed_at: null,
-	hook_secret_hash: 'secret-must-not-leak',
-	head_sha: null,
-	last_pushed_at: null,
-	last_pushed_by: null,
-	last_push_username: null,
-	...overrides
-});
-
-/**
- * Seed a repo cell at `repos/<slug>` and return its cell-id UUID (the
- * wire `id`). The slug is the canonical handle, so the cell path derives
- * from `data.slug` directly.
- */
-const seed_repo_cell = async (
-	get_db: () => import('@fuzdev/fuz_app/db/db.ts').Db,
-	data: RepoCellData
-): Promise<string> => {
-	const deps = { db: get_db() };
-	const cell = await query_cell_create(deps, {
-		path: repo_cell_path(data.slug),
-		data,
-		kind: 'repo'
-	});
-	return cell.id;
-};
+import { ABSENT_UUID, create_repo_cell_data, seed_repo_cell } from './repo_cell_test_helpers.ts';
 
 /**
  * Seed a cell with deliberately wrong-shape `data` so we can exercise
@@ -105,8 +71,11 @@ describe_db('fuz_forge_repo_list / fuz_forge_repo_get', (get_db) => {
 		});
 
 		test('returns one entry per cell, omitting hook_secret_hash', async () => {
-			await seed_repo_cell(get_db, SAMPLE_DATA({ head_sha: 'abc123' }));
-			await seed_repo_cell(get_db, SAMPLE_DATA({ slug: 'fuzdev/fuz_css', name: 'fuz_css' }));
+			await seed_repo_cell(get_db(), create_repo_cell_data({ head_sha: 'abc123' }));
+			await seed_repo_cell(
+				get_db(),
+				create_repo_cell_data({ slug: 'fuzdev/fuz_css', name: 'fuz_css' })
+			);
 
 			const res = await rpc_call({
 				app: test_app.app,
@@ -137,7 +106,7 @@ describe_db('fuz_forge_repo_list / fuz_forge_repo_get', (get_db) => {
 		});
 
 		test('skips malformed cells and still returns valid ones', async () => {
-			await seed_repo_cell(get_db, SAMPLE_DATA());
+			await seed_repo_cell(get_db(), create_repo_cell_data());
 			await seed_malformed_repo_cell(get_db, 'bad/repo');
 
 			const res = await rpc_call({
@@ -171,7 +140,7 @@ describe_db('fuz_forge_repo_list / fuz_forge_repo_get', (get_db) => {
 		});
 
 		test('returns the repo when the cell exists', async () => {
-			const cell_id = await seed_repo_cell(get_db, SAMPLE_DATA({ head_sha: 'abc123' }));
+			const cell_id = await seed_repo_cell(get_db(), create_repo_cell_data({ head_sha: 'abc123' }));
 
 			const res = await rpc_call({
 				app: test_app.app,
@@ -193,7 +162,7 @@ describe_db('fuz_forge_repo_list / fuz_forge_repo_get', (get_db) => {
 
 		test('returns 404 when the cell is missing', async () => {
 			// Seed a different cell so one exists, but the requested id doesn't.
-			await seed_repo_cell(get_db, SAMPLE_DATA({ slug: 'other/repo', name: 'repo' }));
+			await seed_repo_cell(get_db(), create_repo_cell_data({ slug: 'other/repo', name: 'repo' }));
 
 			const res = await rpc_call({
 				app: test_app.app,
@@ -221,7 +190,7 @@ describe_db('fuz_forge_repo_list / fuz_forge_repo_get', (get_db) => {
 		});
 
 		test('looks up by slug when slug is provided', async () => {
-			const cell_id = await seed_repo_cell(get_db, SAMPLE_DATA({ head_sha: 'abc123' }));
+			const cell_id = await seed_repo_cell(get_db(), create_repo_cell_data({ head_sha: 'abc123' }));
 
 			const res = await rpc_call({
 				app: test_app.app,
@@ -241,7 +210,7 @@ describe_db('fuz_forge_repo_list / fuz_forge_repo_get', (get_db) => {
 			// Cell is stored at the lowercase slug; request it with a mixed-case
 			// slug. The `RepoSlug` schema folds the input to lowercase, so the
 			// `repos/<slug>` cell-path lookup matches the lowercase-stored cell.
-			const cell_id = await seed_repo_cell(get_db, SAMPLE_DATA({ head_sha: 'abc123' }));
+			const cell_id = await seed_repo_cell(get_db(), create_repo_cell_data({ head_sha: 'abc123' }));
 
 			const res = await rpc_call({
 				app: test_app.app,
@@ -258,7 +227,7 @@ describe_db('fuz_forge_repo_list / fuz_forge_repo_get', (get_db) => {
 		});
 
 		test('returns 404 when slug does not match any cell', async () => {
-			await seed_repo_cell(get_db, SAMPLE_DATA());
+			await seed_repo_cell(get_db(), create_repo_cell_data());
 
 			const res = await rpc_call({
 				app: test_app.app,
@@ -296,9 +265,15 @@ describe_db('fuz_forge_repo_list / fuz_forge_repo_get', (get_db) => {
 
 	describe('fuz_forge_repo_list filters', () => {
 		test('slug_prefix filters to slugs starting with the prefix', async () => {
-			await seed_repo_cell(get_db, SAMPLE_DATA({ slug: 'fuzdev/fuz_app', name: 'fuz_app' }));
-			await seed_repo_cell(get_db, SAMPLE_DATA({ slug: 'fuzdev/fuz_css', name: 'fuz_css' }));
-			await seed_repo_cell(get_db, SAMPLE_DATA({ slug: 'other/repo', name: 'repo' }));
+			await seed_repo_cell(
+				get_db(),
+				create_repo_cell_data({ slug: 'fuzdev/fuz_app', name: 'fuz_app' })
+			);
+			await seed_repo_cell(
+				get_db(),
+				create_repo_cell_data({ slug: 'fuzdev/fuz_css', name: 'fuz_css' })
+			);
+			await seed_repo_cell(get_db(), create_repo_cell_data({ slug: 'other/repo', name: 'repo' }));
 
 			const res = await rpc_call({
 				app: test_app.app,
@@ -315,9 +290,15 @@ describe_db('fuz_forge_repo_list / fuz_forge_repo_get', (get_db) => {
 		});
 
 		test('slug_prefix is case-sensitive (mixed-case prefix matches nothing)', async () => {
-			await seed_repo_cell(get_db, SAMPLE_DATA({ slug: 'fuzdev/fuz_app', name: 'fuz_app' }));
-			await seed_repo_cell(get_db, SAMPLE_DATA({ slug: 'fuzdev/fuz_css', name: 'fuz_css' }));
-			await seed_repo_cell(get_db, SAMPLE_DATA({ slug: 'other/repo', name: 'repo' }));
+			await seed_repo_cell(
+				get_db(),
+				create_repo_cell_data({ slug: 'fuzdev/fuz_app', name: 'fuz_app' })
+			);
+			await seed_repo_cell(
+				get_db(),
+				create_repo_cell_data({ slug: 'fuzdev/fuz_css', name: 'fuz_css' })
+			);
+			await seed_repo_cell(get_db(), create_repo_cell_data({ slug: 'other/repo', name: 'repo' }));
 
 			const res = await rpc_call({
 				app: test_app.app,
@@ -338,17 +319,17 @@ describe_db('fuz_forge_repo_list / fuz_forge_repo_get', (get_db) => {
 			const old_push = '2026-01-01T00:00:00Z';
 			const recent_push = '2026-05-01T00:00:00Z';
 			await seed_repo_cell(
-				get_db,
-				SAMPLE_DATA({ slug: 'org/old', name: 'old', last_pushed_at: old_push })
+				get_db(),
+				create_repo_cell_data({ slug: 'org/old', name: 'old', last_pushed_at: old_push })
 			);
 			await seed_repo_cell(
-				get_db,
-				SAMPLE_DATA({ slug: 'org/recent', name: 'recent', last_pushed_at: recent_push })
+				get_db(),
+				create_repo_cell_data({ slug: 'org/recent', name: 'recent', last_pushed_at: recent_push })
 			);
 			// A repo that's never been pushed — should be excluded when `since` is set.
 			await seed_repo_cell(
-				get_db,
-				SAMPLE_DATA({ slug: 'org/never', name: 'never', last_pushed_at: null })
+				get_db(),
+				create_repo_cell_data({ slug: 'org/never', name: 'never', last_pushed_at: null })
 			);
 
 			const res = await rpc_call({
@@ -366,16 +347,28 @@ describe_db('fuz_forge_repo_list / fuz_forge_repo_get', (get_db) => {
 
 		test('slug_prefix and since combine', async () => {
 			await seed_repo_cell(
-				get_db,
-				SAMPLE_DATA({ slug: 'fuzdev/a', name: 'a', last_pushed_at: '2026-05-01T00:00:00Z' })
+				get_db(),
+				create_repo_cell_data({
+					slug: 'fuzdev/a',
+					name: 'a',
+					last_pushed_at: '2026-05-01T00:00:00Z'
+				})
 			);
 			await seed_repo_cell(
-				get_db,
-				SAMPLE_DATA({ slug: 'fuzdev/b', name: 'b', last_pushed_at: '2026-01-01T00:00:00Z' })
+				get_db(),
+				create_repo_cell_data({
+					slug: 'fuzdev/b',
+					name: 'b',
+					last_pushed_at: '2026-01-01T00:00:00Z'
+				})
 			);
 			await seed_repo_cell(
-				get_db,
-				SAMPLE_DATA({ slug: 'other/c', name: 'c', last_pushed_at: '2026-05-01T00:00:00Z' })
+				get_db(),
+				create_repo_cell_data({
+					slug: 'other/c',
+					name: 'c',
+					last_pushed_at: '2026-05-01T00:00:00Z'
+				})
 			);
 
 			const res = await rpc_call({

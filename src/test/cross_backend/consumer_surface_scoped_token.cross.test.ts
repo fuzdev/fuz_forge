@@ -58,9 +58,9 @@ import { assert, test, describe } from 'vitest';
 import { inject_backend_handle } from '@fuzdev/fuz_app/testing/cross_backend/provided_context.ts';
 import { mint_narrowed_api_token } from '@fuzdev/fuz_app/testing/cross_backend/narrowed_api_token.ts';
 import { default_cross_process_setup } from '@fuzdev/fuz_app/testing/cross_backend/setup.ts';
-import { rpc_call } from '@fuzdev/fuz_app/testing/rpc_helpers.ts';
 
 import { mint_spine_full_token, scoped_token_surface_denial_body } from './scoped_token_mint.ts';
+import { create_repo, info_refs_url, basic_header } from './git_helpers.ts';
 
 const handle = inject_backend_handle();
 const setup_test = default_cross_process_setup(handle);
@@ -125,28 +125,9 @@ const request_git_with_token = async (
 	url: string
 ): Promise<{ status: number; body: string }> => {
 	const res = await fetch(url, {
-		headers: { Authorization: `Basic ${btoa(`git:${token}`)}` }
+		headers: { Authorization: basic_header('git', token) }
 	});
 	return { status: res.status, body: await res.text() };
-};
-
-/** The fetch advertisement for `<slug>.git`, served by both backends. */
-const info_refs_url = (slug: string): string =>
-	`${base_url}/${slug}.git/info/refs?service=git-upload-pack`;
-
-/** Create a forge-hosted repo over the keeper session. */
-const create_repo = async (
-	fixture: Awaited<ReturnType<typeof setup_test>>,
-	slug: string
-): Promise<void> => {
-	const created = await rpc_call({
-		app: fixture.transport,
-		path: rpc_path,
-		method: 'fuz_forge_repo_create',
-		params: { slug, default_branch: 'main' },
-		headers: fixture.create_session_headers()
-	});
-	assert.isTrue(created.ok, `create ${slug} failed: ${JSON.stringify(created)}`);
 };
 
 describe('consumer non-RPC surfaces refuse a narrowed token (cross-process, both backends)', () => {
@@ -183,14 +164,20 @@ describe('consumer non-RPC surfaces refuse a narrowed token (cross-process, both
 			methods: [ADMITTED_METHOD],
 			name: 'git http reject probe'
 		});
-		const refused = await request_git_with_token(token, info_refs_url(slug));
+		const refused = await request_git_with_token(
+			token,
+			info_refs_url(base_url, slug, 'git-upload-pack')
+		);
 		assert.strictEqual(refused.status, 401, 'a narrowed token must not reach git smart-HTTP');
 
 		// The positive control that makes the refusal mean something: a full token
 		// minted the same way, on the same repo, reaches the advertisement. So the
 		// 401 above is the scope gate and not the repo, the role, or the channel.
 		const { token: full } = await mint_spine_full_token(fixture, 'git http positive control');
-		const admitted = await request_git_with_token(full, info_refs_url(slug));
+		const admitted = await request_git_with_token(
+			full,
+			info_refs_url(base_url, slug, 'git-upload-pack')
+		);
 		assert.strictEqual(
 			admitted.status,
 			200,
@@ -201,7 +188,10 @@ describe('consumer non-RPC surfaces refuse a narrowed token (cross-process, both
 		// other failure on this route, so a prober cannot tell "your token is
 		// narrowed" from "no such repo". Asserting the sameness is the contract —
 		// asserting a distinct shape would assert the leak.
-		const unauthenticated = await request_git_with_token('not-a-real-token', info_refs_url(slug));
+		const unauthenticated = await request_git_with_token(
+			'not-a-real-token',
+			info_refs_url(base_url, slug, 'git-upload-pack')
+		);
 		assert.strictEqual(refused.status, unauthenticated.status);
 		assert.strictEqual(refused.body, unauthenticated.body);
 	});

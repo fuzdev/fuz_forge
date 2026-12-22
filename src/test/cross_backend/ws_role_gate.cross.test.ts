@@ -32,10 +32,7 @@
  * negative cases assert on a plain HTTP response and need no WS client. The
  * admitted control is the same request observed reaching `101`. All of them go
  * through one `probe_ws_upgrade` helper so the outcomes are the same code path
- * with the same headers, differing only in which credential rides along. The
- * request is built with `node:http` because undici's `fetch` forbids
- * client-set `Connection`/`Upgrade` headers (`InvalidArgumentError: invalid
- * upgrade header`) — the same reason `ws_scoped_token.cross.test.ts` uses it.
+ * with the same headers, differing only in which credential rides along.
  *
  * Denial bodies are pinned exactly (`deepStrictEqual` on the parsed body plus
  * the status and content type) against the TS spine's `require_auth` 401 and
@@ -54,25 +51,15 @@
  * @module
  */
 
-import { request as http_request } from 'node:http';
-
 import { assert, describe } from 'vitest';
 import { inject_backend_handle } from '@fuzdev/fuz_app/testing/cross_backend/provided_context.ts';
 import { default_cross_process_setup } from '@fuzdev/fuz_app/testing/cross_backend/setup.ts';
 import { test_if } from '@fuzdev/fuz_app/testing/cross_backend/capabilities.ts';
 import { ROLE_ADMIN } from '@fuzdev/fuz_app/auth/role_schema.ts';
-import { RAW_WS_UPGRADE_HEADERS } from '@fuzdev/fuz_app/testing/transports/ws_raw_client.ts';
+
+import { probe_ws_upgrade, to_refusal } from './ws_helpers.ts';
 
 const handle = inject_backend_handle();
-
-/**
- * Upper bound on one upgrade probe. A gate that neither answers nor upgrades
- * is the failure this suite exists to catch, and without a bound it surfaces as
- * vitest's bare "test timed out" with no clue which request hung — so the
- * helper fails with its own message instead. Well clear of the handful of
- * milliseconds a local upgrade takes, well under the 5 s default.
- */
-const UPGRADE_PROBE_TIMEOUT = 4_000;
 
 // The keeper holds `admin` for the control case without any wiring:
 // `_testing_reset` seeds it `[ROLE_KEEPER, ROLE_ADMIN]`, and
@@ -82,98 +69,8 @@ const UPGRADE_PROBE_TIMEOUT = 4_000;
 // the `extra_accounts` cradle is the bypass for roles that aren't grantable at
 // runtime, and "no roles at all" is the one shape signup already produces.
 const setup_test = default_cross_process_setup(handle);
-const { base_url, ws_path, capabilities } = handle.config;
-
-/** Outcome of an upgrade attempt: admitted (`101`) or refused with a body. */
-type UpgradeOutcome =
-	| { upgraded: true }
-	| { upgraded: false; status: number; content_type: string | undefined; body: unknown };
-
-/**
- * The refusal outcome a case expects: `status` with the JSON `body` where the
- * backend sends a refused upgrade's body, else `status` with no content type
- * and an empty body.
- */
-const to_refusal = (status: number, body: unknown): UpgradeOutcome =>
-	capabilities.ws_refusal_body
-		? { upgraded: false, status, content_type: 'application/json', body }
-		: { upgraded: false, status, content_type: 'application/json', body: '' };
-
-/**
- * Attempt a WebSocket upgrade carrying `auth_headers`.
- *
- * `origin` is explicit rather than defaulted because it selects the credential
- * channel: a session cookie is the browser channel and must carry an
- * allowlisted `Origin`, while a bearer token must carry **none** (the auth
- * middleware discards bearer credentials when an Origin/Referer is present, so
- * the token has to look like a non-browser caller to be seen at all).
- *
- * Resolves `{upgraded: true}` on `101` — the socket is destroyed immediately,
- * the control only needs to know the gate admitted it — or the refusal's
- * status, content type, and parsed JSON body.
- */
-const probe_ws_upgrade = (options: {
-	auth_headers: Record<string, string>;
-	origin: string | null;
-}): Promise<UpgradeOutcome> =>
-	new Promise((resolve, reject) => {
-		const { auth_headers, origin } = options;
-		const url = new URL(`${base_url}${ws_path}`);
-		const req = http_request(
-			{
-				hostname: url.hostname,
-				port: url.port,
-				path: url.pathname,
-				method: 'GET',
-				headers: {
-					...auth_headers,
-					...(origin === null ? {} : { Origin: origin }),
-					...RAW_WS_UPGRADE_HEADERS
-				}
-			},
-			(res) => {
-				const chunks: Array<Buffer> = [];
-				res.on('data', (chunk: Buffer) => chunks.push(chunk));
-				res.on('end', () => {
-					const raw = Buffer.concat(chunks).toString('utf8');
-					let body: unknown;
-					try {
-						body = JSON.parse(raw);
-					} catch {
-						body = raw;
-					}
-					settle({
-						upgraded: false,
-						status: res.statusCode ?? 0,
-						content_type: res.headers['content-type'],
-						body
-					});
-				});
-			}
-		);
-		const timer = setTimeout(() => {
-			req.destroy();
-			reject(
-				new Error(
-					`WS upgrade probe to ${url.pathname} neither answered nor upgraded within ` +
-						`${UPGRADE_PROBE_TIMEOUT}ms`
-				)
-			);
-		}, UPGRADE_PROBE_TIMEOUT);
-		const settle = (outcome: UpgradeOutcome): void => {
-			clearTimeout(timer);
-			resolve(outcome);
-		};
-		req.on('upgrade', (_res, socket) => {
-			socket.destroy();
-			settle({ upgraded: true });
-		});
-		req.on('error', (error) => {
-			clearTimeout(timer);
-			reject(error);
-		});
-		req.end();
-	});
+const { config } = handle;
+const { base_url, capabilities } = config;
 
 describe('admin role gate on the WS upgrade (cross-process, both backends)', () => {
 	test_if(
@@ -185,9 +82,12 @@ describe('admin role gate on the WS upgrade (cross-process, both backends)', () 
 			// be what makes this 401.
 			await setup_test();
 
-			const outcome = await probe_ws_upgrade({ auth_headers: {}, origin: base_url });
+			const outcome = await probe_ws_upgrade(config, { auth_headers: {}, origin: base_url });
 
-			assert.deepStrictEqual(outcome, to_refusal(401, { error: 'authentication_required' }));
+			assert.deepStrictEqual(
+				outcome,
+				to_refusal(config, 401, { error: 'authentication_required' })
+			);
 		}
 	);
 
@@ -198,14 +98,14 @@ describe('admin role gate on the WS upgrade (cross-process, both backends)', () 
 			const fixture = await setup_test();
 			const non_admin = await fixture.create_account();
 
-			const outcome = await probe_ws_upgrade({
+			const outcome = await probe_ws_upgrade(config, {
 				auth_headers: non_admin.create_session_headers(),
 				origin: base_url
 			});
 
 			assert.deepStrictEqual(
 				outcome,
-				to_refusal(403, { error: 'insufficient_permissions', required_roles: [ROLE_ADMIN] })
+				to_refusal(config, 403, { error: 'insufficient_permissions', required_roles: [ROLE_ADMIN] })
 			);
 		}
 	);
@@ -220,14 +120,14 @@ describe('admin role gate on the WS upgrade (cross-process, both backends)', () 
 		const fixture = await setup_test();
 		const non_admin = await fixture.create_account();
 
-		const outcome = await probe_ws_upgrade({
+		const outcome = await probe_ws_upgrade(config, {
 			auth_headers: non_admin.create_bearer_headers(),
 			origin: null
 		});
 
 		assert.deepStrictEqual(
 			outcome,
-			to_refusal(403, { error: 'insufficient_permissions', required_roles: [ROLE_ADMIN] })
+			to_refusal(config, 403, { error: 'insufficient_permissions', required_roles: [ROLE_ADMIN] })
 		);
 	});
 
@@ -239,7 +139,7 @@ describe('admin role gate on the WS upgrade (cross-process, both backends)', () 
 
 		// `FetchTransport.cookies()` yields bare `name=value` heads, so joining
 		// them is already a `Cookie` header value.
-		const outcome = await probe_ws_upgrade({
+		const outcome = await probe_ws_upgrade(config, {
 			auth_headers: { cookie: fixture.transport.cookies().join('; ') },
 			origin: base_url
 		});

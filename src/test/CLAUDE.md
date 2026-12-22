@@ -3,7 +3,7 @@
 > Tests run in vitest (Node.js)
 
 The TS reference server runs on **Node**; its tests run in **vitest**, with
-`RuntimeDeps` (from `@fuzdev/fuz_app`) mocked by `runtime_mock.ts`. The `fuzf` client is Rust, tested in `crates/fuz_forge/`.
+`RuntimeDeps` (from `@fuzdev/fuz_app`) mocked by fuz_app's `create_mock_runtime`. The `fuzf` client is Rust, tested in `crates/fuz_forge/`.
 
 Tests mirror `src/lib/` (per the
 [fuz-stack skill](https://docs.fuz.dev/skills/fuz-stack)); vitest auto-discovers new
@@ -15,7 +15,6 @@ its readers are (§ Route / RPC Integration Tests).
 ```
 src/test/
 ├── CLAUDE.md                           # this file
-├── runtime_mock.ts                     # RuntimeDeps mock
 ├── capture_console.ts                  # collects the release flow's console output
 ├── db_fixture.ts                       # describe_db + db_factories (pglet-wasm, + Postgres opt-in)
 ├── unit_db_guard.ts                    # unit project setup: a misnamed DB test fails naming the `.db.test.ts` fix
@@ -549,23 +548,15 @@ base config, so the two sets differ slightly: `src/test/fixtures/` is in the
 project but ESLint-ignored by the shared preset. Neither zap config is format-checked —
 `gro format`'s root list does not name them.
 
-## RuntimeDeps Mock (`runtime_mock.ts`)
+## RuntimeDeps Mock
 
-Wraps `create_mock_runtime` from `@fuzdev/fuz_app/runtime/mock.ts` with the
-`MockFuzForgeRuntime` type alias. `env_get` reads `mock_env`, `exit` records
-`exit_calls` and throws `MockExitError`, and `stat` / `read_file` /
-`write_file` use `mock_fs` / `mock_dirs`. The runtime runs no programs: a flow
-that does takes each as its own handle (the setup flows' `createdb` /
-`dropdb`), faked with fuz_app's `create_mock_program` /
+`create_mock_runtime` from `@fuzdev/fuz_app/runtime/mock.ts`: `env_get` reads
+`mock_env`, `exit` records `exit_calls` and throws `MockExitError`, and `stat` /
+`read_file` / `write_file` use `mock_fs` / `mock_dirs`. The runtime runs no
+programs: a flow that does takes each as its own handle (the setup flows'
+`createdb` / `dropdb`), faked with fuz_app's `create_mock_program` /
 `create_mock_program_factory`, while a test that runs `git` itself uses the
 `git` runner in `cross_backend/git_helpers.ts`.
-
-```typescript
-import {create_mock_runtime, type MockFuzForgeRuntime} from '../../runtime_mock.ts';
-
-let runtime: MockFuzForgeRuntime;
-beforeEach(() => { runtime = create_mock_runtime(); });
-```
 
 ## Database Testing (`db_fixture.ts`)
 
@@ -662,25 +653,27 @@ test('derived updates', () => {
 - `server/routes/fuz_forge_test_helpers.ts` — the test-app factories: wraps
   `create_test_app` with `FUZ_FORGE_SESSION_COOKIE_NAME` and the forge's route/RPC
   factories.
+- `server/routes/repo_cell_test_helpers.ts` — a repo cell seeded straight into the
+  database, and a fake `spawn_collect` standing in for `git`.
 - `server/routes/scoped_token_helpers.ts` — scoped-token coverage.
 - `server/routes/auth_attack_surface_helpers.ts` — the attack-surface suites'
   app-surface spec. Also read by the token-surface census and the cross spine
   suites (`spine_suites.cross.test.ts`), and correctly stays put: the spec
   belongs with the attack-surface suites.
-- `cross_backend/{git_helpers,rpc_helpers,scoped_token_mint}.ts`
-  — git repo builders; the JSON-RPC helpers (`post_rpc_session`,
+- `cross_backend/{git_helpers,rpc_helpers,scoped_token_mint,ws_helpers}.ts`
+  — git repo builders, the forge's repo create and Basic-auth pieces; the WebSocket
+  upgrade probe; the JSON-RPC helpers (`post_rpc_session`,
   `post_rpc_bearer`, the `get_rpc` pair, and the shared error-code aliases and
   probe ids the strictness suites read); the forge's scoped-token mints. The
   spine's own pieces come from fuz_app: the RPC path (`SPINE_RPC_PATH`), the
   narrowed-token mint (`mint_narrowed_api_token`) and the second-precision
   timestamp assertion (`assert_iso8601_seconds`). Only `cross_backend/` reads
-  the last two local files (the bare `rpc_helpers` basename also names an upstream
+  `scoped_token_mint.ts` and `rpc_helpers.ts` (the bare `rpc_helpers` basename also names an upstream
   `@fuzdev/fuz_app/testing` module, which many suites read); `git_helpers.ts`
   also supplies the `git` runner `git_upstream_server.ts` builds with.
 - `git_upstream_server.ts` sits at the test root: a git origin standing in for
   the world outside the forge is a domain fixture no single test domain owns,
-  not a cross-suite helper. `runtime_mock.ts` is at the root for the same
-  kind of reason — a `RuntimeDeps` mock belongs to no suite.
+  not a cross-suite helper.
 
 For parameterized cases, assertions, jsdom, `assert_rejects`, mock naming, and
 the other shared conventions see the [fuz-stack skill](https://docs.fuz.dev/skills/fuz-stack)'s `testing-patterns.md`.

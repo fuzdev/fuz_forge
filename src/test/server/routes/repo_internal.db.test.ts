@@ -35,6 +35,7 @@ import {
 	test_file_route_deps,
 	test_facts_dir
 } from './fuz_forge_test_helpers.ts';
+import { ABSENT_UUID, create_repo_cell_data, seed_repo_cell } from './repo_cell_test_helpers.ts';
 
 interface BroadcastCall {
 	method: string;
@@ -115,35 +116,24 @@ const build_test_app = async (get_db: () => Db, options: { connection_ip?: strin
 
 const HOOK_SECRET = 'secret-1234';
 const SLUG = 'fuzdev/fuz_app';
-/** A well-formed UUID that no seeded cell uses — exercises the lookup-miss path. */
-const ABSENT_UUID = '99999999-9999-4999-8999-999999999999';
 
 /**
- * Seed a repo cell directly so we don't need to apply a full config.
- * Returns the cell-id UUID — the hook callbacks (`repo_id`) key on it,
- * not on the slug or the `repos/<slug>` cell path.
+ * Seed `SLUG`'s repo cell, its hooks' secret `HOOK_SECRET`. Returns the cell id,
+ * which the hook callbacks (`repo_id`) key on, not the slug or the cell's path.
  */
-const seed_repo_cell = async (
+const seed_hooked_repo_cell = async (
 	db: Db,
 	overrides: Partial<RepoCellData> = {}
-): Promise<{ cell_id: string }> => {
-	const deps: QueryDeps = { db };
-	const data: RepoCellData = {
-		slug: SLUG,
-		name: 'fuz_app',
-		default_branch: 'main',
-		seed_from: null,
-		seed_completed_at: null,
-		hook_secret_hash: hash_hook_secret(HOOK_SECRET),
-		head_sha: null,
-		last_pushed_at: null,
-		last_pushed_by: null,
-		last_push_username: null,
-		...overrides
-	};
-	const cell = await query_cell_create(deps, { path: repo_cell_path(SLUG), data, kind: 'repo' });
-	return { cell_id: cell.id };
-};
+): Promise<{ cell_id: string }> => ({
+	cell_id: await seed_repo_cell(
+		db,
+		create_repo_cell_data({
+			slug: SLUG,
+			hook_secret_hash: hash_hook_secret(HOOK_SECRET),
+			...overrides
+		})
+	)
+});
 
 /** A required repo-cell field `seed_partial_repo_cell` can drop. */
 type RequiredRepoCellField = 'slug' | 'name' | 'default_branch' | 'hook_secret_hash';
@@ -153,7 +143,7 @@ type OptionalRepoCellField = 'seed_from' | 'head_sha' | 'last_pushed_at' | 'last
 
 /**
  * Seed a repo cell whose `data` is missing one required field, to exercise
- * `narrow_repo_cell_data`'s null-on-missing through the route. `seed_repo_cell`
+ * `narrow_repo_cell_data`'s null-on-missing through the route. `seed_hooked_repo_cell`
  * can't express this — its overrides can only replace values, not delete keys.
  * Each cell takes its own slug so several can coexist under the globally
  * unique `cell.path` index.
@@ -253,7 +243,7 @@ describe_db('repo internal callback routes', (get_db) => {
 	describe('POST /internal/repo-receive-callback', () => {
 		test('happy path: updates cell head_sha + last_pushed_* and emits broadcast', async () => {
 			const { test_app, broadcast } = await build_test_app(get_db);
-			const { cell_id } = await seed_repo_cell(get_db());
+			const { cell_id } = await seed_hooked_repo_cell(get_db());
 
 			const res = await post_callback(test_app, sample_body(cell_id));
 			assert.strictEqual(res.status, 200);
@@ -310,7 +300,7 @@ describe_db('repo internal callback routes', (get_db) => {
 
 		test('non-default-branch push leaves head_sha unchanged', async () => {
 			const { test_app, broadcast } = await build_test_app(get_db);
-			const { cell_id } = await seed_repo_cell(get_db(), { head_sha: 'previous_sha' });
+			const { cell_id } = await seed_hooked_repo_cell(get_db(), { head_sha: 'previous_sha' });
 
 			const res = await post_callback(test_app, {
 				...sample_body(cell_id),
@@ -337,7 +327,7 @@ describe_db('repo internal callback routes', (get_db) => {
 			// body holds it to `is_full_sha` (the zero id of a delete included).
 			// The Rust twin refuses the same set (`updates_are_valid`).
 			const { test_app, broadcast } = await build_test_app(get_db);
-			const { cell_id } = await seed_repo_cell(get_db(), { head_sha: 'previous_sha' });
+			const { cell_id } = await seed_hooked_repo_cell(get_db(), { head_sha: 'previous_sha' });
 			for (const bad of ['abc123', 'A'.repeat(40), 'a'.repeat(64), '', `${'a'.repeat(40)} `]) {
 				const res = await post_callback(test_app, {
 					...sample_body(cell_id),
@@ -354,14 +344,14 @@ describe_db('repo internal callback routes', (get_db) => {
 			// A cell holding the plaintext as its `hook_secret_hash` refuses the
 			// plaintext: the compare is digest against digest.
 			const { test_app } = await build_test_app(get_db);
-			const { cell_id } = await seed_repo_cell(get_db(), { hook_secret_hash: HOOK_SECRET });
+			const { cell_id } = await seed_hooked_repo_cell(get_db(), { hook_secret_hash: HOOK_SECRET });
 			const res = await post_callback(test_app, sample_body(cell_id));
 			assert.strictEqual(res.status, 401);
 		});
 
 		test('default-branch deletion sets head_sha to null', async () => {
 			const { test_app } = await build_test_app(get_db);
-			const { cell_id } = await seed_repo_cell(get_db(), { head_sha: 'previous_sha' });
+			const { cell_id } = await seed_hooked_repo_cell(get_db(), { head_sha: 'previous_sha' });
 
 			const res = await post_callback(test_app, {
 				...sample_body(cell_id),
@@ -387,7 +377,7 @@ describe_db('repo internal callback routes', (get_db) => {
 			const { test_app, broadcast } = await build_test_app(get_db, {
 				connection_ip: '1.2.3.4'
 			});
-			const { cell_id } = await seed_repo_cell(get_db());
+			const { cell_id } = await seed_hooked_repo_cell(get_db());
 
 			const res = await post_callback(test_app, sample_body(cell_id));
 			assert.strictEqual(res.status, 401);
@@ -402,7 +392,7 @@ describe_db('repo internal callback routes', (get_db) => {
 			const { test_app, broadcast } = await build_test_app(get_db, {
 				connection_ip: '203.0.113.5'
 			});
-			const { cell_id } = await seed_repo_cell(get_db());
+			const { cell_id } = await seed_hooked_repo_cell(get_db());
 
 			const res = await post_callback(test_app, sample_body(cell_id), {
 				'X-Forwarded-For': '127.0.0.1'
@@ -419,7 +409,7 @@ describe_db('repo internal callback routes', (get_db) => {
 			const { test_app, broadcast } = await build_test_app(get_db, {
 				connection_ip: '203.0.113.5'
 			});
-			await seed_repo_cell(get_db());
+			await seed_hooked_repo_cell(get_db());
 
 			const res = await post_callback(test_app, {});
 			assert.strictEqual(res.status, 401);
@@ -435,7 +425,7 @@ describe_db('repo internal callback routes', (get_db) => {
 			// runs in-handler post-auth-precheck, so its failure mode is
 			// indistinguishable from "wrong secret" / "unknown repo".
 			const { test_app, broadcast } = await build_test_app(get_db);
-			await seed_repo_cell(get_db());
+			await seed_hooked_repo_cell(get_db());
 
 			const res = await post_callback(test_app, {});
 			assert.strictEqual(res.status, 401);
@@ -447,7 +437,7 @@ describe_db('repo internal callback routes', (get_db) => {
 
 		test('non-JSON body from loopback returns 401 (no JSON parse leak)', async () => {
 			const { test_app, broadcast } = await build_test_app(get_db);
-			await seed_repo_cell(get_db());
+			await seed_hooked_repo_cell(get_db());
 
 			const res = await test_app.app.request('/internal/repo-receive-callback', {
 				method: 'POST',
@@ -464,7 +454,7 @@ describe_db('repo internal callback routes', (get_db) => {
 
 		test('Origin header rejected with 401', async () => {
 			const { test_app, broadcast } = await build_test_app(get_db);
-			const { cell_id } = await seed_repo_cell(get_db());
+			const { cell_id } = await seed_hooked_repo_cell(get_db());
 
 			const res = await post_callback(test_app, sample_body(cell_id), {
 				Origin: 'http://evil.example'
@@ -475,7 +465,7 @@ describe_db('repo internal callback routes', (get_db) => {
 
 		test('Referer header rejected with 401', async () => {
 			const { test_app } = await build_test_app(get_db);
-			const { cell_id } = await seed_repo_cell(get_db());
+			const { cell_id } = await seed_hooked_repo_cell(get_db());
 
 			const res = await post_callback(test_app, sample_body(cell_id), {
 				Referer: 'http://evil.example/page'
@@ -485,7 +475,7 @@ describe_db('repo internal callback routes', (get_db) => {
 
 		test('missing X-FuzForge-Repo-Secret rejected with 401', async () => {
 			const { test_app } = await build_test_app(get_db);
-			const { cell_id } = await seed_repo_cell(get_db());
+			const { cell_id } = await seed_hooked_repo_cell(get_db());
 
 			const res = await test_app.app.request('/internal/repo-receive-callback', {
 				method: 'POST',
@@ -497,7 +487,7 @@ describe_db('repo internal callback routes', (get_db) => {
 
 		test('wrong secret rejected with 401', async () => {
 			const { test_app, broadcast } = await build_test_app(get_db);
-			const { cell_id } = await seed_repo_cell(get_db());
+			const { cell_id } = await seed_hooked_repo_cell(get_db());
 
 			const res = await post_callback(test_app, sample_body(cell_id), {
 				'X-FuzForge-Repo-Secret': 'wrong-secret'
@@ -512,7 +502,7 @@ describe_db('repo internal callback routes', (get_db) => {
 			// the schema. Twin of the Rust `#[serde(deny_unknown_fields)]` on
 			// `RepoReceiveCallbackBody` / `RefUpdate` (`internal_routes.rs`).
 			const { test_app, broadcast } = await build_test_app(get_db);
-			const { cell_id } = await seed_repo_cell(get_db());
+			const { cell_id } = await seed_hooked_repo_cell(get_db());
 
 			const top_level = await post_callback(test_app, {
 				...sample_body(cell_id),
@@ -536,7 +526,7 @@ describe_db('repo internal callback routes', (get_db) => {
 			// `RequiredNullable` newtype, since serde fills a missing `Option`
 			// field with `None`.
 			const { test_app, broadcast } = await build_test_app(get_db);
-			const { cell_id } = await seed_repo_cell(get_db());
+			const { cell_id } = await seed_hooked_repo_cell(get_db());
 
 			for (const key of ['pushed_by', 'push_username'] as const) {
 				const body: Record<string, unknown> = { ...sample_body(cell_id) };
@@ -593,7 +583,7 @@ describe_db('repo internal callback routes', (get_db) => {
 
 		test('unknown repo_id rejected with 401 (no enumeration distinction)', async () => {
 			const { test_app, broadcast } = await build_test_app(get_db);
-			await seed_repo_cell(get_db());
+			await seed_hooked_repo_cell(get_db());
 
 			const res = await post_callback(test_app, sample_body(ABSENT_UUID));
 			assert.strictEqual(res.status, 401);
@@ -604,7 +594,7 @@ describe_db('repo internal callback routes', (get_db) => {
 			// the body admits any non-empty string; the `RepoId` guard turns the rest
 			// into the bare 401 rather than a Postgres uuid-cast error
 			const { test_app, broadcast } = await build_test_app(get_db);
-			await seed_repo_cell(get_db());
+			await seed_hooked_repo_cell(get_db());
 			for (const repo_id of ['not-a-uuid', 'org/repo', ABSENT_UUID.replaceAll('-', '')]) {
 				const res = await post_callback(test_app, sample_body(repo_id));
 				assert.strictEqual(res.status, 401, JSON.stringify(repo_id));
@@ -616,7 +606,7 @@ describe_db('repo internal callback routes', (get_db) => {
 	describe('GET /internal/repo-config/:id', () => {
 		test('happy path: returns {default_branch}', async () => {
 			const { test_app } = await build_test_app(get_db);
-			const { cell_id } = await seed_repo_cell(get_db(), { default_branch: 'trunk' });
+			const { cell_id } = await seed_hooked_repo_cell(get_db(), { default_branch: 'trunk' });
 
 			const res = await get_config(test_app, cell_id);
 			assert.strictEqual(res.status, 200);
@@ -625,7 +615,7 @@ describe_db('repo internal callback routes', (get_db) => {
 
 		test('non-loopback connection rejected with 401', async () => {
 			const { test_app } = await build_test_app(get_db, { connection_ip: '1.2.3.4' });
-			const { cell_id } = await seed_repo_cell(get_db());
+			const { cell_id } = await seed_hooked_repo_cell(get_db());
 
 			const res = await get_config(test_app, cell_id);
 			assert.strictEqual(res.status, 401);
@@ -633,7 +623,7 @@ describe_db('repo internal callback routes', (get_db) => {
 
 		test('XFF cannot fake loopback when connection is non-loopback', async () => {
 			const { test_app } = await build_test_app(get_db, { connection_ip: '203.0.113.5' });
-			const { cell_id } = await seed_repo_cell(get_db());
+			const { cell_id } = await seed_hooked_repo_cell(get_db());
 
 			const res = await get_config(test_app, cell_id, {
 				'X-Forwarded-For': '127.0.0.1'
@@ -643,7 +633,7 @@ describe_db('repo internal callback routes', (get_db) => {
 
 		test('missing secret rejected with 401', async () => {
 			const { test_app } = await build_test_app(get_db);
-			const { cell_id } = await seed_repo_cell(get_db());
+			const { cell_id } = await seed_hooked_repo_cell(get_db());
 
 			const res = await test_app.app.request(`/internal/repo-config/${cell_id}`, {
 				method: 'GET'
@@ -653,7 +643,7 @@ describe_db('repo internal callback routes', (get_db) => {
 
 		test('wrong secret rejected with 401', async () => {
 			const { test_app } = await build_test_app(get_db);
-			const { cell_id } = await seed_repo_cell(get_db());
+			const { cell_id } = await seed_hooked_repo_cell(get_db());
 
 			const res = await get_config(test_app, cell_id, {
 				'X-FuzForge-Repo-Secret': 'wrong'
@@ -663,7 +653,7 @@ describe_db('repo internal callback routes', (get_db) => {
 
 		test('unknown repo_id rejected with 401', async () => {
 			const { test_app } = await build_test_app(get_db);
-			await seed_repo_cell(get_db());
+			await seed_hooked_repo_cell(get_db());
 
 			const res = await get_config(test_app, ABSENT_UUID);
 			assert.strictEqual(res.status, 401);
@@ -680,18 +670,10 @@ describe_db('repo internal callback routes', (get_db) => {
 			kind: string | null,
 			path: string | null
 		): Promise<string> => {
-			const data: RepoCellData = {
+			const data = create_repo_cell_data({
 				slug: SLUG,
-				name: 'fuz_app',
-				default_branch: 'main',
-				seed_from: null,
-				seed_completed_at: null,
-				hook_secret_hash: hash_hook_secret(HOOK_SECRET),
-				head_sha: null,
-				last_pushed_at: null,
-				last_pushed_by: null,
-				last_push_username: null
-			};
+				hook_secret_hash: hash_hook_secret(HOOK_SECRET)
+			});
 			const cell = await query_cell_create({ db: get_db() }, { path, data, kind });
 			return cell.id;
 		};

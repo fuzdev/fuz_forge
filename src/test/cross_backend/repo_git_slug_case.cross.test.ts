@@ -38,34 +38,11 @@ import { default_cross_process_setup } from '@fuzdev/fuz_app/testing/cross_backe
 import { rpc_call } from '@fuzdev/fuz_app/testing/rpc_helpers.ts';
 import { SPINE_RPC_PATH } from '@fuzdev/fuz_app/testing/cross_backend/spine_surface_constants.ts';
 
-import { keeper_token } from './git_helpers.ts';
+import { keeper_token, create_repo, basic_header, info_refs_url } from './git_helpers.ts';
 
 const handle = inject_backend_handle();
 const setup_test = default_cross_process_setup(handle);
 const { base_url } = handle.config;
-
-/** Build the push advertisement `info/refs` URL for `<slug>.git` (both backends). */
-const info_refs_url = (slug: string): string =>
-	`${base_url}/${slug}.git/info/refs?service=git-receive-pack`;
-
-/** Build a `Basic <base64(user:pass)>` header value. */
-const basic_header = (username: string, password: string): string =>
-	`Basic ${Buffer.from(`${username}:${password}`).toString('base64')}`;
-
-/** Create a forge-hosted repo over the keeper session. */
-const create_repo = async (
-	fixture: Awaited<ReturnType<typeof setup_test>>,
-	slug: string
-): Promise<void> => {
-	const created = await rpc_call({
-		app: fixture.transport,
-		path: SPINE_RPC_PATH,
-		method: 'fuz_forge_repo_create',
-		params: { slug, default_branch: 'main' },
-		headers: fixture.create_session_headers()
-	});
-	assert.isTrue(created.ok, `create ${slug} failed: ${JSON.stringify(created)}`);
-};
 
 describe('case-insensitive repo-slug lookup (cross-process, both backends)', () => {
 	test('git info/refs resolves a mixed-case URL slug to the lowercase repo (not 401-as-unknown)', async () => {
@@ -78,14 +55,14 @@ describe('case-insensitive repo-slug lookup (cross-process, both backends)', () 
 
 		// Sanity: the lowercase form with valid admin creds advertises (200) —
 		// it reaches the subprocess past the auth gate + cell lookup.
-		const lower = await fetch(info_refs_url(slug), { headers: auth });
+		const lower = await fetch(info_refs_url(base_url, slug), { headers: auth });
 		assert.strictEqual(lower.status, 200, 'lowercase slug should advertise refs (200)');
 
 		// The mixed-case form of the SAME slug must resolve identically: the
 		// lookup folds it to lowercase, so it matches the stored cell and reaches
 		// the subprocess (200) — NOT a 401-as-unknown-slug. Without the lookup
 		// fold this would miss the cell and return the generic 401.
-		const mixed = await fetch(info_refs_url('TTT/Slug_Case_Git'), { headers: auth });
+		const mixed = await fetch(info_refs_url(base_url, 'TTT/Slug_Case_Git'), { headers: auth });
 		assert.notStrictEqual(mixed.status, 401, 'mixed-case slug must not 401-as-unknown');
 		assert.strictEqual(
 			mixed.status,

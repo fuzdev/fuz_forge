@@ -25,6 +25,10 @@ import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 
 import { assert } from 'vitest';
+import { SPINE_RPC_PATH } from '@fuzdev/fuz_app/testing/cross_backend/spine_surface_constants.ts';
+import { rpc_call } from '@fuzdev/fuz_app/testing/rpc_helpers.ts';
+
+import type { CrossFixture } from './rpc_helpers.ts';
 
 const run = promisify(execFile);
 
@@ -80,6 +84,30 @@ export const keeper_token = (headers: Record<string, string>): string => {
 	const value = headers.Authorization ?? headers.authorization;
 	assert.ok(value, 'expected a bearer Authorization header');
 	return value.replace(/^Bearer /, '');
+};
+
+/** Build a `Basic <base64(user:pass)>` header value. */
+export const basic_header = (username: string, password: string): string =>
+	`Basic ${Buffer.from(`${username}:${password}`).toString('base64')}`;
+
+/** The `info/refs` advertisement URL for `<slug>.git`: a push's, or a fetch's. */
+export const info_refs_url = (
+	base_url: string,
+	slug: string,
+	service: 'git-receive-pack' | 'git-upload-pack' = 'git-receive-pack'
+): string => `${base_url}/${slug}.git/info/refs?service=${service}`;
+
+/** Create a forge-hosted repo over the keeper session and return its cell id. */
+export const create_repo = async (fixture: CrossFixture, slug: string): Promise<string> => {
+	const created = await rpc_call({
+		app: fixture.transport,
+		path: SPINE_RPC_PATH,
+		method: 'fuz_forge_repo_create',
+		params: { slug, default_branch: 'main' },
+		headers: fixture.create_session_headers()
+	});
+	assert.isTrue(created.ok, `create ${slug} failed: ${JSON.stringify(created)}`);
+	return (created.result as { repo: { id: string } }).repo.id;
 };
 
 /**

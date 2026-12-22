@@ -28,14 +28,8 @@
  * **How the upgrade is probed.** A rejected upgrade never completes the
  * WebSocket handshake — the gate returns an ordinary HTTP 403 *before* the
  * `101 Switching Protocols`. So the assertion is on the plain HTTP response
- * (`status`, JSON body, content type) — no WS client library is involved. The
- * request is built with Node's `node:http` rather than `fetch`: undici's
- * `fetch` forbids client-set `Connection`/`Upgrade` headers
- * (`InvalidArgumentError: invalid upgrade header`), so the upgrade-request
- * headers (`Upgrade: websocket`, `Connection: Upgrade`, `Sec-WebSocket-*`) plus
- * the scoped `Authorization: Bearer` go through the low-level client, which
- * delivers the 403 as a normal `response` event (the gate answered before any
- * `upgrade` event). The request carries NO `Origin`/`Referer` (the auth
+ * (`status`, JSON body, content type), through `probe_ws_upgrade`. The request
+ * carries NO `Origin`/`Referer` (the auth
  * middleware discards bearer credentials when one is present, so the token must
  * look like a non-browser caller for the gate to see a scope at all).
  *
@@ -52,15 +46,13 @@
  * @module
  */
 
-import { request as http_request } from 'node:http';
-
 import { assert, describe } from 'vitest';
 import { inject_backend_handle } from '@fuzdev/fuz_app/testing/cross_backend/provided_context.ts';
 import { default_cross_process_setup } from '@fuzdev/fuz_app/testing/cross_backend/setup.ts';
 import { test_if } from '@fuzdev/fuz_app/testing/cross_backend/capabilities.ts';
-import { RAW_WS_UPGRADE_HEADERS } from '@fuzdev/fuz_app/testing/transports/ws_raw_client.ts';
 
 import { mint_scoped_token, SCOPED_TOKEN_WS_DENIAL_BODY } from './scoped_token_mint.ts';
+import { probe_ws_upgrade, to_refusal } from './ws_helpers.ts';
 
 const handle = inject_backend_handle();
 // The admin WS upgrade is gated by `required_roles: [ROLE_ADMIN]`, and the
@@ -72,82 +64,17 @@ const handle = inject_backend_handle();
 // both spines run the two gates in the same order (scope 403 before role 403),
 // so a keeper lacking admin answers `token_scope_required` on both.
 const setup_test = default_cross_process_setup(handle);
-const { base_url, ws_path, capabilities } = handle.config;
+const { config } = handle;
+const { capabilities } = config;
 
-/** Plain HTTP response captured from the rejected upgrade attempt. */
-interface UpgradeRejection {
-	status: number;
-	content_type: string | undefined;
-	body: string;
-}
-
-/**
- * Assert `res` is the scoped-token denial: a 403 with `SCOPED_TOKEN_WS_DENIAL_BODY`
- * as JSON, or with the JSON content type and an empty body where the backend
- * sends no refused upgrade's body.
- */
-const assert_scoped_token_denial = (res: UpgradeRejection, message: string): void => {
-	assert.strictEqual(res.status, 403, message);
-	if (capabilities.ws_refusal_body) {
-		assert.strictEqual(res.content_type, 'application/json', 'reject body is JSON');
-		assert.deepStrictEqual(JSON.parse(res.body), SCOPED_TOKEN_WS_DENIAL_BODY);
-	} else {
-		assert.deepStrictEqual(
-			{ content_type: res.content_type, body: res.body },
-			{ content_type: 'application/json', body: '' },
-			'the refusal headers without its body'
-		);
-	}
-};
-
-/**
- * Attempt a WebSocket upgrade over a scoped bearer with NO Origin/Referer
- * (bearer credentials are discarded by the auth middleware when an
- * Origin/Referer is present, so the token must look like a non-browser
- * caller). A rejected upgrade returns a plain HTTP response — no handshake — so
- * this asserts on `status` + JSON body rather than opening a socket.
- *
- * Built on `node:http` because undici's `fetch` forbids client-set
- * `Connection`/`Upgrade` headers (`InvalidArgumentError: invalid upgrade
- * header`). The gate answers 403 before any `101`, so the low-level client
- * delivers it as a normal `response` event, not an `upgrade`.
- */
-const attempt_ws_upgrade = (bearer: string): Promise<UpgradeRejection> =>
-	new Promise((resolve, reject) => {
-		const url = new URL(`${base_url}${ws_path}`);
-		const req = http_request(
-			{
-				hostname: url.hostname,
-				port: url.port,
-				path: url.pathname,
-				method: 'GET',
-				headers: {
-					Authorization: `Bearer ${bearer}`,
-					...RAW_WS_UPGRADE_HEADERS
-				}
-			},
-			(res) => {
-				const chunks: Array<Buffer> = [];
-				res.on('data', (chunk: Buffer) => chunks.push(chunk));
-				res.on('end', () => {
-					resolve({
-						status: res.statusCode ?? 0,
-						content_type: res.headers['content-type'],
-						body: Buffer.concat(chunks).toString('utf8')
-					});
-				});
-			}
-		);
-		// A 403 reject is a `response`, but guard against the gate ever letting
-		// the upgrade through (would surface as an `upgrade` event) so the test
-		// fails loudly rather than hanging.
-		req.on('upgrade', (_res, socket) => {
-			socket.destroy();
-			reject(new Error('WS upgrade unexpectedly succeeded for a scoped token'));
-		});
-		req.on('error', reject);
-		req.end();
+/** Assert an upgrade over `token` is refused with the scoped-token denial. */
+const assert_upgrade_denied = async (token: string, message: string): Promise<void> => {
+	const outcome = await probe_ws_upgrade(config, {
+		auth_headers: { Authorization: `Bearer ${token}` },
+		origin: null
 	});
+	assert.deepStrictEqual(outcome, to_refusal(config, 403, SCOPED_TOKEN_WS_DENIAL_BODY), message);
+};
 
 describe('scoped-token WS upgrade reject (cross-process, both backends)', () => {
 	test_if(
@@ -161,8 +88,7 @@ describe('scoped-token WS upgrade reject (cross-process, both backends)', () => 
 				'ws upgrade reject probe'
 			);
 
-			const res = await attempt_ws_upgrade(token);
-			assert_scoped_token_denial(res, 'scoped token must be refused at WS upgrade');
+			await assert_upgrade_denied(token, 'scoped token must be refused at WS upgrade');
 		}
 	);
 
@@ -184,8 +110,7 @@ describe('scoped-token WS upgrade reject (cross-process, both backends)', () => 
 				'ws upgrade reject probe (narrow files_read policy)'
 			);
 
-			const res = await attempt_ws_upgrade(token);
-			assert_scoped_token_denial(res, 'a narrow scoped token must also be refused');
+			await assert_upgrade_denied(token, 'a narrow scoped token must also be refused');
 		}
 	);
 });

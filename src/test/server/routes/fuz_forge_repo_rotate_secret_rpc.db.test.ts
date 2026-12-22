@@ -37,56 +37,26 @@ import type { TestApp, TestAccount } from '@fuzdev/fuz_app/testing/test_app.ts';
 import { Logger } from '@fuzdev/fuz_util/log.ts';
 
 import { HOOK_WRITE_TIMEOUT_MS } from '#lib/fuz_forge/repo/storage.ts';
-import { repo_cell_path, type RepoCellData } from '#lib/fuz_forge/repo/plan_repo.ts';
-import { query_cell_create, query_cell_get } from '@fuzdev/fuz_app/db/cell_queries.ts';
-import type { Uuid } from '@fuzdev/fuz_app/primitive_schemas.ts';
+import { type RepoCellData } from '#lib/fuz_forge/repo/plan_repo.ts';
+import { create_mock_runtime, type MockRuntime } from '@fuzdev/fuz_app/runtime/mock.ts';
 import { build_rpc_endpoint_specs } from '#lib/server/routes/fuz_forge_route_specs.ts';
 import { hash_hook_secret } from '#lib/server/routes/fuz_forge_repo_cell.ts';
 
-import { create_mock_runtime, type MockFuzForgeRuntime } from '../../runtime_mock.ts';
 import { describe_db } from '../../db_fixture.ts';
 import { create_fuz_forge_test_app } from './fuz_forge_test_helpers.ts';
+import {
+	ABSENT_UUID,
+	create_repo_cell_data,
+	read_repo_cell_data,
+	seed_repo_cell
+} from './repo_cell_test_helpers.ts';
 
 const OLD_SECRET = 'old-secret-must-not-leak';
-/** A well-formed UUID that no seeded cell uses. */
-const ABSENT_UUID = '99999999-9999-4999-8999-999999999999';
-
-const SAMPLE_DATA = (overrides: Partial<RepoCellData> = {}): RepoCellData => ({
-	slug: 'fuzdev/fuz_app',
-	name: 'fuz_app',
-	default_branch: 'main',
-	seed_from: null,
-	seed_completed_at: null,
-	hook_secret_hash: hash_hook_secret(OLD_SECRET),
-	head_sha: null,
-	last_pushed_at: null,
-	last_pushed_by: null,
-	last_push_username: null,
-	...overrides
-});
-
-/** Seed a repo cell at `repos/<slug>`; returns the cell-id UUID (the wire id + dir name). */
-const seed_repo_cell = async (
-	get_db: () => import('@fuzdev/fuz_app/db/db.ts').Db,
-	data: RepoCellData
-): Promise<string> => {
-	const deps = { db: get_db() };
-	const cell = await query_cell_create(deps, {
-		path: repo_cell_path(data.slug),
-		data,
-		kind: 'repo'
+const SAMPLE_DATA = (overrides: Partial<RepoCellData> = {}): RepoCellData =>
+	create_repo_cell_data({
+		hook_secret_hash: hash_hook_secret(OLD_SECRET),
+		...overrides
 	});
-	return cell.id;
-};
-
-const read_cell_data = async (
-	get_db: () => import('@fuzdev/fuz_app/db/db.ts').Db,
-	cell_id: string
-): Promise<RepoCellData | null> => {
-	const deps = { db: get_db() };
-	const cell = await query_cell_get(deps, cell_id as Uuid);
-	return (cell?.data as RepoCellData | undefined) ?? null;
-};
 
 const REPO_STORE = '/test/repos';
 
@@ -103,7 +73,7 @@ const embedded_secret = (script: string): string => {
 describe_db('fuz_forge_repo_rotate_secret', (get_db) => {
 	let test_app: TestApp;
 	let admin: TestAccount;
-	let runtime: MockFuzForgeRuntime;
+	let runtime: MockRuntime;
 	/**
 	 * When set, the wrapping `write_text_file` consults this against
 	 * the incoming `(path, content, call_count)` tuple. Return a non-
@@ -169,7 +139,7 @@ describe_db('fuz_forge_repo_rotate_secret', (get_db) => {
 	});
 
 	test('mints a new secret, writes both hook files, and updates the cell', async () => {
-		const id = await seed_repo_cell(get_db, SAMPLE_DATA());
+		const id = await seed_repo_cell(get_db(), SAMPLE_DATA());
 
 		const res = await rpc_call({
 			app: test_app.app,
@@ -195,7 +165,7 @@ describe_db('fuz_forge_repo_rotate_secret', (get_db) => {
 		const new_secret = embedded_secret(pre);
 		assert.strictEqual(embedded_secret(post), new_secret);
 		assert.notStrictEqual(new_secret, OLD_SECRET);
-		const after = await read_cell_data(get_db, id);
+		const after = await read_repo_cell_data(get_db(), id);
 		assert.isNotNull(after);
 		assert.strictEqual(after.hook_secret_hash, hash_hook_secret(new_secret));
 		assert.notInclude(JSON.stringify(after), new_secret, 'no plaintext in the cell');
@@ -217,7 +187,7 @@ describe_db('fuz_forge_repo_rotate_secret', (get_db) => {
 		// a cell that held the plaintext and was given a digest by hand: it
 		// narrows, so rotate reaches it, and the plaintext must not survive
 		const legacy_data = { ...SAMPLE_DATA(), hook_secret: OLD_SECRET };
-		const id = await seed_repo_cell(get_db, legacy_data);
+		const id = await seed_repo_cell(get_db(), legacy_data);
 
 		const res = await rpc_call({
 			app: test_app.app,
@@ -228,7 +198,7 @@ describe_db('fuz_forge_repo_rotate_secret', (get_db) => {
 		});
 		assert.isTrue(res.ok);
 
-		const after = await read_cell_data(get_db, id);
+		const after = await read_repo_cell_data(get_db(), id);
 		assert.isNotNull(after);
 		assert.notProperty(after, 'hook_secret');
 		assert.notInclude(JSON.stringify(after), OLD_SECRET);
@@ -244,7 +214,7 @@ describe_db('fuz_forge_repo_rotate_secret', (get_db) => {
 		expect_logged_error(
 			'[fuz_forge_repo_rotate_secret] hook read failed for repos/fuzdev/fuz_app: simulated read failure'
 		);
-		const id = await seed_repo_cell(get_db, SAMPLE_DATA());
+		const id = await seed_repo_cell(get_db(), SAMPLE_DATA());
 		await runtime.write_text_file(hook_path(id, 'pre-receive'), `old pre ${OLD_SECRET}`);
 		const original_read = runtime.read_text_file;
 		runtime.read_text_file = async () => {
@@ -269,7 +239,7 @@ describe_db('fuz_forge_repo_rotate_secret', (get_db) => {
 			runtime.read_text_file = original_read;
 		}
 		assert.strictEqual(writes, 0, 'nothing is written');
-		const after = await read_cell_data(get_db, id);
+		const after = await read_repo_cell_data(get_db(), id);
 		assert.strictEqual(after?.hook_secret_hash, hash_hook_secret(OLD_SECRET));
 	});
 
@@ -277,7 +247,7 @@ describe_db('fuz_forge_repo_rotate_secret', (get_db) => {
 		expect_logged_error(
 			'[fuz_forge_repo_rotate_secret] hook read failed for repos/fuzdev/fuz_app: EACCES: permission denied'
 		);
-		const id = await seed_repo_cell(get_db, SAMPLE_DATA());
+		const id = await seed_repo_cell(get_db(), SAMPLE_DATA());
 		// `stat` answers null for every failure, so only the read can tell a
 		// missing hook from one the server may not read.
 		const original_read = runtime.read_text_file;
@@ -303,7 +273,7 @@ describe_db('fuz_forge_repo_rotate_secret', (get_db) => {
 			runtime.read_text_file = original_read;
 		}
 		assert.strictEqual(writes, 0, 'nothing is written');
-		const after = await read_cell_data(get_db, id);
+		const after = await read_repo_cell_data(get_db(), id);
 		assert.strictEqual(after?.hook_secret_hash, hash_hook_secret(OLD_SECRET));
 	});
 
@@ -311,7 +281,7 @@ describe_db('fuz_forge_repo_rotate_secret', (get_db) => {
 		expect_logged_error(
 			'[fuz_forge_repo_rotate_secret] hook write failed for repos/fuzdev/fuz_app: simulated disk failure'
 		);
-		const id = await seed_repo_cell(get_db, SAMPLE_DATA());
+		const id = await seed_repo_cell(get_db(), SAMPLE_DATA());
 		// The hooks as installed before the rotation — what recovery restores.
 		const old_pre = `old pre ${OLD_SECRET}`;
 		const old_post = `old post ${OLD_SECRET}`;
@@ -338,7 +308,7 @@ describe_db('fuz_forge_repo_rotate_secret', (get_db) => {
 		assert.include(res.error.message.toLowerCase(), 'reverted to old secret');
 
 		// Cell rolls back via the wrapping transaction — original digest intact.
-		const after = await read_cell_data(get_db, id);
+		const after = await read_repo_cell_data(get_db(), id);
 		assert.strictEqual(after?.hook_secret_hash, hash_hook_secret(OLD_SECRET));
 
 		// Disk lands consistent: both hooks restored byte for byte.
@@ -355,7 +325,7 @@ describe_db('fuz_forge_repo_rotate_secret', (get_db) => {
 		expect_logged_error(
 			'[fuz_forge_repo_rotate_secret] hook write failed for repos/fuzdev/fuz_app: simulated disk failure'
 		);
-		const id = await seed_repo_cell(get_db, SAMPLE_DATA());
+		const id = await seed_repo_cell(get_db(), SAMPLE_DATA());
 		// No hooks installed: the forward write lands `pre-receive`, then fails
 		// on `post-receive`; recovery must not leave the new `pre-receive`.
 		let post_receive_seen = 0;
@@ -385,7 +355,7 @@ describe_db('fuz_forge_repo_rotate_secret', (get_db) => {
 		expect_logged_error(
 			'[fuz_forge_repo_rotate_secret] disk rollback failed for repos/fuzdev/fuz_app: persistent disk failure'
 		);
-		const id = await seed_repo_cell(get_db, SAMPLE_DATA());
+		const id = await seed_repo_cell(get_db(), SAMPLE_DATA());
 		// Installed hooks, so recovery has a `post-receive` to write back.
 		await runtime.write_text_file(hook_path(id, 'pre-receive'), `old pre ${OLD_SECRET}`);
 		await runtime.write_text_file(hook_path(id, 'post-receive'), `old post ${OLD_SECRET}`);
@@ -407,13 +377,13 @@ describe_db('fuz_forge_repo_rotate_secret', (get_db) => {
 
 		// Cell still rolls back — the transactional invariant survives
 		// even when the disk-side recovery is unable to.
-		const after = await read_cell_data(get_db, id);
+		const after = await read_repo_cell_data(get_db(), id);
 		assert.strictEqual(after?.hook_secret_hash, hash_hook_secret(OLD_SECRET));
 	});
 
 	test('resolves by slug', async () => {
 		const id = await seed_repo_cell(
-			get_db,
+			get_db(),
 			SAMPLE_DATA({ slug: 'fuzdev/by_slug', name: 'by_slug' })
 		);
 
@@ -426,7 +396,7 @@ describe_db('fuz_forge_repo_rotate_secret', (get_db) => {
 		});
 		assert.isTrue(res.ok);
 
-		const after = await read_cell_data(get_db, id);
+		const after = await read_repo_cell_data(get_db(), id);
 		assert.isNotNull(after);
 		assert.notStrictEqual(after.hook_secret_hash, hash_hook_secret(OLD_SECRET));
 	});

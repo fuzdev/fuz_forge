@@ -41,6 +41,7 @@ import { default_cross_process_setup } from '@fuzdev/fuz_app/testing/cross_backe
 import { assert_iso8601_seconds } from '@fuzdev/fuz_app/testing/cross_backend/wire_shapes.ts';
 
 import { mint_scoped_token } from './scoped_token_mint.ts';
+import { keeper_token } from './git_helpers.ts';
 
 const handle = inject_backend_handle();
 // Keeper holds `[ROLE_KEEPER, ROLE_ADMIN]` by default; `admin` is what
@@ -50,18 +51,6 @@ const setup_test = default_cross_process_setup(handle);
 const { base_url } = handle.config;
 
 type ScopedFixture = Awaited<ReturnType<typeof setup_test>>;
-
-/**
- * Extract the raw token from a fixture's bearer headers regardless of header
- * key casing (`Authorization` / `authorization`) and strip the `Bearer `
- * scheme prefix.
- */
-const keeper_bearer = (fixture: ScopedFixture): string => {
-	const headers = fixture.create_bearer_headers();
-	const value = headers.Authorization ?? headers.authorization;
-	assert.ok(value, 'expected a bearer Authorization header');
-	return value.replace(/^Bearer /, '');
-};
 
 // --- raw HTTP helpers against the spawned binary (no cookie jar) ----------
 // Bearer credentials are discarded by the auth middleware when an Origin /
@@ -271,7 +260,7 @@ describe('files scoped-token gating (cross-process, both backends)', () => {
 		// covered by the standard cross suite; kept here as a co-located guard.
 		test('keeper bearer with no policy row sees full surface', async () => {
 			const fixture = await setup_test();
-			const bearer = keeper_bearer(fixture);
+			const bearer = keeper_token(fixture.create_bearer_headers());
 
 			const up = await upload_with_bearer(bearer, 'unscoped_free.bin', new Uint8Array([1, 2, 3]));
 			assert.strictEqual(up.status, 200);
@@ -293,7 +282,7 @@ describe('path-structured keys (cross-process, both backends)', () => {
 
 	test('upload → download → ?meta round-trips a tools/<name>/... key', async () => {
 		const fixture = await setup_test();
-		const bearer = keeper_bearer(fixture);
+		const bearer = keeper_token(fixture.create_bearer_headers());
 		const filename = 'tools/zap/0.1.0/zap-0.1.0-x86_64-unknown-linux-gnu.tar.gz';
 		const bytes = new Uint8Array([7, 8, 9, 10]);
 
@@ -333,7 +322,7 @@ describe('path-structured keys (cross-process, both backends)', () => {
 	// validate the raw key string before it ever becomes a URL).
 	test('both backends accept/reject the same keys', async () => {
 		const fixture = await setup_test();
-		const bearer = keeper_bearer(fixture);
+		const bearer = keeper_token(fixture.create_bearer_headers());
 		const cases: Array<{ key: string; valid: boolean; why: string }> = [
 			{ key: 'parity_flat.json', valid: true, why: 'flat key' },
 			{
@@ -397,7 +386,7 @@ describe('acting actor selector (cross-process, both backends)', () => {
 
 	const run_acting_upload = async (filename: string, acting: string): Promise<Response> => {
 		const fixture = await setup_test();
-		const bearer = keeper_bearer(fixture);
+		const bearer = keeper_token(fixture.create_bearer_headers());
 		const bytes = new Uint8Array([1, 2, 3]);
 		return fetch(`${base_url}/api/fuz_forge/files/${filename}?acting=${acting}`, {
 			method: 'POST',
@@ -434,7 +423,7 @@ describe('file list sort order (cross-process, both backends)', () => {
 	// order is identical across the two runtimes.
 	test('list is byte-sorted, not locale-collated', async () => {
 		const fixture = await setup_test();
-		const bearer = keeper_bearer(fixture);
+		const bearer = keeper_token(fixture.create_bearer_headers());
 		// Upload out of order; the server is responsible for ordering.
 		for (const name of ['sort_b.bin', 'sort_A.bin', 'sort_a.bin', 'sort_B.bin']) {
 			const up = await upload_with_bearer(bearer, name, new Uint8Array([1]));
@@ -460,7 +449,7 @@ describe('file metadata wire shape (cross-process, both backends)', () => {
 
 	test('?meta and the list entry agree on the canonical uploaded_at shape', async () => {
 		const fixture = await setup_test();
-		const bearer = keeper_bearer(fixture);
+		const bearer = keeper_token(fixture.create_bearer_headers());
 		const filename = 'meta_shape.bin';
 
 		const up = await upload_with_bearer(bearer, filename, new Uint8Array([4, 5, 6]));
@@ -499,7 +488,7 @@ describe('strict query params on file mutations (cross-process, both backends)',
 
 	test('unknown query key on upload → 400 invalid_query_params', async () => {
 		const fixture = await setup_test();
-		const bearer = keeper_bearer(fixture);
+		const bearer = keeper_token(fixture.create_bearer_headers());
 		const bytes = new Uint8Array([1, 2, 3]);
 		const res = await fetch(`${base_url}/api/fuz_forge/files/strict_upload.bin?bogus=1`, {
 			method: 'POST',
@@ -517,7 +506,7 @@ describe('strict query params on file mutations (cross-process, both backends)',
 
 	test('unknown query key on delete → 400 invalid_query_params', async () => {
 		const fixture = await setup_test();
-		const bearer = keeper_bearer(fixture);
+		const bearer = keeper_token(fixture.create_bearer_headers());
 		const res = await fetch(`${base_url}/api/fuz_forge/files/strict_delete.bin?bogus=1`, {
 			method: 'DELETE',
 			headers: { Authorization: `Bearer ${bearer}` }

@@ -56,24 +56,12 @@ import { raw_http_send_head } from '@fuzdev/fuz_app/testing/transports/raw_http.
 import { hash_blake3 } from '@fuzdev/fuz_util/hash_blake3.ts';
 
 import { FILE_STORE_MAX_BYTES_TEST } from './fuz_forge_backend_config.ts';
+import { keeper_token } from './git_helpers.ts';
 
 const handle = inject_backend_handle();
 const setup_test = default_cross_process_setup(handle);
 
 const { base_url } = handle.config;
-
-type Fixture = Awaited<ReturnType<typeof setup_test>>;
-
-/**
- * Extract the keeper's raw bearer token (header-casing agnostic, scheme
- * stripped) so uploads can send it with no `Origin`/`Referer`.
- */
-const keeper_bearer = (fixture: Fixture): string => {
-	const headers = fixture.create_bearer_headers();
-	const value = headers.Authorization ?? headers.authorization;
-	assert.ok(value, 'expected a bearer Authorization header');
-	return value.replace(/^Bearer /, '');
-};
 
 /**
  * POST bytes to the file store, whole. For the cases whose verdict the server
@@ -100,7 +88,7 @@ const download = async (bearer: string, filename: string): Promise<Response> =>
 describe('file-store streaming + disk budget (cross-process, both backends)', () => {
 	test('declared Content-Length over the cap → 413 payload_too_large', async () => {
 		const fixture = await setup_test();
-		const bearer = keeper_bearer(fixture);
+		const bearer = keeper_token(fixture.create_bearer_headers());
 		// ~3 MiB, over the 2 MiB test cap — declared, and not sent. The route's
 		// pre-check refuses on the declared `Content-Length` before reading a
 		// byte, so the head alone must draw the 413; a handler that read the
@@ -128,7 +116,7 @@ describe('file-store streaming + disk budget (cross-process, both backends)', ()
 
 	test('chunked upload over the cap → 413 mid-stream', async () => {
 		const fixture = await setup_test();
-		const bearer = keeper_bearer(fixture);
+		const bearer = keeper_token(fixture.create_bearer_headers());
 		// ~3 MiB in 64 KiB chunks with no `Content-Length`, so the declared-length
 		// pre-check can't see it and the fact store's byte counter refuses it
 		const chunk = new Uint8Array(64 * 1024);
@@ -163,7 +151,7 @@ describe('file-store streaming + disk budget (cross-process, both backends)', ()
 
 	test('empty body → 400 empty_body', async () => {
 		const fixture = await setup_test();
-		const bearer = keeper_bearer(fixture);
+		const bearer = keeper_token(fixture.create_bearer_headers());
 
 		const res = await upload(bearer, 'empty.bin', new Uint8Array(0));
 		assert.strictEqual(res.status, 400, 'empty upload must 400');
@@ -172,7 +160,7 @@ describe('file-store streaming + disk budget (cross-process, both backends)', ()
 
 	test('multi-KB upload round-trips with a matching blake3', async () => {
 		const fixture = await setup_test();
-		const bearer = keeper_bearer(fixture);
+		const bearer = keeper_token(fixture.create_bearer_headers());
 		// A few KB of varied bytes — over a single small chunk, well under the cap.
 		const bytes = new Uint8Array(8 * 1024);
 		for (let i = 0; i < bytes.length; i++) bytes[i] = (i * 31 + 7) & 0xff;

@@ -51,7 +51,7 @@ import { rpc_call } from '@fuzdev/fuz_app/testing/rpc_helpers.ts';
 import { ROLE_ADMIN } from '@fuzdev/fuz_app/auth/role_schema.ts';
 import { SPINE_RPC_PATH } from '@fuzdev/fuz_app/testing/cross_backend/spine_surface_constants.ts';
 
-import { keeper_token } from './git_helpers.ts';
+import { keeper_token, create_repo, basic_header, info_refs_url } from './git_helpers.ts';
 
 const handle = inject_backend_handle();
 const setup_test = default_cross_process_setup(handle);
@@ -61,14 +61,6 @@ const { base_url } = handle.config;
 const EXPECTED_BODY = 'Unauthorized\n';
 /** The exact challenge header both backends emit. */
 const EXPECTED_WWW_AUTHENTICATE = 'Basic realm="fuz_forge forge", charset="UTF-8"';
-
-/** Build the push advertisement `info/refs` URL for `<slug>.git` (both backends). */
-const info_refs_url = (slug: string): string =>
-	`${base_url}/${slug}.git/info/refs?service=git-receive-pack`;
-
-/** Build a `Basic <base64(user:pass)>` header value. */
-const basic_header = (username: string, password: string): string =>
-	`Basic ${Buffer.from(`${username}:${password}`).toString('base64')}`;
 
 /**
  * Assert a response is the generic, anti-enumeration 401: status 401, body
@@ -92,28 +84,13 @@ const assert_generic_401 = async (res: Response, label: string): Promise<void> =
 	assert.strictEqual(body, EXPECTED_BODY, `${label}: body`);
 };
 
-/** Create a forge-hosted repo over the keeper session and return its slug. */
-const create_repo = async (
-	fixture: Awaited<ReturnType<typeof setup_test>>,
-	slug: string
-): Promise<void> => {
-	const created = await rpc_call({
-		app: fixture.transport,
-		path: SPINE_RPC_PATH,
-		method: 'fuz_forge_repo_create',
-		params: { slug, default_branch: 'main' },
-		headers: fixture.create_session_headers()
-	});
-	assert.isTrue(created.ok, `create ${slug} failed: ${JSON.stringify(created)}`);
-};
-
 describe('git smart-HTTP auth 401 negatives (cross-process, both backends)', () => {
 	test('missing Authorization header → generic 401', async () => {
 		const fixture = await setup_test();
 		const slug = 'ttt/git_auth_missing';
 		await create_repo(fixture, slug);
 
-		const res = await fetch(info_refs_url(slug));
+		const res = await fetch(info_refs_url(base_url, slug));
 		await assert_generic_401(res, 'missing Authorization');
 	});
 
@@ -131,7 +108,9 @@ describe('git smart-HTTP auth 401 negatives (cross-process, both backends)', () 
 			{ header: 'Basic ', why: 'empty credentials' }
 		];
 		for (const { header, why } of cases) {
-			const res = await fetch(info_refs_url(slug), { headers: { Authorization: header } });
+			const res = await fetch(info_refs_url(base_url, slug), {
+				headers: { Authorization: header }
+			});
 			await assert_generic_401(res, `malformed Authorization (${why})`);
 		}
 	});
@@ -145,7 +124,7 @@ describe('git smart-HTTP auth 401 negatives (cross-process, both backends)', () 
 		// context — git never sends one, so the gate rejects it before token
 		// validation (cross-context replay defense).
 		const token = keeper_token(fixture.create_bearer_headers());
-		const res = await fetch(info_refs_url(slug), {
+		const res = await fetch(info_refs_url(base_url, slug), {
 			headers: {
 				Authorization: basic_header(fixture.account.username, token),
 				Origin: base_url
@@ -160,7 +139,7 @@ describe('git smart-HTTP auth 401 negatives (cross-process, both backends)', () 
 		await create_repo(fixture, slug);
 
 		// A real username paired with a token that validates against no account.
-		const res = await fetch(info_refs_url(slug), {
+		const res = await fetch(info_refs_url(base_url, slug), {
 			headers: {
 				Authorization: basic_header(fixture.account.username, 'not-a-real-token-xxxxxxxxxxxx')
 			}
@@ -179,7 +158,7 @@ describe('git smart-HTTP auth 401 negatives (cross-process, both backends)', () 
 		// the token was valid-but-underprivileged.
 		const non_admin = await fixture.create_account({ username: 'git_auth_non_admin' });
 		const token = keeper_token(non_admin.create_bearer_headers());
-		const res = await fetch(info_refs_url(slug), {
+		const res = await fetch(info_refs_url(base_url, slug), {
 			headers: { Authorization: basic_header(non_admin.account.username, token) }
 		});
 		await assert_generic_401(res, 'valid non-admin token');
@@ -202,7 +181,7 @@ describe('git smart-HTTP auth 401 negatives (cross-process, both backends)', () 
 		// Control: the credential reaches the advertisement while the account is
 		// live, so the 401 below is the deletion and not the slug or the token
 		// shape.
-		const live = await fetch(info_refs_url(slug), {
+		const live = await fetch(info_refs_url(base_url, slug), {
 			headers: { Authorization: basic_header(admin.account.username, token) }
 		});
 		assert.strictEqual(live.status, 200, 'a live admin gets the advertisement');
@@ -223,7 +202,7 @@ describe('git smart-HTTP auth 401 negatives (cross-process, both backends)', () 
 		// state that isolates the role query (a live token whose granting actor
 		// is tombstoned) has no wire spelling; it is pinned in-process on TS by
 		// `server/routes/repo_git.auth.db.test.ts`.
-		const res = await fetch(info_refs_url(slug), {
+		const res = await fetch(info_refs_url(base_url, slug), {
 			headers: { Authorization: basic_header(admin.account.username, token) }
 		});
 		await assert_generic_401(res, "deleted admin's api_token");
@@ -245,10 +224,10 @@ describe('git smart-HTTP auth 401 negatives (cross-process, both backends)', () 
 		// repo's would fail there too even before the cell lookup. The two 401s must
 		// be byte-identical: an unknown repo must not surface a 404 or a different
 		// shape.
-		const existing_res = await fetch(info_refs_url(existing), {
+		const existing_res = await fetch(info_refs_url(base_url, existing), {
 			headers: { Authorization: basic_header(fixture.account.username, 'wrong-token-aaaa') }
 		});
-		const unknown_res = await fetch(info_refs_url(unknown), {
+		const unknown_res = await fetch(info_refs_url(base_url, unknown), {
 			headers: { Authorization: basic_header(fixture.account.username, 'wrong-token-aaaa') }
 		});
 
@@ -259,7 +238,7 @@ describe('git smart-HTTP auth 401 negatives (cross-process, both backends)', () 
 		// admin credential — the cell lookup miss must not distinguish itself from
 		// an auth failure (it returns the same generic 401, not a 404).
 		const token = keeper_token(fixture.create_bearer_headers());
-		const unknown_valid_creds = await fetch(info_refs_url(unknown), {
+		const unknown_valid_creds = await fetch(info_refs_url(base_url, unknown), {
 			headers: { Authorization: basic_header(fixture.account.username, token) }
 		});
 		await assert_generic_401(unknown_valid_creds, 'unknown slug + valid admin creds');
@@ -298,13 +277,15 @@ describe('git smart-HTTP auth 401 negatives (cross-process, both backends)', () 
 		const token = (minted.result as { token: string }).token;
 		const authorization = basic_header(fixture.account.username, token);
 
-		const allowed = await fetch(info_refs_url('ttt/scoped_own'), {
+		const allowed = await fetch(info_refs_url(base_url, 'ttt/scoped_own'), {
 			headers: { Authorization: authorization }
 		});
 		assert.strictEqual(allowed.status, 200, 'its own repo');
 		await allowed.body?.cancel();
 		await assert_generic_401(
-			await fetch(info_refs_url('ttt/scoped_other'), { headers: { Authorization: authorization } }),
+			await fetch(info_refs_url(base_url, 'ttt/scoped_other'), {
+				headers: { Authorization: authorization }
+			}),
 			'another repo'
 		);
 	});
@@ -324,7 +305,7 @@ describe('git smart-HTTP auth 401 negatives (cross-process, both backends)', () 
 		});
 		assert.isTrue(created.ok, `cell_create: ${JSON.stringify(created)}`);
 		const token = keeper_token(fixture.create_bearer_headers());
-		const res = await fetch(info_refs_url(slug), {
+		const res = await fetch(info_refs_url(base_url, slug), {
 			headers: { Authorization: basic_header(fixture.account.username, token) }
 		});
 		await assert_generic_401(res, 'a note cell at repos/<slug>');

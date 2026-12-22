@@ -30,9 +30,6 @@ import { Logger } from '@fuzdev/fuz_util/log.ts';
 
 import { FUZ_FORGE_SESSION_COOKIE_NAME } from '#lib/server/routes/account.ts';
 import { create_fuz_forge_app_route_specs } from '#lib/server/routes/fuz_forge_route_specs.ts';
-import { repo_cell_path, type RepoCellData } from '#lib/fuz_forge/repo/plan_repo.ts';
-import { repo_name_from_slug } from '#lib/fuz_forge/repo/repo_id.ts';
-import { query_cell_create } from '@fuzdev/fuz_app/db/cell_queries.ts';
 import { policy_from_template } from '#lib/server/fuz_forge_token_policy.ts';
 
 import { describe_db } from '../../db_fixture.ts';
@@ -42,6 +39,7 @@ import {
 	test_facts_dir
 } from './fuz_forge_test_helpers.ts';
 import { attach_policy } from './scoped_token_helpers.ts';
+import { create_repo_cell_data, seed_repo_cell } from './repo_cell_test_helpers.ts';
 
 const SLUG = 'fuzdev/fuz_app';
 
@@ -89,25 +87,6 @@ const build_test_app = async (get_db: () => Db): Promise<TestApp> => {
 	});
 };
 
-/** Seed a repo cell at `repos/<slug>` and return its cell-id UUID (the wire id). */
-const seed_repo_cell = async (db: Db, slug: string): Promise<string> => {
-	const deps: QueryDeps = { db };
-	const data: RepoCellData = {
-		slug,
-		name: repo_name_from_slug(slug),
-		default_branch: 'main',
-		seed_from: null,
-		seed_completed_at: null,
-		hook_secret_hash: 'secret',
-		head_sha: null,
-		last_pushed_at: null,
-		last_pushed_by: null,
-		last_push_username: null
-	};
-	const cell = await query_cell_create(deps, { path: repo_cell_path(slug), data, kind: 'repo' });
-	return cell.id;
-};
-
 const basic_header = (username: string, password: string): string =>
 	`Basic ${Buffer.from(`${username}:${password}`).toString('base64')}`;
 
@@ -140,7 +119,7 @@ describe_db('repo_git scoped-token capability gating', (get_db) => {
 			expect_logged_error('repo_git: spawn_streaming not configured');
 			const test_app = await build_test_app(get_db);
 			const admin = await test_app.create_account({ roles: [ROLE_ADMIN] });
-			await seed_repo_cell(get_db(), SLUG);
+			await seed_repo_cell(get_db(), create_repo_cell_data({ slug: SLUG }));
 			const res = await post_pack(test_app, SLUG, 'git-receive-pack', {
 				Authorization: basic_header(admin.account.username, admin.api_token)
 			});
@@ -151,7 +130,7 @@ describe_db('repo_git scoped-token capability gating', (get_db) => {
 			expect_logged_error('repo_git: spawn_streaming not configured');
 			const test_app = await build_test_app(get_db);
 			const admin = await test_app.create_account({ roles: [ROLE_ADMIN] });
-			await seed_repo_cell(get_db(), SLUG);
+			await seed_repo_cell(get_db(), create_repo_cell_data({ slug: SLUG }));
 			const res = await post_pack(test_app, SLUG, 'git-upload-pack', {
 				Authorization: basic_header(admin.account.username, admin.api_token)
 			});
@@ -164,7 +143,7 @@ describe_db('repo_git scoped-token capability gating', (get_db) => {
 			expect_logged_error('repo_git: spawn_streaming not configured');
 			const test_app = await build_test_app(get_db);
 			const admin = await test_app.create_account({ roles: [ROLE_ADMIN] });
-			const repo_id = await seed_repo_cell(get_db(), SLUG);
+			const repo_id = await seed_repo_cell(get_db(), create_repo_cell_data({ slug: SLUG }));
 			const token_id = admin.api_token_id;
 			const policy = policy_from_template({ kind: 'forge_push', repo_ids: [repo_id] });
 			assert.ok(policy);
@@ -178,8 +157,11 @@ describe_db('repo_git scoped-token capability gating', (get_db) => {
 		test('push to disallowed repo denied (401)', async () => {
 			const test_app = await build_test_app(get_db);
 			const admin = await test_app.create_account({ roles: [ROLE_ADMIN] });
-			const fuz_app_id = await seed_repo_cell(get_db(), 'fuzdev/fuz_app');
-			await seed_repo_cell(get_db(), 'fuzdev/fuz_ui');
+			const fuz_app_id = await seed_repo_cell(
+				get_db(),
+				create_repo_cell_data({ slug: 'fuzdev/fuz_app' })
+			);
+			await seed_repo_cell(get_db(), create_repo_cell_data({ slug: 'fuzdev/fuz_ui' }));
 			const token_id = admin.api_token_id;
 			// Allow push to fuz_app only.
 			const policy = policy_from_template({ kind: 'forge_push', repo_ids: [fuz_app_id] });
@@ -194,7 +176,7 @@ describe_db('repo_git scoped-token capability gating', (get_db) => {
 		test("pull denied even on the push-allowed repo (push doesn't grant pull)", async () => {
 			const test_app = await build_test_app(get_db);
 			const admin = await test_app.create_account({ roles: [ROLE_ADMIN] });
-			const repo_id = await seed_repo_cell(get_db(), SLUG);
+			const repo_id = await seed_repo_cell(get_db(), create_repo_cell_data({ slug: SLUG }));
 			const token_id = admin.api_token_id;
 			const policy = policy_from_template({ kind: 'forge_push', repo_ids: [repo_id] });
 			assert.ok(policy);
@@ -212,7 +194,7 @@ describe_db('repo_git scoped-token capability gating', (get_db) => {
 			expect_logged_error('repo_git: spawn_streaming not configured');
 			const test_app = await build_test_app(get_db);
 			const admin = await test_app.create_account({ roles: [ROLE_ADMIN] });
-			const repo_id = await seed_repo_cell(get_db(), SLUG);
+			const repo_id = await seed_repo_cell(get_db(), create_repo_cell_data({ slug: SLUG }));
 			const token_id = admin.api_token_id;
 			const policy = policy_from_template({ kind: 'forge_pull', repo_ids: [repo_id] });
 			assert.ok(policy);
@@ -226,7 +208,7 @@ describe_db('repo_git scoped-token capability gating', (get_db) => {
 		test("push denied (pull doesn't grant push)", async () => {
 			const test_app = await build_test_app(get_db);
 			const admin = await test_app.create_account({ roles: [ROLE_ADMIN] });
-			const repo_id = await seed_repo_cell(get_db(), SLUG);
+			const repo_id = await seed_repo_cell(get_db(), create_repo_cell_data({ slug: SLUG }));
 			const token_id = admin.api_token_id;
 			const policy = policy_from_template({ kind: 'forge_pull', repo_ids: [repo_id] });
 			assert.ok(policy);
@@ -244,7 +226,7 @@ describe_db('repo_git scoped-token capability gating', (get_db) => {
 			expect_logged_error('repo_git: spawn_streaming not configured');
 			const test_app = await build_test_app(get_db);
 			const admin = await test_app.create_account({ roles: [ROLE_ADMIN] });
-			const repo_id = await seed_repo_cell(get_db(), SLUG);
+			const repo_id = await seed_repo_cell(get_db(), create_repo_cell_data({ slug: SLUG }));
 			const token_id = admin.api_token_id;
 			const policy = policy_from_template({ kind: 'forge_pull', repo_ids: [repo_id] });
 			assert.ok(policy);
@@ -268,8 +250,8 @@ describe_db('repo_git scoped-token capability gating', (get_db) => {
 			expect_logged_error('repo_git: spawn_streaming not configured');
 			const test_app = await build_test_app(get_db);
 			const admin = await test_app.create_account({ roles: [ROLE_ADMIN] });
-			await seed_repo_cell(get_db(), 'fuzdev/fuz_app');
-			await seed_repo_cell(get_db(), 'fuzdev/fuz_ui');
+			await seed_repo_cell(get_db(), create_repo_cell_data({ slug: 'fuzdev/fuz_app' }));
+			await seed_repo_cell(get_db(), create_repo_cell_data({ slug: 'fuzdev/fuz_ui' }));
 			const token_id = admin.api_token_id;
 			await attach_policy(
 				get_db(),
@@ -294,7 +276,7 @@ describe_db('repo_git scoped-token capability gating', (get_db) => {
 		test('every operation rejected with 401', async () => {
 			const test_app = await build_test_app(get_db);
 			const admin = await test_app.create_account({ roles: [ROLE_ADMIN] });
-			await seed_repo_cell(get_db(), SLUG);
+			await seed_repo_cell(get_db(), create_repo_cell_data({ slug: SLUG }));
 			const token_id = admin.api_token_id;
 			await attach_policy(get_db(), token_id, { version: 1 }, 'deny_all');
 

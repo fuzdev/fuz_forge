@@ -92,6 +92,8 @@ import { hash_blake3 } from '@fuzdev/fuz_util/hash_blake3.ts';
 import { SPINE_RPC_PATH } from '@fuzdev/fuz_app/testing/cross_backend/spine_surface_constants.ts';
 import { raw_http_send_head } from '@fuzdev/fuz_app/testing/transports/raw_http.ts';
 
+import { create_repo } from './git_helpers.ts';
+
 const handle = inject_backend_handle();
 const setup_test = default_cross_process_setup(handle);
 const { base_url } = handle.config;
@@ -126,22 +128,6 @@ const assert_bare_401 = async (res: Response, label: string): Promise<void> => {
 	);
 	const body = await res.text();
 	assert.strictEqual(body, EXPECTED_BODY, `${label}: body`);
-};
-
-/** Create a forge-hosted repo over the keeper session and return its cell-id. */
-const create_repo = async (
-	fixture: Awaited<ReturnType<typeof setup_test>>,
-	slug: string
-): Promise<string> => {
-	const created = await rpc_call({
-		app: fixture.transport,
-		path: SPINE_RPC_PATH,
-		method: 'fuz_forge_repo_create',
-		params: { slug, default_branch: 'main' },
-		headers: fixture.create_session_headers()
-	});
-	assert.isTrue(created.ok, `create ${slug} failed: ${JSON.stringify(created)}`);
-	return (created.result as { repo: { id: string } }).repo.id;
 };
 
 /** A well-formed callback body for a given repo (used in the wrong-secret case). */

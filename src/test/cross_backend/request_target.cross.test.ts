@@ -32,13 +32,11 @@ import { default_cross_process_setup } from '@fuzdev/fuz_app/testing/cross_backe
 import { rpc_call } from '@fuzdev/fuz_app/testing/rpc_helpers.ts';
 import { SPINE_RPC_PATH } from '@fuzdev/fuz_app/testing/cross_backend/spine_surface_constants.ts';
 
-import { keeper_token } from './git_helpers.ts';
+import { keeper_token, basic_header } from './git_helpers.ts';
 
 const handle = inject_backend_handle();
 const setup_test = default_cross_process_setup(handle);
 const { base_url } = handle.config;
-
-type Fixture = Awaited<ReturnType<typeof setup_test>>;
 
 /** The escapes that don't decode, each a refusal on both backends. */
 const UNDECODABLE: ReadonlyArray<readonly [label: string, escape: string]> = [
@@ -46,11 +44,6 @@ const UNDECODABLE: ReadonlyArray<readonly [label: string, escape: string]> = [
 	['a trailing bare %', '%'],
 	['decoded bytes that are not UTF-8', '%FF']
 ];
-
-const keeper_bearer = (fixture: Fixture): string => keeper_token(fixture.create_bearer_headers());
-
-const basic_header = (username: string, password: string): string =>
-	`Basic ${Buffer.from(`${username}:${password}`).toString('base64')}`;
 
 const assert_error = async (
 	res: Response,
@@ -165,7 +158,7 @@ describe('strict query reads (cross-process, both backends)', () => {
 
 	test('an undecodable query on a file read is 400 invalid_query_params where ?meta is read', async () => {
 		const fixture = await setup_test();
-		const bearer = keeper_bearer(fixture);
+		const bearer = keeper_token(fixture.create_bearer_headers());
 		const uploaded = await upload(bearer, 'strict_query_meta.bin');
 		assert.strictEqual(uploaded.status, 200, 'seed upload');
 		for (const [label, escape] of UNDECODABLE) {
@@ -199,7 +192,10 @@ describe('strict query reads (cross-process, both backends)', () => {
 			headers: fixture.create_session_headers()
 		});
 		assert.isTrue(created.ok, `create ${slug} failed: ${JSON.stringify(created)}`);
-		const authorization = basic_header(fixture.account.username, keeper_bearer(fixture));
+		const authorization = basic_header(
+			fixture.account.username,
+			keeper_token(fixture.create_bearer_headers())
+		);
 		for (const [label, escape] of UNDECODABLE) {
 			const res = await fetch(
 				`${base_url}/${slug}.git/info/refs?service=git-upload-pack&x=${escape}`,
