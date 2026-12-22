@@ -51,12 +51,13 @@
 )]
 
 use std::collections::BTreeSet;
-use std::path::{Path, PathBuf};
 
 use fuz_auth::SurfaceCapability;
 use fuz_forge_server::token_surfaces::{
     FUZ_FORGE_TOKEN_SURFACES, SURFACE_DB_ADMIN, SURFACE_FILE_STORE, SURFACE_GIT_HTTP,
 };
+
+use crate::common::crates_dir;
 
 /// How a reviewed site relates to the credential's token scope.
 #[derive(PartialEq, Eq)]
@@ -229,14 +230,6 @@ const CREDENTIAL_MARKERS: &[&str] = &[
     // Naming a forge surface.
     "SURFACE_",
 ];
-
-fn crates_dir() -> PathBuf {
-    // `CARGO_MANIFEST_DIR` is `<repo>/crates/fuz_forge_server`.
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .expect("crates dir")
-        .to_path_buf()
-}
 
 /// Blank whole-line `//` comments, keeping the line structure.
 ///

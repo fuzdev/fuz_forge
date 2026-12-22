@@ -276,11 +276,9 @@ mod tests {
     /// be added here, with its gate and its rate-limit class, before the suite
     /// passes.
     ///
-    /// The guard is Rust-side only: this is a Rust literal with no mechanical
-    /// tie to the TS specs, so cross-backend parity rests on review and on the
-    /// `cross_backend_*` suites. The spine's `_testing_action_manifest` parity
-    /// gate is the mechanical check for the auth columns; the forge test
-    /// binary does not register it.
+    /// The guard is Rust-side only. What ties the auth columns to the TS specs is
+    /// the spine's action manifest gate
+    /// (`src/test/cross_backend/action_manifest_parity.cross.test.ts`).
     ///
     /// `fuz_forge_repo_updated` is absent on purpose: it is a broadcast-only
     /// spec on the TS side (`auth: null`) with no Rust `ActionSpec`.

@@ -23,15 +23,11 @@
     reason = "test helpers outside `#[test]` fns panic on a failed setup or check"
 )]
 
-use std::sync::Arc;
 use std::time::Duration;
 
-use crate::common::bare_postgres_db;
-use fuz_forge_server::FuzForgeEnv;
+use crate::common::{bare_postgres_db, boot_forge, forge_env};
 use fuz_forge_server::broadcasts::methods::FUZ_FORGE_REPO_UPDATED;
-use fuz_forge_server::router::{BuildRouterOptions, BuiltRouter, build_router};
-use fuz_sys::fs::CleanupGuard;
-use fuz_sys::rand::random_hex_suffix;
+use fuz_testing::TestDir;
 use serde_json::{Value, json};
 use tokio::io::AsyncWriteExt;
 use tokio::net::TcpStream;
@@ -60,55 +56,14 @@ const NEW_SHA: &str = "1111111111111111111111111111111111111111";
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "postgres-only: a plpgsql constraint trigger holds COMMIT open, observed in pg_stat_activity"]
 async fn a_receive_callback_dropped_mid_commit_still_broadcasts() {
-    let scratch = std::env::temp_dir().join(format!(
-        "fuz_forge_receive_past_commit_{}",
-        random_hex_suffix()
-    ));
-    std::fs::create_dir_all(&scratch).expect("create scratch dir");
-    let _cleanup = CleanupGuard::new(scratch.clone());
+    let scratch = TestDir::new("fuz_forge_receive_past_commit");
     let pool = bare_postgres_db().await;
 
-    let env = FuzForgeEnv {
-        base: fuz_http::BaseServerEnv {
-            database_url: Some(pool.url().to_owned()),
-            cookie_keys: Some("0123456789abcdef0123456789abcdef".to_owned()),
-            host: None,
-            port: None,
-            allowed_origins: fuz_http::AllowedOrigins::parse("http://127.0.0.1")
-                .expect("valid allowlist"),
-            trusted_proxies: Vec::new(),
-            bootstrap_token_path: None,
-            allow_origin_wildcards: false,
-            db_checkout_timeout: fuz_db::DEFAULT_CHECKOUT_TIMEOUT,
-            db_audit_checkout_timeout: fuz_db::DEFAULT_AUDIT_CHECKOUT_TIMEOUT,
-        },
-        git_path: "/usr/local/bin:/usr/bin:/bin".to_owned(),
-        fact_store_path: Some(scratch.join("facts")),
-        repo_path: Some(scratch.join("repos")),
-        fuz_forge_home: scratch.clone(),
-        file_store_max_bytes: fuz_forge_server::env::DEFAULT_FILE_STORE_MAX_BYTES,
-        file_store_free_space_margin_bytes: 0,
-        file_store_max_concurrent_uploads: 4,
-        seed_from_allow_private_hosts: false,
-    };
-    let hasher: Arc<dyn fuz_auth::PasswordHasher> = Arc::new(fuz_auth::Argon2idHasher::new());
-    let BuiltRouter::Live { router, app } = build_router(
-        &env,
-        BuildRouterOptions {
-            backend: fuz_actions::server::SpineBackendOptions::production(
-                hasher,
-                fuz_auth::AuthCleanupSchedule::Off,
-            ),
-            extra_action_specs_factory: None,
-            final_action_specs_factory: None,
-            action_rate_limiters: fuz_auth::RateLimiterMode::Enforced,
-            action_rate_limit_max_attempts: None,
-        },
+    let (router, app) = boot_forge(
+        &forge_env(&pool, scratch.path()),
+        fuz_auth::RateLimiterMode::Enforced,
     )
-    .await
-    .expect("build_router") else {
-        panic!("a database builds the full router");
-    };
+    .await;
 
     let client = pool.get().await.expect("pool.get");
     client

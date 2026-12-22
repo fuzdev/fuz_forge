@@ -25,17 +25,11 @@
 use std::process::ExitCode;
 use std::sync::Arc;
 
-use fuz_actions::server::{
-    ServerInvocation, SpineBackendOptions, SpineRunOptions, StartCommand, server_invocation,
-};
+use fuz_actions::server::{ServerInvocation, SpineRunOptions, StartCommand, server_invocation};
 use fuz_auth::{Argon2idHasher, PasswordHasher};
 
 use fuz_forge_server::router::fuz_forge_migration_namespaces;
 use fuz_forge_server::runtime::{DEFAULT_ADDR, RunAppOptions, run_app};
-
-/// The auth limiters' (login, signup) mode in production —
-/// enforced, at the spine's default bounds.
-const PRODUCTION_RATE_LIMITERS: fuz_auth::RateLimiterMode = fuz_auth::RateLimiterMode::Enforced;
 
 /// The action limiters' mode in production — enforced, the twin of the TS
 /// `create_testing_wiring`'s production bundle.
@@ -70,23 +64,14 @@ async fn main() -> ExitCode {
     let password_hasher: Arc<dyn PasswordHasher> = Arc::new(Argon2idHasher::new());
 
     let result = run_app(RunAppOptions {
-        spine: SpineRunOptions {
-            backend: SpineBackendOptions {
-                rate_limiters: PRODUCTION_RATE_LIMITERS,
-                // No daemon-token auth in production: nothing sends
-                // `X-Daemon-Token` (the CLI authenticates with API tokens), and
-                // the credential's producer lives in `fuz_testing`, which this
-                // binary must never link. No hook, and no in-flight audit
-                // tracking: the counter exists only so the test binary's
-                // `_testing_drain_effects` can await detached audit writes.
-                ..SpineBackendOptions::production(
-                    password_hasher,
-                    fuz_auth::AuthCleanupSchedule::DEFAULT,
-                )
-            },
-            default_addr: DEFAULT_ADDR,
-            drain_timeout: fuz_http::DEFAULT_DRAIN_TIMEOUT,
-        },
+        // No daemon-token auth in production: nothing sends `X-Daemon-Token`
+        // (the CLI authenticates with API tokens), and the credential's producer
+        // lives in `fuz_testing`, which this binary must never link.
+        spine: SpineRunOptions::production(
+            password_hasher,
+            fuz_auth::AuthCleanupSchedule::DEFAULT,
+            DEFAULT_ADDR,
+        ),
         extra_action_specs_factory: None,
         final_action_specs_factory: None,
         action_rate_limiters: PRODUCTION_ACTION_RATE_LIMITERS,
@@ -105,14 +90,11 @@ async fn main() -> ExitCode {
 mod tests {
     use super::*;
 
-    /// Production enforces every limiter at the spine defaults — the test
-    /// binary's gates and cap never reach it.
+    /// Production enforces the action limiters at the spine defaults — the test
+    /// binary's gates and cap never reach it. (The auth limiters' mode is
+    /// `SpineRunOptions::production`'s.)
     #[test]
-    fn production_enforces_every_limiter_uncapped() {
-        assert_eq!(
-            PRODUCTION_RATE_LIMITERS,
-            fuz_auth::RateLimiterMode::Enforced
-        );
+    fn production_enforces_the_action_limiters_uncapped() {
         assert_eq!(
             PRODUCTION_ACTION_RATE_LIMITERS,
             fuz_auth::RateLimiterMode::Enforced

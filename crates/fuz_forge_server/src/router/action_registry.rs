@@ -182,6 +182,18 @@ mod censuses {
         )));
     }
 
+    /// Every side-effecting or public spec declares a rate-limit class. No
+    /// exemptions: the forge's own declare theirs.
+    #[tokio::test]
+    async fn the_mounted_specs_pass_the_rate_limit_census() {
+        let backend =
+            fuz_testing::inert_app_backend(&FUZ_FORGE_BACKEND_SPEC, "http://localhost:5173");
+        fuz_testing::assert_rate_limit_census(
+            &super::mounted_specs(&FuzForgeApp::for_test(backend)),
+            &[],
+        );
+    }
+
     #[tokio::test]
     async fn the_mounted_specs_pass_the_pool_census() {
         let db = fuz_testing::TestingDbOptions {

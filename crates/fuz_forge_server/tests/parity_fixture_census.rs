@@ -38,18 +38,11 @@
 )]
 
 use std::collections::BTreeSet;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use serde_json::{Map, Value};
 
-/// `<repo>/crates`.
-fn crates_dir() -> PathBuf {
-    // `CARGO_MANIFEST_DIR` is `<repo>/crates/fuz_forge_server`.
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .expect("crates dir")
-        .to_path_buf()
-}
+use crate::common::crates_dir;
 
 /// `<repo>/src/test/fixtures/parity`.
 fn parity_dir() -> PathBuf {

@@ -21,7 +21,8 @@
     reason = "test helpers outside `#[test]` fns panic on a failed setup or check"
 )]
 
-use crate::common::files::{Booted, COOKIE_KEYS, body_json, boot};
+use crate::common::COOKIE_KEYS;
+use crate::common::files::{Booted, body_json, boot};
 use axum::body::{Body, Bytes};
 use axum::http::StatusCode;
 use futures::StreamExt as _;

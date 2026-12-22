@@ -15,98 +15,42 @@
 
 #![expect(
     clippy::expect_used,
-    clippy::panic,
     reason = "test helpers outside `#[test]` fns panic on a failed setup or check"
 )]
 
-use std::sync::Arc;
-
-use crate::common::bare_db;
-use fuz_auth::TokenScopeDocument;
-use fuz_auth::api_token::GeneratedApiToken;
-use fuz_forge_server::FuzForgeEnv;
-use fuz_forge_server::router::build_router;
-use fuz_sys::fs::CleanupGuard;
-use fuz_sys::rand::random_hex_suffix;
-use fuz_testing::{grant_role, mint_api_token, seed_account_actor};
+use crate::common::{bare_db, boot_forge, forge_env, seed_admin_token};
+use fuz_testing::TestDir;
 
 const SLUG: &str = "fuzdev/tombstone";
-
-/// Seed an admin account + actor + global `admin` grant + a full-scope API
-/// token, and return the **actor** id (the row the tombstone lands on) and
-/// the token. All of it is `fuz_testing`'s `seed` and credential fixtures.
-async fn seed_admin_actor(pool: &fuz_db::Pool) -> (uuid::Uuid, GeneratedApiToken) {
-    let (account_id, actor_id) = seed_account_actor(pool, "git_admin").await;
-    grant_role(pool, actor_id, fuz_auth::ROLE_ADMIN).await;
-    let token = mint_api_token(pool, account_id, &TokenScopeDocument::full()).await;
-    (actor_id, token)
-}
 
 /// A booted forge over the test database: one live admin with an api token,
 /// one repo cell at `repos/<SLUG>` with its bare repo on disk, and the server
 /// listening on a loopback port.
 struct Booted {
-    _cleanup: CleanupGuard,
     pool: fuz_testing::TestDb,
     host: String,
     basic: String,
     actor_id: uuid::Uuid,
     cell_id: uuid::Uuid,
     server: tokio::task::JoinHandle<()>,
+    _scratch: TestDir,
 }
 
 async fn boot() -> Booted {
-    let scratch = std::env::temp_dir().join(format!("fuz_forge_git_auth_{}", random_hex_suffix()));
-    let repo_root = scratch.join("repos");
+    let scratch = TestDir::new("fuz_forge_git_auth");
+    let repo_root = scratch.path().join("repos");
     std::fs::create_dir_all(&repo_root).expect("create scratch dir");
-    let cleanup = CleanupGuard::new(scratch.clone());
 
     // Fresh DB so `build_router`'s migration chain replays clean.
     let pool = bare_db().await;
 
-    let env = FuzForgeEnv {
-        base: fuz_http::BaseServerEnv {
-            database_url: Some(pool.url().to_owned()),
-            cookie_keys: Some("0123456789abcdef0123456789abcdef".to_owned()),
-            host: None,
-            port: None,
-            allowed_origins: fuz_http::AllowedOrigins::parse("http://127.0.0.1")
-                .expect("valid allowlist"),
-            trusted_proxies: Vec::new(),
-            bootstrap_token_path: None,
-            allow_origin_wildcards: false,
-            db_checkout_timeout: fuz_db::DEFAULT_CHECKOUT_TIMEOUT,
-            db_audit_checkout_timeout: fuz_db::DEFAULT_AUDIT_CHECKOUT_TIMEOUT,
-        },
-        git_path: "/usr/local/bin:/usr/bin:/bin".to_owned(),
-        fact_store_path: Some(scratch.join("facts")),
-        repo_path: Some(repo_root.clone()),
-        fuz_forge_home: scratch.clone(),
-        file_store_max_bytes: fuz_forge_server::env::DEFAULT_FILE_STORE_MAX_BYTES,
-        file_store_free_space_margin_bytes: 0,
-        file_store_max_concurrent_uploads: 4,
-        seed_from_allow_private_hosts: false,
-    };
-    let hasher: Arc<dyn fuz_auth::PasswordHasher> = Arc::new(fuz_auth::Argon2idHasher::new());
-    let fuz_forge_server::router::BuiltRouter::Live { router, .. } = build_router(
-        &env,
-        fuz_forge_server::router::BuildRouterOptions {
-            backend: fuz_actions::server::SpineBackendOptions::production(
-                hasher,
-                fuz_auth::AuthCleanupSchedule::Off,
-            ),
-            extra_action_specs_factory: None,
-            final_action_specs_factory: None,
-            action_rate_limiters: fuz_auth::RateLimiterMode::Enforced,
-            action_rate_limit_max_attempts: None,
-        },
+    let (router, _app) = boot_forge(
+        &forge_env(&pool, scratch.path()),
+        fuz_auth::RateLimiterMode::Enforced,
     )
-    .await
-    .expect("build_router") else {
-        panic!("a database builds the full router");
-    };
+    .await;
 
-    let (actor_id, g) = seed_admin_actor(&pool).await;
+    let (actor_id, token) = seed_admin_token(&pool, "git_admin").await;
 
     // A repo cell at `repos/<slug>` plus the bare repo its id names on disk, so
     // an authorized request reaches `git http-backend` and gets a real
@@ -172,17 +116,17 @@ async fn boot() -> Booted {
         use base64::Engine as _;
         format!(
             "Basic {}",
-            base64::engine::general_purpose::STANDARD.encode(format!("git_admin:{}", g.token))
+            base64::engine::general_purpose::STANDARD.encode(format!("git_admin:{token}"))
         )
     };
     Booted {
-        _cleanup: cleanup,
         pool,
         host,
         basic,
         actor_id,
         cell_id,
         server,
+        _scratch: scratch,
     }
 }
 

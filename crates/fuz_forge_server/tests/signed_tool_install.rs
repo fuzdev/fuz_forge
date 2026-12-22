@@ -24,36 +24,12 @@
 //!   2024 + the workspace `unsafe_code = "forbid"` rule out `std::env::set_var`.
 
 use std::os::unix::fs::PermissionsExt;
-use std::sync::Arc;
 
-use crate::common::bare_db;
-use fuz_auth::TokenScopeDocument;
-use fuz_auth::api_token::GeneratedApiToken;
+use crate::common::{bare_db, boot_forge, forge_env, seed_admin_token};
 use fuz_forge_server::FuzForgeEnv;
-use fuz_forge_server::router::build_router;
 use fuz_release::{ToolInstallOptions, ToolInstallOutcome, install_tool, verify_installed_tool};
 use fuz_sign::{PublishOptions, SigningKey, publish_tool};
-use fuz_sys::fs::CleanupGuard;
-use fuz_sys::rand::random_hex_suffix;
-use fuz_testing::{grant_role, mint_api_token, seed_account_actor};
-
-/// Serializes the whole file. The trust anchor and home override are process
-/// globals; a tokio mutex (not std) so it can be held across `.await` without
-/// tripping `await_holding_lock` and without poisoning when an assertion panics.
-static SERIAL: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-
-/// Seed an admin account: `account` + `actor` + a global `admin` `role_grant` +
-/// an API token, all `fuz_testing`'s `seed` and credential fixtures. Returns
-/// the token.
-///
-/// `TokenScope::Full` — this capstone drives the whole publish/install flow
-/// over bearer, so the token needs the reach an operator's admin token has.
-/// The scope axis is exercised in `fuz_auth`, not here.
-async fn seed_admin_with_token(pool: &fuz_db::Pool) -> GeneratedApiToken {
-    let (account_id, actor_id) = seed_account_actor(pool, "capstone_admin").await;
-    grant_role(pool, actor_id, fuz_auth::ROLE_ADMIN).await;
-    mint_api_token(pool, account_id, &TokenScopeDocument::full()).await
-}
+use fuz_testing::TestDir;
 
 /// The headline composition: sign + publish a tool through a booted
 /// `fuz_forge_server` router (bearer-authenticated file store over a real
@@ -65,15 +41,10 @@ async fn seed_admin_with_token(pool: &fuz_db::Pool) -> GeneratedApiToken {
 /// blake3 pins verified end to end over HTTP, not just over `FileStorage`.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn publish_then_install_tool_over_forge_storage() {
-    let _serial = SERIAL.lock().await;
-
-    // Scratch dirs (the forge workspace doesn't dep `tempfile`): one root under
-    // the system temp dir, auto-removed by a `CleanupGuard` on drop.
-    let scratch =
-        std::env::temp_dir().join(format!("fuz_forge_signed_tool_{}", random_hex_suffix()));
-    let home_dir = scratch.join("home");
-    let facts_dir = scratch.join("facts");
-    let bin_dir = scratch.join("bin");
+    let scratch = TestDir::new("fuz_forge_signed_tool");
+    let home_dir = scratch.path().join("home");
+    let facts_dir = scratch.path().join("facts");
+    let bin_dir = scratch.path().join("bin");
     for dir in [&home_dir, &facts_dir, &bin_dir] {
         std::fs::create_dir_all(dir).expect("create scratch dir");
     }
@@ -89,72 +60,34 @@ async fn publish_then_install_tool_over_forge_storage() {
         std::fs::Permissions::from_mode(fuz_sys::SECURE_DIR_MODE),
     )
     .expect("pin the scratch home at 0700");
-    let _cleanup = CleanupGuard::new(scratch.clone());
 
     // Trust anchor (so the real `verify_signature` admits our key) + home
-    // override (so the install lands under the temp `~/.fuz`). Process globals,
-    // guarded by `SERIAL`.
+    // override (so the install lands under the temp `~/.fuz`). Both are process
+    // globals, safe in the shared test binary because nothing else in this crate
+    // or its tests reads them; a second test here that sets them needs a lock.
     let key = SigningKey::from_bytes(&[11u8; 32]);
     fuz_crypto::clear_trusted_keys_for_testing();
     fuz_crypto::add_trusted_key_for_testing(&key.verifying_key());
     fuz_home::set_fuz_home_override_for_testing(&home_dir);
 
-    // Fresh DB: reset the `public` schema so `build_router`'s full migration
-    // chain (auth → cell → fact → fuz_forge) replays clean.
+    // Bare, so `build_router` runs its full migration chain (auth → cell → fact
+    // → fuz_forge).
     let pool = bare_db().await;
 
     // Boot the router in-process. `build_router` runs the migration chain
     // internally; production `Argon2idHasher` is fine (api-token auth is
     // blake3-hashed + seeded directly, so no password hashing happens here).
     let env = FuzForgeEnv {
-        base: fuz_http::BaseServerEnv {
-            database_url: Some(pool.url().to_owned()),
-            cookie_keys: Some("0123456789abcdef0123456789abcdef".to_owned()), // >= 32 chars
-            host: None,
-            port: None,
-            allowed_origins: fuz_http::AllowedOrigins::parse("http://127.0.0.1")
-                .expect("valid allowlist"),
-            trusted_proxies: Vec::new(),
-            bootstrap_token_path: None,
-            allow_origin_wildcards: false,
-            db_checkout_timeout: fuz_db::DEFAULT_CHECKOUT_TIMEOUT,
-            db_audit_checkout_timeout: fuz_db::DEFAULT_AUDIT_CHECKOUT_TIMEOUT,
-        },
-        git_path: "/usr/bin:/bin".to_owned(),
-        fact_store_path: Some(facts_dir.clone()),
+        fact_store_path: Some(facts_dir),
         repo_path: None,
-        // Both store roots this test touches are set explicitly above, so the
-        // home is only the (unused) default root; point it at the scratch dir
-        // so nothing can reach the real `~/.fuz_forge`.
-        fuz_forge_home: facts_dir.clone(),
-        file_store_max_bytes: fuz_forge_server::env::DEFAULT_FILE_STORE_MAX_BYTES,
-        file_store_free_space_margin_bytes: 0,
-        file_store_max_concurrent_uploads: 4,
-        seed_from_allow_private_hosts: false,
+        ..forge_env(&pool, scratch.path())
     };
-    let hasher: Arc<dyn fuz_auth::PasswordHasher> = Arc::new(fuz_auth::Argon2idHasher::new());
-    let fuz_forge_server::router::BuiltRouter::Live { router, .. } = build_router(
-        &env,
-        fuz_forge_server::router::BuildRouterOptions {
-            backend: fuz_actions::server::SpineBackendOptions::production(
-                hasher,
-                fuz_auth::AuthCleanupSchedule::Off,
-            ),
-            extra_action_specs_factory: None,
-            final_action_specs_factory: None,
-            action_rate_limiters: fuz_auth::RateLimiterMode::Enforced,
-            action_rate_limit_max_attempts: None,
-        },
-    )
-    .await
-    .expect("build_router") else {
-        panic!("a database builds the full router");
-    };
+    let (router, _app) = boot_forge(&env, fuz_auth::RateLimiterMode::Enforced).await;
 
     // Seed an admin account + a max-privilege (unscoped) API token so the file
     // store's POST (publish) `require_acting_admin` and GET (install)
     // `require_auth` gates both pass.
-    let g = seed_admin_with_token(&pool).await;
+    let (_, token) = seed_admin_token(&pool, "capstone_admin").await;
 
     // Bind our own listener so we control the port; serve on a background task
     // with a graceful-shutdown token. `fuz_http::serve_with_shutdown` is the one
@@ -182,7 +115,7 @@ async fn publish_then_install_tool_over_forge_storage() {
 
     // Drive the loop over the HTTP forge backend. `http://127.0.0.1` is allowed
     // by `validate_base_url` (localhost plaintext).
-    let storage = fuz_storage::ForgeStorage::new(&format!("http://127.0.0.1:{port}"), g.token)
+    let storage = fuz_storage::ForgeStorage::new(&format!("http://127.0.0.1:{port}"), token)
         .expect("forge storage");
 
     let bin_path = bin_dir.join("fuzf");

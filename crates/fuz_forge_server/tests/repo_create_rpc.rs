@@ -28,17 +28,13 @@
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
-use crate::common::bare_db;
+use crate::common::{bare_db, boot_forge, forge_env, seed_admin_token};
 use axum::body::Body;
 use axum::http::{Request, header};
-use fuz_auth::TokenScopeDocument;
+use fuz_auth::RateLimiterMode;
 use fuz_forge_server::FuzForgeEnv;
-use fuz_forge_server::router::build_router;
-use fuz_sys::fs::CleanupGuard;
-use fuz_sys::rand::random_hex_suffix;
-use fuz_testing::{grant_role, mint_api_token, seed_account_actor};
+use fuz_testing::TestDir;
 use serde_json::{Value, json};
 
 /// The host-policy refusal's wire message — `SEED_FROM_HOST_MESSAGE` in
@@ -56,82 +52,40 @@ const REPO_CREATE_ASSEMBLY_FAILED_MESSAGE: &str = "repo create failed: repo asse
 /// A booted forge: one admin with a full-scope api token, the router, and the
 /// store root its creates write under.
 struct Booted {
-    _cleanup: CleanupGuard,
     pool: fuz_testing::TestDb,
     router: fuz_http::GatedRouter,
     token: String,
     actor_id: uuid::Uuid,
     repo_root: PathBuf,
+    _scratch: TestDir,
 }
 
 /// Boot the forge with the `seed_from` operator override as given.
 async fn boot(seed_from_allow_private_hosts: bool) -> Booted {
-    let scratch =
-        std::env::temp_dir().join(format!("fuz_forge_repo_create_{}", random_hex_suffix()));
-    let repo_root = scratch.join("repos");
+    let scratch = TestDir::new("fuz_forge_repo_create");
+    let repo_root = scratch.path().join("repos");
     std::fs::create_dir_all(&repo_root).expect("create scratch dir");
-    let cleanup = CleanupGuard::new(scratch.clone());
 
     // Fresh DB so `build_router`'s migration chain replays clean.
     let pool = bare_db().await;
 
     let env = FuzForgeEnv {
-        base: fuz_http::BaseServerEnv {
-            database_url: Some(pool.url().to_owned()),
-            cookie_keys: Some("0123456789abcdef0123456789abcdef".to_owned()),
-            host: None,
-            port: None,
-            allowed_origins: fuz_http::AllowedOrigins::parse("http://127.0.0.1")
-                .expect("valid allowlist"),
-            trusted_proxies: Vec::new(),
-            bootstrap_token_path: None,
-            allow_origin_wildcards: false,
-            db_checkout_timeout: fuz_db::DEFAULT_CHECKOUT_TIMEOUT,
-            db_audit_checkout_timeout: fuz_db::DEFAULT_AUDIT_CHECKOUT_TIMEOUT,
-        },
-        git_path: "/usr/local/bin:/usr/bin:/bin".to_owned(),
-        fact_store_path: Some(scratch.join("facts")),
-        repo_path: Some(repo_root.clone()),
-        fuz_forge_home: scratch.clone(),
-        file_store_max_bytes: fuz_forge_server::env::DEFAULT_FILE_STORE_MAX_BYTES,
-        file_store_free_space_margin_bytes: 0,
-        file_store_max_concurrent_uploads: 4,
         seed_from_allow_private_hosts,
+        ..forge_env(&pool, scratch.path())
     };
-    let hasher: Arc<dyn fuz_auth::PasswordHasher> = Arc::new(fuz_auth::Argon2idHasher::new());
-    let fuz_forge_server::router::BuiltRouter::Live { router, .. } = build_router(
-        &env,
-        fuz_forge_server::router::BuildRouterOptions {
-            backend: fuz_actions::server::SpineBackendOptions::production(
-                hasher,
-                fuz_auth::AuthCleanupSchedule::Off,
-            ),
-            extra_action_specs_factory: None,
-            final_action_specs_factory: None,
-            // `fuz_forge_repo_create` spends the per-account action budget,
-            // and the policy table below drives it once per refused host.
-            action_rate_limiters: fuz_auth::RateLimiterMode::DisabledForTesting,
-            action_rate_limit_max_attempts: None,
-        },
-    )
-    .await
-    .expect("build_router") else {
-        panic!("a database builds the full router");
-    };
+    // `fuz_forge_repo_create` spends the per-account action budget, and the
+    // policy table below drives it once per refused host.
+    let (router, _app) = boot_forge(&env, RateLimiterMode::DisabledForTesting).await;
 
-    let (account_id, actor_id) = seed_account_actor(&pool, "repo_admin").await;
-    grant_role(&pool, actor_id, fuz_auth::ROLE_ADMIN).await;
-    let token = mint_api_token(&pool, account_id, &TokenScopeDocument::full())
-        .await
-        .token;
+    let (actor_id, token) = seed_admin_token(&pool, "repo_admin").await;
 
     Booted {
-        _cleanup: cleanup,
         pool,
         router,
         token,
         actor_id,
         repo_root,
+        _scratch: scratch,
     }
 }
 
