@@ -63,7 +63,7 @@ import { is_full_sha } from '../git/parse.ts';
 import { hash_hook_secret } from './fuz_forge_repo_cell.ts';
 import type { BackendActionsApi } from '../backend_action_types.ts';
 import { strings_equal_constant_time, unauthorized } from './inhandler_auth.ts';
-import { to_iso8601_seconds } from '../timestamp.ts';
+import { to_iso8601_seconds } from '@fuzdev/fuz_app/timestamp.ts';
 
 export interface RepoInternalRoutesDeps {
 	query_deps: QueryDeps;

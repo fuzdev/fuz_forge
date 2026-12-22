@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount, untrack } from 'svelte';
+	import { untrack } from 'svelte';
 	import PendingAnimation from '@fuzdev/fuz_ui/PendingAnimation.svelte';
 	import { fuz_app_texts_context } from '@fuzdev/fuz_app/ui/fuz_app_texts.ts';
 	import { format_request_error } from '@fuzdev/fuz_app/ui/request_error.ts';
@@ -47,7 +47,7 @@
 		});
 	});
 
-	onMount(() =>
+	$effect(() =>
 		subscribe_to_repo_updates(fuz_forge_app, id, () => void log_state.fetch_first_page())
 	);
 </script>

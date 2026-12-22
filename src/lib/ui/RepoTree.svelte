@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount, untrack } from 'svelte';
+	import { untrack } from 'svelte';
 	import { resolve } from '$app/paths';
 	import { AsyncSlot } from '@fuzdev/fuz_app/ui/async_slot.svelte.ts';
 	import PendingAnimation from '@fuzdev/fuz_ui/PendingAnimation.svelte';
@@ -79,7 +79,7 @@
 		untrack(() => void fetch_tree(a, b, c));
 	});
 
-	onMount(() => subscribe_to_repo_updates(fuz_forge_app, id, () => void fetch_tree(id, ref, path)));
+	$effect(() => subscribe_to_repo_updates(fuz_forge_app, id, () => void fetch_tree(id, ref, path)));
 
 	// git mixes directories and files, in byte order: put directories first,
 	// then order by name

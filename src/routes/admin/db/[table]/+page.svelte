@@ -115,7 +115,7 @@
 				<table class="font_size_xs font_family_mono">
 					<thead>
 						<tr>
-							{#if table_state.primary_key}
+							{#if table_state.can_delete}
 								<th style:width="40px"></th>
 							{/if}
 							{#each table_state.columns as col (col.column_name)}
@@ -126,7 +126,7 @@
 					<tbody>
 						{#each table_state.rows as row, i (i)}
 							<tr>
-								{#if table_state.primary_key}
+								{#if table_state.can_delete && table_state.primary_key}
 									{@const pk_str = format_value(row[table_state.primary_key])}
 									<td style:text-align="center">
 										<ConfirmButton

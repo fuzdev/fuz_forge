@@ -13,7 +13,7 @@
 		id: string;
 		default_branch: string;
 		/** Which tab is the current view. `'repo'` is the overview at `/admin/repos/[id]`. */
-		selected: 'repo' | 'tree' | 'refs' | 'log' | 'commit';
+		selected: 'repo' | 'tree' | 'refs' | 'log';
 	} = $props();
 </script>
 

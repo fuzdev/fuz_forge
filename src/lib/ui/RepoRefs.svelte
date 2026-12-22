@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount, untrack } from 'svelte';
+	import { untrack } from 'svelte';
 	import { resolve } from '$app/paths';
 	import { format_relative_time } from '@fuzdev/fuz_app/ui/ui_format.ts';
 	import { AsyncSlot } from '@fuzdev/fuz_app/ui/async_slot.svelte.ts';
@@ -38,7 +38,7 @@
 		untrack(() => void fetch_refs(target_id));
 	});
 
-	onMount(() => subscribe_to_repo_updates(fuz_forge_app, id, () => void fetch_refs(id)));
+	$effect(() => subscribe_to_repo_updates(fuz_forge_app, id, () => void fetch_refs(id)));
 </script>
 
 <svelte:head>

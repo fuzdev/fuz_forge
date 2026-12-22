@@ -713,13 +713,3 @@ export const all_fuz_forge_action_specs: Array<ActionSpecUnion> = [
 	fuz_forge_token_create_scoped_action_spec,
 	fuz_forge_token_policy_list_action_spec
 ];
-
-/**
- * The `request_response` actions the forge itself serves. The protocol ones are left out,
- * `heartbeat` included, since the server mounts those separately.
- */
-export const fuz_forge_rpc_action_specs: Array<RequestResponseActionSpec> =
-	all_fuz_forge_action_specs.filter(
-		(s): s is RequestResponseActionSpec =>
-			s.kind === 'request_response' && !protocol_action_specs.includes(s)
-	);

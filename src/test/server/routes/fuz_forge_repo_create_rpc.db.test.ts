@@ -66,7 +66,7 @@ import {
 import { REPO_ASSEMBLY_TIMEOUT_MS } from '#lib/fuz_forge/repo/storage.ts';
 import { SEED_FROM_HOST_MESSAGE } from '#lib/fuz_forge/repo/seed_from.ts';
 import { spawn_collect, SpawnTimeoutError } from '#lib/server/subprocess.ts';
-import { ISO8601_SECONDS } from '#lib/server/timestamp.ts';
+import { ISO8601_SECONDS } from '@fuzdev/fuz_app/timestamp.ts';
 
 import { git } from '../../cross_backend/git_helpers.ts';
 import { describe_db } from '../../db_fixture.ts';

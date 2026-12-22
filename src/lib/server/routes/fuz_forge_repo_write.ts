@@ -55,7 +55,7 @@ import {
 } from '../../fuz_forge/repo/storage.ts';
 import { read_default_branch_tip } from '../git/read.ts';
 import { spawn_collect_within } from '../subprocess.ts';
-import { to_iso8601_seconds } from '../timestamp.ts';
+import { to_iso8601_seconds } from '@fuzdev/fuz_app/timestamp.ts';
 import {
 	hash_hook_secret,
 	repo_cell_to_output,

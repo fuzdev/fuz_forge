@@ -7,17 +7,22 @@
  */
 
 import { create_context } from '@fuzdev/fuz_ui/context_helpers.ts';
-import { to_request_error, type RequestError } from '@fuzdev/fuz_app/ui/request_error.ts';
+import { AsyncSlot } from '@fuzdev/fuz_app/ui/async_slot.svelte.ts';
+import type { RequestError } from '@fuzdev/fuz_app/ui/request_error.ts';
 import type { FuzForgeApp } from './fuz_forge_app.svelte.ts';
 import type { FuzForgeRepoOutput } from '../action_specs.ts';
 
 export class RepoPageState {
 	#fuz_forge_app: FuzForgeApp;
 
+	/** The latest fetch, superseding the one before it. */
+	readonly #slot = new AsyncSlot<FuzForgeRepoOutput>();
+
 	id: string = $state.raw('');
+	/** The repo last fetched, `null` before the first and after a failure. */
 	repo: FuzForgeRepoOutput | null = $state.raw(null);
-	loading: boolean = $state.raw(false);
-	error: RequestError | null = $state.raw(null);
+	readonly loading: boolean = $derived(this.#slot.loading);
+	readonly error: RequestError | null = $derived(this.#slot.error);
 
 	constructor(options: { fuz_forge_app: FuzForgeApp }) {
 		this.#fuz_forge_app = options.fuz_forge_app;
@@ -28,22 +33,13 @@ export class RepoPageState {
 	}
 
 	async fetch(): Promise<void> {
-		const target_id = this.id;
-		if (!target_id) return;
-		this.loading = true;
-		this.error = null;
-		try {
-			const { repo } = await this.#fuz_forge_app.api.fuz_forge_repo_get({ id: target_id });
-			// Drop if the id changed mid-flight — the next fetch wins.
-			if (this.id !== target_id) return;
-			this.repo = repo;
-		} catch (e) {
-			if (this.id !== target_id) return;
-			this.error = to_request_error(e);
-			this.repo = null;
-		} finally {
-			if (this.id === target_id) this.loading = false;
-		}
+		const { id } = this;
+		if (!id) return;
+		const repo = await this.#slot.run(
+			async (signal) => (await this.#fuz_forge_app.api.fuz_forge_repo_get({ id }, { signal })).repo
+		);
+		if (repo) this.repo = repo;
+		else if (this.#slot.failed) this.repo = null;
 	}
 }
 

@@ -43,8 +43,9 @@
 
 	onMount(() => {
 		clone_url_origin = window.location.origin;
-		return subscribe_to_repo_updates(fuz_forge_app, id, () => void fetch_commits(id));
 	});
+
+	$effect(() => subscribe_to_repo_updates(fuz_forge_app, id, () => void fetch_commits(id)));
 </script>
 
 <svelte:head>

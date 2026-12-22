@@ -60,8 +60,8 @@ export class RepoLogState {
 	async fetch_first_page(): Promise<void> {
 		// Drop any in-flight pagination — its accumulated cursor refers to
 		// the list we're about to replace, so a late next-page result would
-		// append stale rows onto the refreshed first page.
-		this.next_page.abort();
+		// append stale rows onto the refreshed first page. Its last error goes too.
+		this.next_page.reset();
 		const result = await this.first_page.run((signal) =>
 			this.#api.fuz_forge_repo_log(this.#build_params(undefined), { signal })
 		);

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount, untrack } from 'svelte';
+	import { untrack } from 'svelte';
 	import { resolve } from '$app/paths';
 	import { AsyncSlot } from '@fuzdev/fuz_app/ui/async_slot.svelte.ts';
 	import PendingAnimation from '@fuzdev/fuz_ui/PendingAnimation.svelte';
@@ -50,7 +50,7 @@
 
 	// A force-push that GC's the commit surfaces a not-found state on
 	// re-fetch rather than leaving a stale view here.
-	onMount(() => subscribe_to_repo_updates(fuz_forge_app, id, () => void fetch_commit(id, sha)));
+	$effect(() => subscribe_to_repo_updates(fuz_forge_app, id, () => void fetch_commit(id, sha)));
 </script>
 
 <svelte:head>

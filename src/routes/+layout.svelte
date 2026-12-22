@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { onMount, type Snippet } from 'svelte';
 	import { on } from 'svelte/events';
+	import { version } from '$app/env';
+	import { wait } from '@fuzdev/fuz_util/async.ts';
 	import 'virtual:fuz.css';
 	import '@fuzdev/fuz_code/theme.css';
 	import '#routes/style.css';
@@ -29,9 +31,8 @@
 	// text/html, or partial response → NS_ERROR_CORRUPTED_CONTENT
 	// during the daemon restart window).
 	//
-	// We capture the build version at mount time, then on a preload
-	// error poll `/_app/version.json` with backoff until we see a
-	// version *change*. Reloading on the same version would just
+	// On a preload error, poll `/_app/version.json` with backoff until
+	// it names a version other than this build's. Reloading on the same version would just
 	// re-load the same broken chunks (e.g. the daemon is unresponsive
 	// for a reason unrelated to deploy). On timeout we log and bail
 	// rather than reload-blind.
@@ -39,7 +40,6 @@
 		let reload_scheduled = false;
 		const VERSION_URL = '/_app/version.json';
 		const MAX_WAIT_MS = 30_000;
-		let baseline_version: string | null = null;
 
 		const read_version = async (): Promise<string | null> => {
 			try {
@@ -52,17 +52,13 @@
 			}
 		};
 
-		void read_version().then((v) => {
-			baseline_version = v;
-		});
-
 		const wait_for_new_version = async (): Promise<boolean> => {
 			const started = Date.now();
 			let delay = 250;
 			while (Date.now() - started < MAX_WAIT_MS) {
 				const current = await read_version();
-				if (current && current !== baseline_version) return true;
-				await new Promise((r) => setTimeout(r, delay));
+				if (current && current !== version) return true;
+				await wait(delay);
 				delay = Math.min(delay * 1.5, 2000);
 			}
 			return false;
