@@ -19,10 +19,12 @@ import {
 	type DbFactory
 } from '@fuzdev/fuz_app/testing/db.ts';
 import { create_describe_db } from '@fuzdev/fuz_app/testing/describe_db.ts';
+import type { Db } from '@fuzdev/fuz_app/db/db.ts';
+import { run_migrations } from '@fuzdev/fuz_app/db/migrate.ts';
 
 import {
-	init_fuz_forge_schema,
-	fuz_forge_domain_truncate_tables
+	fuz_forge_domain_truncate_tables,
+	fuz_forge_migration_namespaces
 } from '#lib/server/db/fuz_forge_schema.ts';
 
 /**
@@ -42,6 +44,11 @@ export const TRUNCATE_TABLES = [
 	// audit events on bootstrap.
 	...auth_integration_truncate_tables
 ];
+
+/** Build the forge's schema on an empty database: the migration chain the server runs. */
+const init_fuz_forge_schema = async (db: Db): Promise<void> => {
+	await run_migrations(db, fuz_forge_migration_namespaces);
+};
 
 // Each factory starts an empty database per `create()` (pglet-wasm resets its
 // `public` schema, pg creates a database of its own), so each suite's

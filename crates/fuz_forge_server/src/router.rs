@@ -67,7 +67,7 @@ use compose::compose_full_router;
 ///
 /// Splices after `fuz_auth::AUTH_MIGRATIONS_NAMESPACE`; the live
 /// migration list lives in [`crate::migrations`]. Auth runs first
-/// because the fuz_forge tables FK into `actor(id)` / `api_token(id)`.
+/// because `fuz_forge_api_token_policy` references `api_token(id)`.
 pub const FUZ_FORGE_MIGRATIONS_NAMESPACE: &str = "fuz_forge";
 
 /// Session cookie name for the forge.

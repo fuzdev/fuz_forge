@@ -1,20 +1,18 @@
 /**
- * Database schema for fuz_forge: auth, scoped-token policies, the fact
- * substrate (facts + refs + memos), and cells. The file store is
- * cell-primary — file metadata is a cell, file bytes are facts — so there
- * is no separate file table.
+ * Database schema for fuz_forge, as the migration chain that builds it: auth,
+ * cells, the fact substrate (facts + refs + memos + holders), and scoped-token
+ * policies. The file store is cell-primary — file metadata is a cell, file
+ * bytes are facts — so there is no separate file table.
  *
  * @module
  */
 
-import type { Db } from '@fuzdev/fuz_app/db/db.ts';
-import { run_migrations } from '@fuzdev/fuz_app/db/migrate.ts';
+import type { MigrationNamespace } from '@fuzdev/fuz_app/db/migrate.ts';
 import { AUTH_MIGRATION_NS } from '@fuzdev/fuz_app/auth/migrations.ts';
 import { CELL_MIGRATION_NS } from '@fuzdev/fuz_app/db/cell_ddl.ts';
-
 import { FACT_MIGRATION_NS } from '@fuzdev/fuz_app/db/fact_ddl.ts';
-import { init_auth_schema } from './session_schema.ts';
-import { init_fuz_forge_api_token_policy_schema } from './fuz_forge_api_token_policy_schema.ts';
+
+import { FUZ_FORGE_API_TOKEN_POLICY_SCHEMA } from './fuz_forge_api_token_policy_schema.ts';
 
 /**
  * fuz_forge domain tables a between-test reset clears, **beyond** the
@@ -37,42 +35,42 @@ export const fuz_forge_domain_truncate_tables = [
 ] as const;
 
 /**
- * fuz_forge's own migration namespaces beyond the built-in auth namespace, in
- * FK-dependency order: facts (no FKs) → cell (FK `actor`). Run by
- * `init_fuz_forge_schema` after auth + the api-token-policy DDL.
+ * fuz_forge's own migration namespace: the scoped-token policy table, the one
+ * table the shared spine doesn't supply. The namespace and entry names are
+ * the Rust twin's (`crates/fuz_forge_server/src/migrations.rs`): both backends
+ * record them in `schema_version`, so either can run over the other's database.
  */
-export const fuz_forge_own_migration_namespaces = [FACT_MIGRATION_NS, CELL_MIGRATION_NS];
+export const FUZ_FORGE_MIGRATION_NS: MigrationNamespace = {
+	namespace: 'fuz_forge',
+	migrations: [
+		{
+			name: 'fuz_forge_initial',
+			up: async (db) => {
+				await db.query(FUZ_FORGE_API_TOKEN_POLICY_SCHEMA);
+			}
+		}
+	]
+};
 
 /**
- * Every migration namespace fuz_forge records in `schema_version`, in canonical
- * order (auth first). The single source the `db:status` reader
- * (`setup/db_status.ts`) shares with the migration chain so the two never
- * drift — the TS twin of the Rust `run_db_status_cli` consumers' shared
- * `*_migration_namespaces()`. The `fuz_forge_api_token_policy` table is
- * direct-DDL, not a tracked namespace, so it's absent here.
+ * The namespaces fuz_forge runs after the built-in auth namespace, in order:
+ * cell, then facts, then its own. `create_app` hands them to
+ * `create_app_backend`, which runs auth first — `cell`, `cell_grant`,
+ * `fact_holder` and `fuz_forge_api_token_policy` reference auth tables.
  */
-export const fuz_forge_migration_namespaces = [
-	AUTH_MIGRATION_NS,
-	...fuz_forge_own_migration_namespaces
+export const fuz_forge_own_migration_namespaces: Array<MigrationNamespace> = [
+	CELL_MIGRATION_NS,
+	FACT_MIGRATION_NS,
+	FUZ_FORGE_MIGRATION_NS
 ];
 
 /**
- * Initialize the fuz_forge database schema.
- *
- * Includes auth migrations (idempotent — safe to call even when
- * `init_backend` has already run them).
- *
- * @param db - database instance
+ * The full migration chain fuz_forge applies, in order (auth first). The
+ * `db:status` reader (`setup/db_status.ts`) and the test databases take it
+ * from here, built on the list the server runs, so they can't drift from it.
+ * Twin of the Rust `fuz_forge_migration_namespaces()`, in the same order.
  */
-export const init_fuz_forge_schema = async (db: Db): Promise<void> => {
-	await init_auth_schema(db);
-	// fuz_forge_api_token_policy must run after auth — FK references `api_token`,
-	// which is created by `AUTH_MIGRATION_NS`.
-	await init_fuz_forge_api_token_policy_schema(db);
-	// Facts + cells run after auth: the unified `fuz_cell` schema's
-	// `cell.created_by` references `actor(id)`, created by `AUTH_MIGRATION_NS`.
-	// Order within this call: facts (no FKs), then the cell layer (FK on
-	// actor). The cell layer is the shared
-	// `@fuzdev/fuz_app` surface (no hub; `path` is globally unique).
-	await run_migrations(db, fuz_forge_own_migration_namespaces);
-};
+export const fuz_forge_migration_namespaces: Array<MigrationNamespace> = [
+	AUTH_MIGRATION_NS,
+	...fuz_forge_own_migration_namespaces
+];

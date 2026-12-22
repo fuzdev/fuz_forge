@@ -18,10 +18,13 @@
  * @module
  */
 
-import type { Db } from '@fuzdev/fuz_app/db/db.ts';
-
 /**
- * SQL for creating the fuz_forge_api_token_policy table.
+ * SQL for creating the fuz_forge_api_token_policy table — the body of the
+ * `fuz_forge_initial` migration (`FUZ_FORGE_MIGRATION_NS`), which runs after
+ * the auth namespace that creates `api_token`.
+ *
+ * `IF NOT EXISTS` is load-bearing: a database that has the table but no
+ * `fuz_forge` row in `schema_version` takes the migration as a no-op.
  *
  * - `api_token_id` is both PK and FK — one policy per token.
  * - `policy` is a strict JSONB document validated by the token policy schema on write
@@ -43,15 +46,3 @@ CREATE TABLE IF NOT EXISTS fuz_forge_api_token_policy (
   template       TEXT        NOT NULL,
   created_at     TIMESTAMPTZ NOT NULL DEFAULT NOW()
 )`;
-
-/**
- * Initialize the fuz_forge API token policy schema.
- *
- * Must run after `init_auth_schema` (which creates `api_token`), since
- * the FK references it.
- *
- * @param db - database instance
- */
-export const init_fuz_forge_api_token_policy_schema = async (db: Db): Promise<void> => {
-	await db.query(FUZ_FORGE_API_TOKEN_POLICY_SCHEMA);
-};

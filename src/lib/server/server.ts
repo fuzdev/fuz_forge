@@ -50,7 +50,7 @@ import type { RuntimeDeps } from '@fuzdev/fuz_app/runtime/deps.ts';
 
 import { ServerEnv } from './env/schema.ts';
 import { FUZ_FORGE_SESSION_COOKIE_NAME } from './routes/account.ts';
-import { init_fuz_forge_schema } from './db/fuz_forge_schema.ts';
+import { fuz_forge_own_migration_namespaces } from './db/fuz_forge_schema.ts';
 import {
 	create_fuz_forge_app_route_specs,
 	build_rpc_endpoint_specs,
@@ -207,7 +207,7 @@ export interface ServerApp {
  *
  * The body is a thin call-list over the setup stages in
  * `server/app_assembly.ts`; the call order (config → messaging → backend →
- * schema → fact store → testing → assemble) is load-bearing.
+ * fact store → testing → assemble) is load-bearing.
  */
 export const create_app = async (deps: ServerDeps): Promise<ServerApp> => {
 	const {
@@ -229,12 +229,14 @@ export const create_app = async (deps: ServerDeps): Promise<ServerApp> => {
 
 	const { connection_registry, broadcast_api } = create_ws_messaging(server_log);
 
-	// Pre-init backend: runs auth migrations, returns deps with db.
+	// Pre-init backend: runs the whole migration chain, returns deps with db.
 	const backend = await create_app_backend({
 		database_url: env.DATABASE_URL,
 		keyring,
 		password,
 		log: server_log,
+		// after auth, which the backend runs first
+		migration_namespaces: fuz_forge_own_migration_namespaces,
 		// the pool checkout bounds — a failed checkout answers 503, audit pool
 		// writes wait longer (inert on a `memory://` / `file://` database)
 		db_checkout_timeout_ms: env.FUZ_DB_CHECKOUT_TIMEOUT_MS,
@@ -248,9 +250,6 @@ export const create_app = async (deps: ServerDeps): Promise<ServerApp> => {
 				audit_log_config: create_audit_log_config({ extra_events: cell_audit_events })
 			})
 	});
-
-	// Run fuz_forge-specific schema (file store, scoped-token policies, facts, cells).
-	await init_fuz_forge_schema(backend.deps.db);
 
 	const { fact_store, fact_store_path, upload_semaphore, stop_sweep } = await create_fact_store(
 		runtime,

@@ -210,7 +210,7 @@ upstream suite reaches the same surface on either backend:
 | `_testing_mint_session` | expired-by-construction server-side session |
 | `_testing_put_fact` | seed a fact row without a store handle — embedded, or external naming a given URL |
 | `_testing_schema_snapshot` | live DB schema, for the schema-parity gate |
-| `_testing_migration_tracker` | `schema_version` rows, for migration identity |
+| `_testing_migration_tracker` | `schema_version` rows, for the migration-identity case beside the schema-parity gate |
 | `_testing_origin_check` | the origin allowlist's parse and match, for the shared conformance table |
 | `_testing_shorten_credential_expiry` | pull an account's session and token expiry in (shorten-only, 1–60 s), for the credential-deadline close |
 | `_testing_action_manifest` | live RPC registry, for the manifest-parity gate |
@@ -439,6 +439,7 @@ over the wire, or why there is none.
 | `server/query_params.test.ts` | first-occurrence-wins on a raw query string | `query_param.json` | `query_params.rs` |
 | `server/routes/repo_git.service_param.test.ts` | first-occurrence-wins on a duplicated `?service=`, across percent-encoded spellings of the key | `service_param.json` | `forge_git/mod.rs` |
 | `server/schema_ready.db.test.ts` | the committed `expected_schema.json` still matches a fresh bootstrap, and the drift check flags a missing table or column | `src/lib/server/expected_schema.json`, which the other backend reads verbatim | `router::FUZ_FORGE_BACKEND_SPEC`, whose `expected_schema_json` `include_str!`s the same file; the spine's `create_app_backend` builds `/ready` from it |
+| `server/fuz_forge_schema.db.test.ts` | the migration chain's order, and that a database holding `fuz_forge_api_token_policy` with no `fuz_forge` tracker row takes the chain as a no-op, its rows kept | a table with no tracker row, which no spawn starts from | `router::fuz_forge_migration_namespaces` and `migrations.rs`; the cross half is `schema_parity.cross.test.ts`'s tracker case |
 | `fuz_forge/repo/plan_repo.test.ts` | the repo-cell narrow's null-on-missing behavior | a corrupt cell, which no spawn can write | `handlers/repo_cell.rs` — `RepoCellData` is the crate's single authority on a repo cell's `data`, unit-pinned in `handlers/repo_cell/tests.rs` |
 | `server/routes/fuz_forge_repo_create_rpc.db.test.ts` | the `seed_from` host policy with the override **off**, the whole `-32602` envelope, and the on-disk unwind (`readdir` before/after) | a policy-off env; both cross spawns set the override on | `crates/fuz_forge_server/tests/repo_create_rpc.rs`, run in `cargo test` on pglet (§ Running), which pins the on-disk unwind on a failure past the init (an unsettable `default_branch`) — git deletes its own target on a failed clone, so that case's `readdir` holds with no unwind |
 | `server/routes/repo_git.auth.db.test.ts` | the git admin gate refusing an admin whose granting actor is soft-deleted | a soft-deleted granting actor, which has no wire spelling | `crates/fuz_forge_server/tests/repo_git_auth.rs`, run in `cargo test` on pglet (§ Running) |
@@ -499,8 +500,12 @@ fresh each run; with the variable unset the setup fails naming it.
 `schema_parity.cross.test.ts` captures each backend's live schema over
 `_testing_schema_snapshot` and runs `assert_schema_snapshots_equal`. The gate
 is **structure-only** — tables, columns, indexes, constraints, sequences —
-over the complete schema with no excluded tables; migration *identity* is
-gated upstream by `_testing_migration_tracker`. It **skips NOT NULL
+over the complete schema with no excluded domain tables. It leaves out the
+`schema_version` tracker, so a second case captures each backend's rows over
+`_testing_migration_tracker` and runs `assert_migration_trackers_equal`: both
+record the same `(namespace, name, sequence)` rows, which is what lets either
+backend run over the other's database. The order the namespaces run in leaves
+no trace in those rows and isn't compared. The schema case **skips NOT NULL
 constraints** (`contype = 'n'`): PG17+ catalogs them as named `pg_constraint`
 rows where other engines need not, and nullability is already captured per
 column, so including them would report a cataloging artifact as drift.

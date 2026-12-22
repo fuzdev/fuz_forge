@@ -4,12 +4,14 @@
  * both serialized handles, so a parity gate can drive both and compare.
  *
  * One project uses it — `cross_backend_parity`, one spawn pair serving every
- * gate that compares the two backends: schema parity (the live DB schema, via
- * `_testing_schema_snapshot`), action-manifest parity (the live RPC registry,
- * via `_testing_action_manifest`), and the differential (every generated
- * conformance row sent to both, the normalized answers diffed). The gates
+ * gate that compares the two backends: schema parity (the live DB schema and
+ * migration rows, via `_testing_schema_snapshot` and
+ * `_testing_migration_tracker`), action-manifest parity (the live RPC
+ * registry, via `_testing_action_manifest`), and the differential (every
+ * generated conformance row sent to both, the normalized answers diffed). The gates
  * share the spawns safely: the differential's per-case `_testing_reset`
- * touches data only, never the schema or the registry the other two read.
+ * touches data only, never the schema, the migration rows or the registry the
+ * other two read.
  *
  * **Both legs run on PostgreSQL, and only there.** The schema snapshot
  * compares index definitions as the engine renders them

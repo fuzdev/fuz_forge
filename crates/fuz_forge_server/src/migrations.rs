@@ -23,6 +23,9 @@
 //! DDL is the Rust port of the TS schema in `src/lib/server/db/`:
 //!
 //! - `fuz_forge_api_token_policy_schema.ts` — `fuz_forge_api_token_policy`
+//! - `fuz_forge_schema.ts` — `FUZ_FORGE_MIGRATION_NS`, the twin of this
+//!   namespace. Both record the same namespace and migration names, so either
+//!   backend can run over the other's database.
 //!
 //! The fact substrate (`fact`, `fact_ref`, `memo`, `fact_holder`) is defined by
 //! `fuz_fact::FACT_MIGRATIONS`, and the unified `cell` / `cell_grant` /
@@ -76,4 +79,24 @@ pub const FUZ_FORGE_MIGRATIONS: &[Migration] = &[Migration {
 #[must_use]
 pub const fn fuz_forge_migrations_namespace() -> MigrationNamespace {
     MigrationNamespace::new(FUZ_FORGE_MIGRATIONS_NAMESPACE, FUZ_FORGE_MIGRATIONS)
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::router::fuz_forge_migration_namespaces;
+
+    /// The TS twin pins the same chain (`fuz_forge_schema.db.test.ts`). The
+    /// tracker keeps its sequence per namespace, so comparing the two backends'
+    /// rows can't see the order namespaces run in.
+    #[test]
+    fn chain_order_and_own_names_match_the_ts_twin() {
+        let chain = fuz_forge_migration_namespaces();
+        let namespaces: Vec<&str> = chain.iter().map(|ns| ns.name).collect();
+        assert_eq!(
+            namespaces,
+            ["fuz_auth", "fuz_cell", "fuz_facts", "fuz_forge"]
+        );
+        let own: Vec<&str> = chain[3].migrations.iter().map(|m| m.name).collect();
+        assert_eq!(own, ["fuz_forge_initial"]);
+    }
 }

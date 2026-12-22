@@ -183,9 +183,8 @@ const fuz_forge_bootstrap_config = { mode: 'surface_only' } as const;
 /**
  * One fresh forge schema per describe, with no per-test truncate: the suites
  * below seed their accounts once, in `beforeAll`, and `describe_db`'s truncate
- * would wipe them before each case. Each describe's database is built by
- * `init_fuz_forge_schema`, the schema production runs: the auth, fact and cell
- * namespaces plus the direct-DDL token-policy table.
+ * would wipe them before each case. Each describe's database is built by the
+ * migration chain production runs (`fuz_forge_migration_namespaces`).
  *
  * The suites that drive every route or method run here, passing `get_db` and
  * production's audit config to `default_in_process_suite_options`. The two
@@ -286,10 +285,10 @@ const fuz_forge_db_rpc_endpoints = (ctx: AppServerContext) =>
 
 describe_forge_schema_db('RPC round-trip on the forge schema', (get_db) => {
 	describe_rpc_round_trip_tests({
-		// The whole forge schema (`init_fuz_forge_schema`: the cell and fact
-		// namespaces plus the direct-DDL token-policy table), real query deps and
-		// a `spawn_collect`, so the repo, cell and token-policy reads reach their
-		// handlers' queries, and production's audit config for the cell events.
+		// The whole forge schema (`fuz_forge_migration_namespaces`), real query
+		// deps and a `spawn_collect`, so the repo, cell and token-policy reads
+		// reach their handlers' queries, and production's audit config for the
+		// cell events.
 		...default_in_process_suite_options({
 			session_cookie_name: FUZ_FORGE_SESSION_COOKIE_NAME,
 			create_route_specs: create_fuz_forge_test_route_specs,
