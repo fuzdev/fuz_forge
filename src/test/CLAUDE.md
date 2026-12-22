@@ -260,7 +260,7 @@ other half of a parity contract have their own sections below.
 | file | what it pins | notes |
 | --- | --- | --- |
 | `action_throttle_order` | the dispatcher's phase order — 429 **ahead** of input validation (401 → 403 → 429 → 400) — over HTTP RPC and `/api/ws`, one account budget shared by both | limiter-enabled spawn pair; each case spends a full per-account budget (the test cap, `LOGIN_SECURITY_ACTION_RATE_LIMIT_MAX_ATTEMPTS`) on a dedicated account |
-| `body_limit` | the canonical 413 at `/api/rpc`, a probe and unrouted paths, plus cap-before-origin ordering | over-cap cases send the request head alone (fuz_app's `raw_http_send_head`) |
+| `body_limit` | the canonical 413 at a probe, unrouted paths and the file store's near-misses, plus cap-before-origin ordering | over-cap cases send the request head alone (fuz_app's `raw_http_send_head`); the shared suites hold `/api/rpc` |
 | `consumer_surface_scoped_token` | the spine-scope axis over forge's own non-RPC surfaces, each with a full-token control | |
 | `db_admin_parity` | the browsable-table allowlist, the paging-400 spellings, and the query gate's phase order across anon / roleless / admin | the mount and its ordering are the spine's |
 | `db_admin_session_only` | every bearer, narrowed or full, refused at the credential channel before scope and role gates | |
@@ -268,7 +268,7 @@ other half of a parity contract have their own sections below.
 | `files_disk_budget` | the streaming edges — Content-Length 413, empty-body 400, multi-KB round-trip + dedup | the 507 `storage_full` path is unit-covered per backend (no shared `extra_env` knob makes it deterministic) |
 | `files_scoped_token` | the per-file policy gates, the `acting` selector's 400s, `uploaded_at`'s wire shape | |
 | `internal_callback` | the loopback-gated `/internal/*` 401-negatives, body strictness, the over-cap 413 before the secret compare, and that only a served repo cell names a secret (the reserved-kind create refusal, the lookup's kind + path fence) | |
-| `origin_scope` | *where* the origin check mounts — every path (probes, git smart-HTTP, the 404 fallback) refuses a disallowed `Origin`; `/internal/*`, the one carve-out, answers its own 401; the file store and git refuse it ahead of an over-cap body | companion to the upstream `origin` suite, which pins *what* the check does |
+| `origin_scope` | *where* the origin check mounts on the forge's own routes — git smart-HTTP, the file store and `/api/server/status` refuse a disallowed `Origin`; `/internal/*`, the one carve-out, answers its own 401; the file store and git refuse it ahead of an over-cap body | companion to the shared suites, which pin *what* the check does and its mount on the probes and the 404 fallback |
 | `protocol_actions_http` | `heartbeat`'s 404 and `peer/ping`'s `peer_no_transport` over HTTP, plus `/api/rpc`'s POST-envelope and GET contracts | |
 | `repo_create_seed_from` | the `seed_from` grammar refusal on the wire, the clone-failure envelope + cell unwind, canonicalization over a real loopback upstream | both spawns set `FUZ_FORGE_SEED_FROM_ALLOW_PRIVATE_HOSTS=true`; the default-on host policy is pinned in-process |
 | `repo_git_auth` | the git smart-HTTP 401-negatives, including post-`account_delete` against a pre-delete 200 control | the tombstoned-actor half has no wire spelling — see the in-process twins |
@@ -280,8 +280,7 @@ other half of a parity contract have their own sections below.
 | `repo_read_shapes` | what `repo_push`'s linear history can't reach — merge parents, byte caps, the 404 family, binary blobs, both tag shapes, an uncompilable `--author` | the byte-cap probe pushes two oversized objects, so it stays a cross case |
 | `repo_updated_ws` | the `fuz_forge_repo_updated` broadcast frame and `last_pushed_at`'s wire shape | needs `/api/ws` (every TS test binary mounts it) and the `ws` dev dep |
 | `request_target` | the strict request-target reads on the forge's own routes — an undecodable path param is `400 invalid_route_params` ahead of auth (files, `/internal/repo-config`, git), an undecodable query `400 invalid_query_params` ahead of auth on the file mutations and past it where a handler reads `?meta` / `?service=`, each beside a decodable control | the readers are the spines' (`http/request_target.ts` ↔ `fuz_http::request_target`); the forge's twin table is `fixtures/parity/{query_param,service_param}.json` |
-| `rpc_credential_gates` | the session-only gate on the three session-only RPCs, with a bearer positive control | |
-| `rpc_input_strictness.shape` | which keys an input admits, which values a declared grammar admits, what `null` means on an optional | failure shows as a refusal one backend gives and the other doesn't |
+| `rpc_input_strictness.shape` | which nested and `acting` keys an input admits, which values a declared grammar admits, what `null` means on an optional | failure shows as a refusal one backend gives and the other doesn't; the shared `rpc_adversarial` suite holds unknown top-level keys and wrong types |
 | `rpc_input_strictness.bounds` | declared string / list / numeric bounds refused, not clamped, each with its accepting edge | split from shape because the wrong answer here is a quieter *success* |
 | `rpc_scoped_token` | the `rpc_subset` per-method gate and `token_policy_list` | |
 | `server_status` | `GET /api/server/status` → `{version, uptime_ms}` authed, 401 anonymous | |
@@ -663,7 +662,7 @@ test('derived updates', () => {
 - `cross_backend/{git_helpers,rpc_helpers,scoped_token_mint,ws_helpers}.ts`
   — git repo builders, the forge's repo create and Basic-auth pieces; the WebSocket
   upgrade probe; the JSON-RPC helpers (`post_rpc_session`,
-  `post_rpc_bearer`, the `get_rpc` pair, and the shared error-code aliases and
+  `post_rpc_bearer`, `get_rpc`, and the shared error-code aliases and
   probe ids the strictness suites read); the forge's scoped-token mints. The
   spine's own pieces come from fuz_app: the RPC path (`SPINE_RPC_PATH`), the
   narrowed-token mint (`mint_narrowed_api_token`) and the second-precision

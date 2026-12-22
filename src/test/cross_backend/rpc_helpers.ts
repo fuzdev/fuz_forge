@@ -17,7 +17,7 @@
 import { JSONRPC_ERROR_CODES } from '@fuzdev/fuz_app/http/jsonrpc_errors.ts';
 import type { SetupTest } from '@fuzdev/fuz_app/testing/cross_backend/setup.ts';
 import { SPINE_RPC_PATH } from '@fuzdev/fuz_app/testing/cross_backend/spine_surface_constants.ts';
-import { create_test_request_headers, TEST_ORIGIN } from '@fuzdev/fuz_app/testing/test_origin.ts';
+import { create_test_request_headers } from '@fuzdev/fuz_app/testing/test_origin.ts';
 
 /** Grammar-valid id that names no repo — isolates input validation from lookup. */
 export const ABSENT_ID = '3f8a1c2e-1234-4abc-9def-0123456789ab';
@@ -126,22 +126,6 @@ export const get_rpc = async (
 	const response = await fixture.transport(`${SPINE_RPC_PATH}?${rpc_query(query)}`, {
 		method: 'GET',
 		headers: create_test_request_headers(fixture.create_session_headers())
-	});
-	return { status: response.status, body: (await response.json()) as JsonrpcEnvelopeBody };
-};
-
-/**
- * `GET /api/rpc` with no credentials at all — a raw `fetch`, because the
- * fixture transport threads a cookie jar and would re-send the keeper session.
- * For the cases that assert where a refusal sits relative to auth.
- */
-export const get_rpc_anonymous = async (
-	base_url: string,
-	query: { method: string; id?: string; params?: string }
-): Promise<RpcPostResult> => {
-	const response = await fetch(`${base_url}${SPINE_RPC_PATH}?${rpc_query(query)}`, {
-		method: 'GET',
-		headers: { origin: TEST_ORIGIN }
 	});
 	return { status: response.status, body: (await response.json()) as JsonrpcEnvelopeBody };
 };

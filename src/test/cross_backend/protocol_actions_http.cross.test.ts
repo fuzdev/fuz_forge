@@ -19,9 +19,10 @@
  * backend answered even unauthenticated (its spec was `public_readonly_spec`
  * where the TS spec declares `{account: 'required', actor: 'none'}`).
  *
- * Two controls keep the 404s from passing vacuously: an admin POST of a real
- * mounted method on the same channel, and — gated on `capabilities.ws` — a
- * `heartbeat` over the socket, where it is mounted and answers `{}`.
+ * Neither the 404s nor the `peer/ping` refusals below pass vacuously: the
+ * absent-`params` case answers 200 to a mounted method over the same admin
+ * channel, and the shared `ws_round_trip` suite drives `heartbeat` over the
+ * socket, where it is mounted and answers `{}`.
  *
  * **`peer/ping` goes the other way**, and the second describe pins that. It is
  * a protocol action too, but it is mounted on the HTTP RPC endpoint as well as
@@ -53,14 +54,14 @@
  * `ws_envelope.cross.test.ts` carries the same two shapes over the socket.
  *
  * The GET half reads its request off the query string, so no envelope is
- * parsed and none of those rules apply there. Four stand in their place: an
+ * parsed and none of those rules apply there. In their place: an
  * explicit `?params=null` reads as absent — a `void` input takes it as the
- * no-arg call and every non-void input as `{}` — a non-object
- * `?params=` reaches the input decode as `-32602` rather than the envelope's
- * `-32600`, a `side_effects: true` method is `-32600 has side effects and must
- * use POST` — after the method lookup, before the credential resolution — and
- * a missing (or empty) `?method=` / `?id=` names which half is missing in
- * `data.reason` rather than answering one bare `invalid request` for both.
+ * no-arg call and every non-void input as `{}` — a missing (or empty)
+ * `?method=` / `?id=` names which half is missing in `data.reason` rather than
+ * answering one bare `invalid request` for both, an unregistered method is
+ * `-32601`, and a refused `side_effects: true` method has not run. The shared
+ * `rpc_adversarial` suite (`spine_suites.cross.test.ts`) pins that refusal's
+ * envelope and the `-32602` of a non-object or malformed `?params=`.
  * Like the protocol actions above, these are the spine's rules mounted here
  * because fuz_forge is the ecosystem's cross-backend consumer.
  *
@@ -70,9 +71,6 @@
 import { assert, describe, test } from 'vitest';
 import { inject_backend_handle } from '@fuzdev/fuz_app/testing/cross_backend/provided_context.ts';
 import { default_cross_process_setup } from '@fuzdev/fuz_app/testing/cross_backend/setup.ts';
-import { test_if } from '@fuzdev/fuz_app/testing/cross_backend/capabilities.ts';
-import { create_ws_transport } from '@fuzdev/fuz_app/testing/transports/ws_transport.ts';
-import { is_response_for } from '@fuzdev/fuz_app/testing/transports/ws_client.ts';
 import { JSONRPC_VERSION } from '@fuzdev/fuz_app/http/jsonrpc.ts';
 import { JSONRPC_ERROR_CODES } from '@fuzdev/fuz_app/http/jsonrpc_errors.ts';
 import { heartbeat_action_spec } from '@fuzdev/fuz_app/actions/heartbeat.ts';
@@ -82,23 +80,16 @@ import { create_test_request_headers } from '@fuzdev/fuz_app/testing/test_origin
 
 import {
 	ABSENT_ID,
-	INVALID_PARAMS,
 	INVALID_REQUEST,
 	BAD_REQUEST,
 	get_rpc,
-	get_rpc_anonymous,
 	post_envelope,
 	post_rpc_session,
 	type JsonrpcEnvelopeBody
 } from './rpc_helpers.ts';
 
 const handle = inject_backend_handle();
-// The WS upgrade is gated by `require_role(ROLE_ADMIN)`, which the fresh
-// keeper holds: `_testing_reset` seeds it `[ROLE_KEEPER, ROLE_ADMIN]`.
-// `extra_keeper_roles` is for roles *beyond* that default, so nothing is wired.
 const setup_test = default_cross_process_setup(handle);
-
-const { base_url, ws_path, capabilities } = handle.config;
 
 const HEARTBEAT = heartbeat_action_spec.method;
 
@@ -164,27 +155,6 @@ const assert_peer_no_transport = (
 	assert.strictEqual(body.result, undefined, `${label}: a refusal carries no result`);
 };
 
-/**
- * The non-vacuity control the `heartbeat` and `peer/ping` describes need: a
- * real mounted method over the same channel and headers must still answer 200,
- * so a refusal can only be the transport rule under test.
- */
-const assert_dispatches = async (
-	fixture: Awaited<ReturnType<typeof setup_test>>
-): Promise<void> => {
-	const { status, body } = await post_rpc(
-		fixture,
-		'fuz_forge_repo_list',
-		fixture.create_session_headers(post_headers)
-	);
-	assert.strictEqual(status, 200, `expected a dispatched method, got ${JSON.stringify(body)}`);
-	const result = (body as { result?: { repos?: unknown } }).result;
-	assert.ok(
-		result && Array.isArray(result.repos),
-		`expected a repos array, got ${JSON.stringify(body)}`
-	);
-};
-
 describe('heartbeat over HTTP (cross-process, both backends)', () => {
 	test('an anonymous POST answers method_not_found', async () => {
 		const fixture = await setup_test();
@@ -202,29 +172,6 @@ describe('heartbeat over HTTP (cross-process, both backends)', () => {
 		);
 		assert.strictEqual(status, 404);
 		assert.deepStrictEqual(body, HEARTBEAT_METHOD_NOT_FOUND);
-	});
-
-	test('a mounted method over the same channel still dispatches — the 404s are not vacuous', async () => {
-		const fixture = await setup_test();
-		await assert_dispatches(fixture);
-	});
-
-	test_if(capabilities.ws, 'heartbeat over the socket answers the empty result', async () => {
-		const fixture = await setup_test();
-		const client = await create_ws_transport({
-			base_url,
-			ws_path,
-			cookies: fixture.transport.cookies(),
-			origin: base_url
-		});
-		try {
-			const id = 'heartbeat-over-ws';
-			await client.send({ jsonrpc: JSONRPC_VERSION, id, method: HEARTBEAT, params: {} });
-			const frame = await client.wait_for(is_response_for(id), 3000);
-			assert.deepStrictEqual(frame, { jsonrpc: JSONRPC_VERSION, id, result: {} });
-		} finally {
-			await client.close();
-		}
 	});
 });
 
@@ -250,14 +197,6 @@ describe('peer/ping over HTTP (cross-process, both backends)', () => {
 				nonce: 1
 			})
 		);
-	});
-
-	test('a mounted method over the same channel still dispatches', async () => {
-		// This describe's own non-vacuity control, so it does not lean on the
-		// heartbeat describe's: a backend refusing every POST would otherwise
-		// pass both cases above.
-		const fixture = await setup_test();
-		await assert_dispatches(fixture);
 	});
 });
 
@@ -338,9 +277,8 @@ describe('RPC envelope params contract (cross-process, both backends)', () => {
 describe('GET /api/rpc transport contract (cross-process, both backends)', () => {
 	// The GET half of the endpoint reads its request off the query string, so
 	// no JSON-RPC envelope is parsed and none of the envelope's own contracts
-	// apply there. Four rules stand in their place, and all four are the
-	// spine's rather than the forge's — mounted here for the reason the file
-	// header gives.
+	// apply there. The rules in their place are the spine's rather than the
+	// forge's — mounted here for the reason the file header gives.
 
 	test('a void method reads an explicit ?params=null as the no-arg call', async () => {
 		// `JSON.parse('null')` is `null`, which no envelope refuses on the GET
@@ -376,37 +314,10 @@ describe('GET /api/rpc transport contract (cross-process, both backends)', () =>
 		}
 	});
 
-	test('a non-object ?params= reaches the input decode as -32602', async () => {
-		// The GET query is not an envelope, so an array / scalar / string is
-		// not the `-32600` a POST body of the same shape gets — it is forwarded
-		// to the schema, which refuses it. The array arm is the load-bearing
-		// one on Rust, where serde fills a derived struct's fields positionally
-		// from a sequence unless something upstream refuses it.
-		const fixture = await setup_test();
-		for (const params of ['[1]', '1', '"x"']) {
-			const res = await get_rpc(fixture, { method: 'cell_list', params });
-			assert.strictEqual(
-				res.body.error?.code,
-				INVALID_PARAMS,
-				`cell_list ?params=${params} must be -32602, got ${JSON.stringify(res.body)}`
-			);
-		}
-
-		// Malformed JSON never reaches the schema at all.
-		const malformed = await get_rpc(fixture, { method: 'cell_list', params: '{oops' });
-		assert.strictEqual(
-			malformed.body.error?.code,
-			INVALID_PARAMS,
-			`unparseable params must be -32602, got ${JSON.stringify(malformed.body)}`
-		);
-	});
-
-	test('a side-effects method over GET is refused before it runs', async () => {
-		// `GET /api/rpc` serves side-effect-free reads; `account_session_revoke_all`
-		// is `side_effects: true`, so both backends answer `-32600` with a
-		// reason naming the method and POST. Absent the gate the Rust
-		// dispatcher runs the mutation on a GET — a revoke-all reachable from
-		// a link.
+	test('a side-effects method refused over GET has not run', async () => {
+		// The refusal itself — its code, its reason, and its place ahead of
+		// auth — is the shared `rpc_adversarial` suite's. This pins the effect:
+		// a revoke-all sent as a GET leaves the session that sent it standing.
 		const fixture = await setup_test();
 		const refused = await get_rpc(fixture, { method: 'account_session_revoke_all' });
 		assert.strictEqual(
@@ -414,14 +325,7 @@ describe('GET /api/rpc transport contract (cross-process, both backends)', () =>
 			INVALID_REQUEST,
 			`a side-effects GET must be -32600, got ${JSON.stringify(refused.body)}`
 		);
-		assert.strictEqual(refused.status, BAD_REQUEST, 'a side-effects GET must answer HTTP 400');
-		assert.include(
-			JSON.stringify(refused.body.error?.data ?? ''),
-			'has side effects and must use POST',
-			`the refusal must name the verb, got ${JSON.stringify(refused.body.error)}`
-		);
 
-		// The mutation did not happen: the session that sent it still lists.
 		const { status, body } = await post_rpc_session(fixture, {
 			jsonrpc: JSONRPC_VERSION,
 			id: 'test',
@@ -431,18 +335,6 @@ describe('GET /api/rpc transport contract (cross-process, both backends)', () =>
 		assert.isArray(
 			(body.result as { sessions?: unknown } | undefined)?.sessions,
 			`the caller session must still list, got ${JSON.stringify(body)}`
-		);
-
-		// The gate sits ahead of the credential resolution, so an anonymous
-		// caller gets the same `-32600` rather than a 401 — the transport
-		// restriction is not an authentication oracle.
-		const anonymous = await get_rpc_anonymous(base_url, {
-			method: 'account_session_revoke_all'
-		});
-		assert.strictEqual(
-			anonymous.body.error?.code,
-			INVALID_REQUEST,
-			`an anonymous side-effects GET must be -32600, got ${JSON.stringify(anonymous.body)}`
 		);
 	});
 

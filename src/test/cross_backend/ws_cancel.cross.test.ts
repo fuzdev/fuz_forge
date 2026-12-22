@@ -91,23 +91,16 @@ const open_socket = async (cookies: ReadonlyArray<string>): Promise<WsClient> =>
  * Send `frames`, then round-trip a `heartbeat` and return every frame that
  * arrived after the mark. A silent server yields exactly the heartbeat
  * response.
- *
- * `awaited_ids` names the responses the caller's own `frames` are expected
- * to produce — every one is awaited before the slice is taken, so the
- * assertion never races a pending answer. Ordering is deliberately not
- * assumed: the Rust loop dispatches concurrently, so a later request's
- * response can land first.
  */
 const frames_after = async (
 	client: WsClient,
-	frames: ReadonlyArray<unknown>,
-	awaited_ids: ReadonlyArray<string> = []
+	frames: ReadonlyArray<unknown>
 ): Promise<ReadonlyArray<unknown>> => {
 	const mark = client.messages.length;
 	const probe_id = `probe-${mark}`;
 	for (const frame of frames) await client.send(frame);
 	await client.send({ jsonrpc: JSONRPC_VERSION, id: probe_id, method: HEARTBEAT, params: {} });
-	for (const id of [...awaited_ids, probe_id]) await client.wait_for(is_response_for(id), 3000);
+	await client.wait_for(is_response_for(probe_id), 3000);
 	return client.messages.slice(mark);
 };
 
@@ -172,27 +165,6 @@ describe('cancel protocol method (cross-process, both backends)', () => {
 
 	test_if(
 		capabilities.ws,
-		'a cancel notification for an unknown request_id answers no frame',
-		async () => {
-			const fixture = await setup_test();
-			const client = await open_socket(fixture.transport.cookies());
-			try {
-				const frames = await frames_after(client, [
-					{ jsonrpc: JSONRPC_VERSION, method: CANCEL, params: { request_id: 'never-existed' } }
-				]);
-				assert.lengthOf(
-					frames,
-					1,
-					`expected only the heartbeat response, got ${JSON.stringify(frames)}`
-				);
-			} finally {
-				await client.close();
-			}
-		}
-	);
-
-	test_if(
-		capabilities.ws,
 		'a cancel notification with malformed params answers no frame',
 		async () => {
 			const fixture = await setup_test();
@@ -217,38 +189,6 @@ describe('cancel protocol method (cross-process, both backends)', () => {
 					frames,
 					1,
 					`expected only the heartbeat response, got ${JSON.stringify(frames)}`
-				);
-			} finally {
-				await client.close();
-			}
-		}
-	);
-
-	test_if(
-		capabilities.ws,
-		'a cancel notification for an in-flight request answers no frame of its own',
-		async () => {
-			const fixture = await setup_test();
-			const client = await open_socket(fixture.transport.cookies());
-			try {
-				// The canonical shape: a real in-flight request, cancelled by id.
-				// `fuz_forge_repo_list` doesn't observe `ctx.signal`, so it still
-				// completes on both backends — what is pinned here is that the
-				// cancel itself adds nothing to the wire. (The abort actually
-				// reaching a handler is the `_testing_await_signal` case above.)
-				const target_id = 'inflight-1';
-				const frames = await frames_after(
-					client,
-					[
-						{ jsonrpc: JSONRPC_VERSION, id: target_id, method: 'fuz_forge_repo_list', params: {} },
-						{ jsonrpc: JSONRPC_VERSION, method: CANCEL, params: { request_id: target_id } }
-					],
-					[target_id]
-				);
-				assert.lengthOf(
-					frames,
-					2,
-					`expected the request's response plus the heartbeat response, got ${JSON.stringify(frames)}`
 				);
 			} finally {
 				await client.close();
@@ -290,19 +230,6 @@ describe('cancel protocol method (cross-process, both backends)', () => {
 				id,
 				error: CANCEL_METHOD_NOT_FOUND
 			});
-		} finally {
-			await client.close();
-		}
-	});
-
-	test_if(capabilities.ws, 'heartbeat sent as a request answers the empty result', async () => {
-		const fixture = await setup_test();
-		const client = await open_socket(fixture.transport.cookies());
-		try {
-			const id = 'heartbeat-as-request';
-			await client.send({ jsonrpc: JSONRPC_VERSION, id, method: HEARTBEAT, params: {} });
-			const frame = await client.wait_for(is_response_for(id), 3000);
-			assert.deepStrictEqual(frame, { jsonrpc: JSONRPC_VERSION, id, result: {} });
 		} finally {
 			await client.close();
 		}

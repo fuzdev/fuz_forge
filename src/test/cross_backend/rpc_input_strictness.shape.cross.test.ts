@@ -19,17 +19,18 @@
  * Rust backend has no schema layer: its inputs are serde structs, so the same
  * contract is carried by `#[serde(deny_unknown_fields)]` plus the
  * `handlers::input_bounds` checks — the selector one right after
- * `fuz_http::parse_strict_params`, whose `null` walk runs before its decode. Nothing else
- * asserts the two agree — the generic round-trip suite only ever sends
- * well-formed inputs, so a backend that silently drops an unrecognized key,
- * reads a `null` filter as "no filter", or answers a malformed selector with a
- * 404 would stay green.
+ * `fuz_http::parse_strict_params`, whose `null` walk runs before its decode. The
+ * shared `rpc_adversarial` suite generates unknown top-level keys and
+ * wrong-typed fields for every declared method; the cases here are the ones it
+ * doesn't, so a backend that ignores a key nested in the mint's template, reads
+ * a `null` filter as "no filter", or answers a malformed selector with a 404
+ * fails here alone.
  *
  * The contract, asserted identically on both backends:
  *
- *   - an unknown key on any input, top-level or nested in the mint's template
- *     arm (the `admin` arm included, which declares no field of its own) →
- *     `-32602` (invalid params)
+ *   - an unknown key nested in the mint's template arm (the `admin` arm
+ *     included, which declares no field of its own) → `-32602` (invalid
+ *     params)
  *   - the **value** grammar on that same template arm — the mint's
  *     `filenames` selector is `union([literal('*'), array(...)])`, so a
  *     bare string that isn't `'*'` is the `-32602`/400 of a dispatch failure
@@ -59,10 +60,10 @@
  *   - `peer/ping` refusing an **undeclared `acting` key**: the dispatcher's
  *     `acting` gate judges the value, so only the input's own strictness
  *     refuses a well-formed selector on a spec that declares no such field
- *   - the `fuz_auth` **hand-decoded** families (`admin_*` / `role_grant_*` /
- *     `account_*`), whose `params.get` chains ignore a key nothing looks for
- *     and read a present wrong-typed optional as absent, plus the one mounted
- *     key whose twin is `optional(...)` rather than `optional(nullable(...))`
+ *   - the `fuz_auth` **hand-decoded** inputs, where the account family
+ *     refuses an `acting` it doesn't declare, and a `null` is admitted on a key
+ *     whose twin is `optional(nullable(...))` and refused on the one mounted
+ *     key whose twin is `optional(...)`
  *   - the spine's three **`acting`-only admin reads** (`admin_session_list` and
  *     its two siblings) — a strict `{acting}` `object` under `with_default_fn` on the twin,
  *     so an unknown key and a `null` selector are `-32602` while `{}` and an
@@ -137,43 +138,6 @@ const ABSENT_FACT_HASH = `blake3:${'b'.repeat(64)}`;
 const ROLE_DENIAL_DATA = { reason: 'insufficient_permissions', required_roles: ['admin'] };
 
 describe('rpc input strictness (cross-process, both backends)', () => {
-	test('an unknown key is rejected on every input shape', async () => {
-		const fixture = await setup_test();
-		// One probe per input *shape*: the no-required-field default
-		// (`repo_list`), the xor selector (`repo_get`), the id-keyed read
-		// (`repo_log`), the create body, and the mint.
-		const cases: Array<[string, Record<string, unknown>]> = [
-			['fuz_forge_repo_list', { unknown_key: 'x' }],
-			['fuz_forge_repo_get', { id: ABSENT_ID, unknown_key: 'x' }],
-			['fuz_forge_repo_log', { id: ABSENT_ID, unknown_key: 'x' }],
-			['fuz_forge_repo_create', { slug: 'ttt/strict', unknown_key: 'x' }],
-			[
-				'fuz_forge_token_create_scoped',
-				{
-					name: 'strictness probe',
-					template: { kind: 'admin' },
-					lifetime: { kind: 'eternal' },
-					unknown_key: 'x'
-				}
-			]
-		];
-		for (const [method, params] of cases) {
-			const res = await rpc_call({
-				app: fixture.transport,
-				path: SPINE_RPC_PATH,
-				method,
-				params,
-				headers: fixture.create_session_headers()
-			});
-			assert.isFalse(res.ok, `${method} must reject an unknown key`);
-			assert.strictEqual(
-				res.error.code,
-				INVALID_PARAMS,
-				`${method} unknown key must be invalid params, got ${res.error.code} (${res.error.message})`
-			);
-		}
-	});
-
 	test('an unknown key nested in the mint template is rejected', async () => {
 		// The template is a discriminated union of strict objects, so the
 		// strictness has to reach inside the arm, not just the top level. The
@@ -780,61 +744,11 @@ describe('spine hand-decoded input strictness (cross-process, both backends)', (
 	// The `fuz_auth` action families (`admin_*`, `role_grant_*`, `account_*`)
 	// decode their params by hand — `params.get(..)` chains that surface a
 	// per-field `data.reason` a serde struct could not carry. The chain is
-	// blind in two ways the twin's strict `object` is not: a key nothing
-	// looks for is ignored, and a present-but-wrong-typed optional reads as
-	// absent. `fuz_http::reject_unknown_keys` + the typed optional readers
-	// close both, so these rows answer `-32602` on each backend where an
-	// ungated one answers a 200 page or an honest-looking success envelope.
-
-	test('a hand-decoded spine input refuses an undeclared key', async () => {
-		const fixture = await setup_test();
-		// One probe per family, each with the control its negative needs — the
-		// same params minus the stray key, which must still reach the handler.
-		const cases: Array<[string, Record<string, unknown>, Record<string, unknown>]> = [
-			// admin, id-keyed mutation: without the gate the stray key is
-			// ignored and the request reaches the account lookup (-32003).
-			['admin_session_revoke_all', { account_id: ABSENT_ID, nope: 'x' }, { account_id: ABSENT_ID }],
-			// admin, filtered read: without the gate it answers a 200 page.
-			['audit_log_list', { nope: 'x' }, {}],
-			// role_grant_offer, defaulted read: same shape.
-			['role_grant_offer_list', { nope: 'x' }, {}],
-			// account, branded-id mutation: without the gate it answers the
-			// `{ok: true, revoked: false}` success envelope.
-			[
-				'account_token_revoke',
-				{ token_id: ABSENT_TOKEN_ID, nope: 'x' },
-				{ token_id: ABSENT_TOKEN_ID }
-			]
-		];
-		for (const [method, refused, control] of cases) {
-			const res = await rpc_call({
-				app: fixture.transport,
-				path: SPINE_RPC_PATH,
-				method,
-				params: refused,
-				headers: fixture.create_session_headers()
-			});
-			assert.isFalse(res.ok, `${method} must refuse an undeclared key`);
-			assert.strictEqual(
-				res.error.code,
-				INVALID_PARAMS,
-				`${method} unknown key must be -32602, got ${res.error.code} (${res.error.message})`
-			);
-
-			const reached = await rpc_call({
-				app: fixture.transport,
-				path: SPINE_RPC_PATH,
-				method,
-				params: control,
-				headers: fixture.create_session_headers()
-			});
-			assert.notStrictEqual(
-				reached.ok ? undefined : reached.error.code,
-				INVALID_PARAMS,
-				`${method} must reach the handler without the stray key, got ${JSON.stringify(reached)}`
-			);
-		}
-	});
+	// blind where the twin's strict `object` is not: a key nothing looks for is
+	// ignored, and a `null` reads as absent. `fuz_http::reject_unknown_keys` and
+	// the typed optional readers close both, so a refused row answers `-32602`
+	// on each backend where an ungated one answers an honest-looking success
+	// envelope.
 
 	test('a hand-decoded spine input refuses an acting key it does not declare', async () => {
 		// The biconditional: the account family is `actor: 'none'` on both
@@ -879,60 +793,19 @@ describe('spine hand-decoded input strictness (cross-process, both backends)', (
 		}
 	});
 
-	test('a wrong-typed optional on a hand-decoded input is refused, not read as absent', async () => {
-		// `and_then(Value::as_str)` / `as_bool` / `as_i64` return `None` for a
-		// present wrong type exactly as they do for a missing key, so an
-		// ungated backend answers a 200 page with the filter silently dropped
-		// where the twin's `string` / `boolean` / `integer` schemas
-		// answers `-32602`. Reads only, so a passing row can't leave state
-		// behind.
+	test('a null on a hand-decoded key the twin declares nullable is admitted', async () => {
+		// `audit_log_list.since_seq` is `optional(nullable(...))`, so a `null`
+		// reads as no filter — the accepting half of the case below, which a
+		// backend refusing every `null` would fail.
 		const fixture = await setup_test();
-		const cases: Array<[string, Record<string, unknown>]> = [
-			// `optional(nullable(...))` string filter read through `as_str`.
-			['audit_log_list', { event_type: 42 }],
-			// `optional(nullable(...))` boolean flag read through `as_bool`.
-			['admin_account_list', { include_deleted: 'yes' }],
-			// `optional(nullable(...))` integer read through `as_i64`.
-			['role_grant_offer_history', { limit: 'ten' }]
-		];
-		for (const [method, params] of cases) {
-			const label = `${method} ${JSON.stringify(params)}`;
-			const res = await rpc_call({
-				app: fixture.transport,
-				path: SPINE_RPC_PATH,
-				method,
-				params,
-				headers: fixture.create_session_headers()
-			});
-			assert.isFalse(res.ok, `${label} must be refused`);
-			assert.strictEqual(
-				res.error.code,
-				INVALID_PARAMS,
-				`${label} must be -32602, got ${res.error.code} (${res.error.message})`
-			);
-		}
-
-		// The controls: the same fields in their declared shapes all reach the
-		// query. `limit: 1` doubles as that bound's inclusive floor, which the
-		// sibling bounds suite pins in its own right.
-		for (const [method, params] of [
-			['audit_log_list', { event_type: 'login' }],
-			['admin_account_list', { include_deleted: true }],
-			['role_grant_offer_history', { limit: 1 }],
-			['audit_log_list', { since_seq: null }]
-		] as Array<[string, Record<string, unknown>]>) {
-			const res = await rpc_call({
-				app: fixture.transport,
-				path: SPINE_RPC_PATH,
-				method,
-				params,
-				headers: fixture.create_session_headers()
-			});
-			assert.ok(
-				res.ok,
-				`${method} ${JSON.stringify(params)} must reach the query: ${JSON.stringify(res)}`
-			);
-		}
+		const res = await rpc_call({
+			app: fixture.transport,
+			path: SPINE_RPC_PATH,
+			method: 'audit_log_list',
+			params: { since_seq: null },
+			headers: fixture.create_session_headers()
+		});
+		assert.ok(res.ok, `a null since_seq must reach the query: ${JSON.stringify(res)}`);
 	});
 
 	test('a null on a hand-decoded key the twin declares `optional` is refused', async () => {

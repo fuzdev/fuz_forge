@@ -3,10 +3,11 @@
  * backends (TS/Hono + Rust `fuz_forge_server`) via the
  * `cross_backend_*` mechanism.
  *
- * The shared upstream `origin` suite (run in `spine_suites.cross.test.ts`) pins
- * what the origin check *does* on the RPC path. It says nothing about **where
- * the check is mounted**, which is exactly where the two backends can drift, so
- * this suite drives the paths outside `/api`.
+ * The shared upstream suites (run in `spine_suites.cross.test.ts`) pin what the
+ * origin check *does* on the RPC path (`origin`), and that it covers `/health`
+ * (`request_target_conformance_wire`), `/ready` and the unrouted fallback
+ * (`origin_scope`). They can't reach **the forge's own route groups**, which is
+ * where the two backends can drift, so this suite drives those.
  *
  * **The scope.** Every path is checked by default, with named carve-outs
  * only — the probes (`/health`, `/ready`), git smart-HTTP and the unrouted
@@ -34,9 +35,9 @@
  * origin refusal, where every other group answers `413` first
  * (`body_limit.cross`).
  *
- * **Controls.** Every negative below is paired with a positive control on the
- * `/api` surface — RPC, the file store, and `/api/server/status` — so this
- * suite cannot pass on a backend that simply stopped checking `Origin`.
+ * **Controls.** The carve-out is paired with refusals on the forge's `/api`
+ * surface — the file store and `/api/server/status` — so this suite cannot pass
+ * on a backend that simply stopped checking `Origin`.
  *
  * @module
  */
@@ -79,33 +80,6 @@ const assert_forbidden_origin = async (res: Response, label: string): Promise<vo
 };
 
 describe('origin-check scope (cross-process, both backends)', () => {
-	test('GET /health — no Origin → 200, a disallowed Origin → 403', async () => {
-		await setup_test();
-		assert.strictEqual((await fetch(`${base_url}/health`)).status, 200, 'a probe sends no Origin');
-		await assert_forbidden_origin(await get_with_bad_origin('/health'), '/health');
-	});
-
-	test('GET /ready — no Origin → 200 {ready: true}, a disallowed Origin → 403', async () => {
-		await setup_test();
-		const ok = await fetch(`${base_url}/ready`);
-		assert.strictEqual(ok.status, 200, 'the deploy gate sends no Origin');
-		assert.deepStrictEqual(await ok.json(), { ready: true });
-		await assert_forbidden_origin(await get_with_bad_origin('/ready'), '/ready');
-	});
-
-	test('an unrouted path with a disallowed Origin → 403', async () => {
-		await setup_test();
-		// the without-Origin answer is each backend's not-a-route fallback, a
-		// 404 on both test spawns; the shared `origin_scope` suite pins that
-		// status, so this case asserts only that it isn't the origin refusal
-		const [with_origin, without_origin] = await Promise.all([
-			get_with_bad_origin('/nonexistent'),
-			fetch(`${base_url}/nonexistent`)
-		]);
-		assert.notStrictEqual(without_origin.status, 403, 'no Origin is never the origin refusal');
-		await assert_forbidden_origin(with_origin, '/nonexistent');
-	});
-
 	test('git smart-HTTP with a disallowed Origin → 403, ahead of the git gate', async () => {
 		await setup_test();
 		// Anonymous: without the origin check the git gate answers its generic
@@ -153,16 +127,6 @@ describe('origin-check scope (cross-process, both backends)', () => {
 		});
 		assert.strictEqual(res.status, 403, 'the handler-owned cap sits behind the origin check');
 		assert.deepStrictEqual(JSON.parse(res.body), FORBIDDEN_ORIGIN_BODY);
-	});
-
-	test('control: POST /api/rpc with a disallowed Origin → 403 forbidden_origin', async () => {
-		await setup_test();
-		const res = await fetch(`${base_url}/api/rpc`, {
-			method: 'POST',
-			headers: { 'Content-Type': 'application/json', Origin: DISALLOWED_ORIGIN },
-			body: JSON.stringify({ jsonrpc: '2.0', id: 'test', method: 'noop' })
-		});
-		await assert_forbidden_origin(res, '/api/rpc');
 	});
 
 	test('control: GET the file store with a disallowed Origin → 403 forbidden_origin', async () => {
