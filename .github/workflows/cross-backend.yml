@@ -2,11 +2,14 @@
 # `cross_backend_ts_node` and `cross_backend_rust` vitest projects and their
 # login-security twins, against the TS forge server on Node and
 # `testing_fuzfd`, built from this checkout over the spine crates of `fuz` at
-# `main`.
+# `main`; then the parity suite (`npm run test:cross:parity`), which runs both
+# servers at once and compares their schemas, migration rows, registries and
+# answers.
 #
 # `cross-backend` — prebuilds the test binary and its `pglet_server`, then runs
 # the suite twice: on a `pglet_server` of its own (the default), then on a
-# fresh database on the PostgreSQL service (`FUZ_TEST_POSTGRES_URL`).
+# fresh database on the PostgreSQL service (`FUZ_TEST_POSTGRES_URL`), and then
+# the parity suite, which runs only on PostgreSQL.
 #
 # Nightly and by hand, not on push or pull_request: that is a deliberate call
 # about Actions cost. The suites come from the `@fuzdev/fuz_app` that
@@ -143,3 +146,11 @@ jobs:
           FUZ_TESTING_NO_REBUILD: '1'
           FUZ_TEST_POSTGRES_URL: postgres://fuz_forge_test:fuz_forge_test@localhost:5432/fuz_forge_test
         run: npm run test:cross
+
+      # Both servers at once, each on a database of its own.
+      - name: Backend parity suite (Postgres)
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        env:
+          FUZ_TESTING_NO_REBUILD: '1'
+          FUZ_TEST_POSTGRES_URL: postgres://fuz_forge_test:fuz_forge_test@localhost:5432/fuz_forge_test
+        run: npm run test:cross:parity
