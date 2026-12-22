@@ -20,7 +20,7 @@ use std::path::PathBuf;
 use std::process::Stdio;
 use std::time::Duration;
 
-use fuz_sys::{Signal, send_signal};
+use fuz_sys::ProcessGroup;
 use tokio::io::AsyncReadExt;
 use tokio::process::{Child, ChildStderr, ChildStdin, ChildStdout, Command};
 
@@ -182,7 +182,7 @@ where
         .spawn()
         .map_err(|e| FuzForgeError::Subprocess(format!("spawn {cmd}: {e}")))?;
 
-    let mut group = ProcessGroup::of(&child);
+    let mut group = ProcessGroup::new(child.id());
 
     let mut stdout_pipe = child
         .stdout
@@ -244,43 +244,6 @@ where
         group.disarm();
     }
     Err(failure)
-}
-
-/// The process group a child leads, killed on [`ProcessGroup::kill`] and, while
-/// armed, on drop. Signalled only while the leader is unreaped, so its id can't
-/// have been reused.
-struct ProcessGroup(Option<i32>);
-
-impl ProcessGroup {
-    /// The group `child` leads (spawned with `process_group(0)`), armed.
-    fn of(child: &Child) -> Self {
-        Self(
-            child
-                .id()
-                .and_then(|id| i32::try_from(id).ok())
-                // `kill(2)` reads `-1` as every process it may signal.
-                .filter(|&id| id > 1),
-        )
-    }
-
-    /// `SIGKILL` the group, best effort: one already gone is not an error.
-    fn kill(&self) {
-        if let Some(id) = self.0 {
-            // A negative pid names a process group.
-            let _ = send_signal(-id, Signal::SIGKILL);
-        }
-    }
-
-    /// Stop killing the group on drop: the leader is reaped.
-    const fn disarm(&mut self) {
-        self.0 = None;
-    }
-}
-
-impl Drop for ProcessGroup {
-    fn drop(&mut self) {
-        self.kill();
-    }
 }
 
 /// Read `reader` to EOF, keeping nothing.

@@ -39,7 +39,8 @@ use fuz_auth::route_helpers::reconfirm_route_role_snapshot;
 use fuz_http::{
     PAYLOAD_TOO_LARGE_REASON, RouteParams, assert_known_query_keys,
     db_unavailable_response_with_source, internal_error_response_with_source,
-    invalid_query_params_response, invalid_route_params_response, query_first, read_query_pairs,
+    invalid_query_params_response, invalid_route_params_response, query_first, read_content_length,
+    read_query_pairs,
 };
 
 use fuz_forge_wire::output::{
@@ -388,10 +389,7 @@ pub(super) async fn handle_upload(
         },
     )?;
 
-    let declared_content_length = headers
-        .get(header::CONTENT_LENGTH)
-        .and_then(|v| v.to_str().ok())
-        .and_then(|s| s.parse::<u64>().ok());
+    let declared_content_length = read_content_length(&headers);
 
     // Reject an over-cap upload from the declared `Content-Length` before
     // reading a single byte — the cheap, common path (the TS twin does the
