@@ -113,6 +113,19 @@ admin-grant seeding, the API-token mint, the recording closer, and the
 `columns` assertion come from `fuz_testing`, a
 dev-dependency only — it never reaches `fuzfd`, and
 `cargo xtask check-release`, walking runtime dependencies, ignores it.
+`schema_description` is Postgres-only too: it holds
+`crates/fuz_forge_server/schema_description.txt`, the whole schema as
+PostgreSQL 18 renders it, to a fresh bootstrap of the Rust chain, so it catches
+a changed type, default, constraint, or index that the column names of
+`expected_schema.json` can't show. After an intentional schema change
+regenerate both, and read the second's diff:
+
+```bash
+UPDATE_SCHEMA_READY=1 npx vitest run --project db schema_ready
+UPDATE_SCHEMA_DESCRIPTION=1 FUZ_TEST_POSTGRES_URL=postgres://localhost/postgres \
+  cargo test -p fuz_forge_server --test schema_description -- --ignored
+```
+
 The `rust` job's Postgres leg names its crates by hand
 (`-p fuz_forge_server`); `xtask`'s `tests/db_suite_lists.rs` holds that list
 to the crates with database tests.

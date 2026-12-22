@@ -1,0 +1,377 @@
+schema public
+extension plpgsql version=1.0 schema=pg_catalog
+table account kind=r persistence=p row_security=f force_row_security=f options= replica_identity=d parents= partition_key= bound=
+table actor kind=r persistence=p row_security=f force_row_security=f options= replica_identity=d parents= partition_key= bound=
+table api_token kind=r persistence=p row_security=f force_row_security=f options= replica_identity=d parents= partition_key= bound=
+table app_settings kind=r persistence=p row_security=f force_row_security=f options= replica_identity=d parents= partition_key= bound=
+table audit_log kind=r persistence=p row_security=f force_row_security=f options= replica_identity=d parents= partition_key= bound=
+table auth_session kind=r persistence=p row_security=f force_row_security=f options= replica_identity=d parents= partition_key= bound=
+table bootstrap_lock kind=r persistence=p row_security=f force_row_security=f options= replica_identity=d parents= partition_key= bound=
+table cell kind=r persistence=p row_security=f force_row_security=f options= replica_identity=d parents= partition_key= bound=
+table cell_field kind=r persistence=p row_security=f force_row_security=f options= replica_identity=d parents= partition_key= bound=
+table cell_grant kind=r persistence=p row_security=f force_row_security=f options= replica_identity=d parents= partition_key= bound=
+table cell_member kind=r persistence=p row_security=f force_row_security=f options= replica_identity=d parents= partition_key= bound=
+table fact kind=r persistence=p row_security=f force_row_security=f options= replica_identity=d parents= partition_key= bound=
+table fact_holder kind=r persistence=p row_security=f force_row_security=f options= replica_identity=d parents= partition_key= bound=
+table fact_ref kind=r persistence=p row_security=f force_row_security=f options= replica_identity=d parents= partition_key= bound=
+table fuz_forge_api_token_policy kind=r persistence=p row_security=f force_row_security=f options= replica_identity=d parents= partition_key= bound=
+table invite kind=r persistence=p row_security=f force_row_security=f options= replica_identity=d parents= partition_key= bound=
+table memo kind=r persistence=p row_security=f force_row_security=f options= replica_identity=d parents= partition_key= bound=
+table role_grant kind=r persistence=p row_security=f force_row_security=f options= replica_identity=d parents= partition_key= bound=
+table role_grant_offer kind=r persistence=p row_security=f force_row_security=f options= replica_identity=d parents= partition_key= bound=
+table schema_version kind=r persistence=p row_security=f force_row_security=f options= replica_identity=d parents= partition_key= bound=
+column account.created_at type=timestamp with time zone not_null=t default=now() collation= identity= generated=
+column account.created_by type=uuid not_null=f default= collation= identity= generated=
+column account.deleted_at type=timestamp with time zone not_null=f default= collation= identity= generated=
+column account.deleted_by type=uuid not_null=f default= collation= identity= generated=
+column account.email type=text not_null=f default= collation=default identity= generated=
+column account.email_verified type=boolean not_null=t default=false collation= identity= generated=
+column account.id type=uuid not_null=t default=gen_random_uuid() collation= identity= generated=
+column account.password_hash type=text not_null=t default= collation=default identity= generated=
+column account.updated_at type=timestamp with time zone not_null=t default=now() collation= identity= generated=
+column account.updated_by type=uuid not_null=f default= collation= identity= generated=
+column account.username type=text not_null=t default= collation=default identity= generated=
+column actor.account_id type=uuid not_null=t default= collation= identity= generated=
+column actor.created_at type=timestamp with time zone not_null=t default=now() collation= identity= generated=
+column actor.deleted_at type=timestamp with time zone not_null=f default= collation= identity= generated=
+column actor.deleted_by type=uuid not_null=f default= collation= identity= generated=
+column actor.id type=uuid not_null=t default=gen_random_uuid() collation= identity= generated=
+column actor.name type=text not_null=t default= collation=default identity= generated=
+column actor.updated_at type=timestamp with time zone not_null=f default= collation= identity= generated=
+column actor.updated_by type=uuid not_null=f default= collation= identity= generated=
+column api_token.account_id type=uuid not_null=t default= collation= identity= generated=
+column api_token.created_at type=timestamp with time zone not_null=t default=now() collation= identity= generated=
+column api_token.expires_at type=timestamp with time zone not_null=f default= collation= identity= generated=
+column api_token.id type=text not_null=t default= collation=default identity= generated=
+column api_token.last_used_at type=timestamp with time zone not_null=f default= collation= identity= generated=
+column api_token.last_used_ip type=text not_null=f default= collation=default identity= generated=
+column api_token.name type=text not_null=t default= collation=default identity= generated=
+column api_token.scope type=jsonb not_null=t default= collation= identity= generated=
+column api_token.token_hash type=text not_null=t default= collation=default identity= generated=
+column app_settings.id type=integer not_null=t default=1 collation= identity= generated=
+column app_settings.open_signup type=boolean not_null=t default=false collation= identity= generated=
+column app_settings.updated_at type=timestamp with time zone not_null=f default= collation= identity= generated=
+column app_settings.updated_by type=uuid not_null=f default= collation= identity= generated=
+column audit_log.account_id type=uuid not_null=f default= collation= identity= generated=
+column audit_log.actor_id type=uuid not_null=f default= collation= identity= generated=
+column audit_log.created_at type=timestamp with time zone not_null=t default=now() collation= identity= generated=
+column audit_log.event_type type=text not_null=t default= collation=default identity= generated=
+column audit_log.id type=uuid not_null=t default=gen_random_uuid() collation= identity= generated=
+column audit_log.ip type=text not_null=f default= collation=default identity= generated=
+column audit_log.metadata type=jsonb not_null=f default= collation= identity= generated=
+column audit_log.outcome type=text not_null=t default='success'::text collation=default identity= generated=
+column audit_log.seq type=bigint not_null=t default=nextval('audit_log_seq_seq'::regclass) collation= identity= generated=
+column audit_log.target_account_id type=uuid not_null=f default= collation= identity= generated=
+column audit_log.target_actor_id type=uuid not_null=f default= collation= identity= generated=
+column auth_session.account_id type=uuid not_null=t default= collation= identity= generated=
+column auth_session.created_at type=timestamp with time zone not_null=t default=now() collation= identity= generated=
+column auth_session.expires_at type=timestamp with time zone not_null=t default= collation= identity= generated=
+column auth_session.id type=text not_null=t default= collation=default identity= generated=
+column bootstrap_lock.bootstrapped type=boolean not_null=t default=false collation= identity= generated=
+column bootstrap_lock.id type=integer not_null=t default=1 collation= identity= generated=
+column cell.created_at type=timestamp with time zone not_null=t default=now() collation= identity= generated=
+column cell.created_by type=uuid not_null=f default= collation= identity= generated=
+column cell.data type=jsonb not_null=t default= collation= identity= generated=
+column cell.deleted_at type=timestamp with time zone not_null=f default= collation= identity= generated=
+column cell.id type=uuid not_null=t default=gen_random_uuid() collation= identity= generated=
+column cell.kind type=text not_null=f default= collation=default identity= generated=
+column cell.parent_id type=uuid not_null=f default= collation= identity= generated=
+column cell.path type=text not_null=f default= collation=default identity= generated=
+column cell.refs type=text[] not_null=f default= collation=default identity= generated=
+column cell.revision type=integer not_null=t default=0 collation= identity= generated=
+column cell.root_id type=uuid not_null=f default= collation= identity= generated=
+column cell.updated_at type=timestamp with time zone not_null=f default= collation= identity= generated=
+column cell.updated_by type=uuid not_null=f default= collation= identity= generated=
+column cell.visibility type=text not_null=t default='private'::text collation=default identity= generated=
+column cell_field.created_at type=timestamp with time zone not_null=t default=now() collation= identity= generated=
+column cell_field.name type=text not_null=t default= collation=C identity= generated=
+column cell_field.source_id type=uuid not_null=t default= collation= identity= generated=
+column cell_field.target_id type=uuid not_null=t default= collation= identity= generated=
+column cell_grant.actor_id type=uuid not_null=f default= collation= identity= generated=
+column cell_grant.cell_id type=uuid not_null=t default= collation= identity= generated=
+column cell_grant.created_at type=timestamp with time zone not_null=t default=now() collation= identity= generated=
+column cell_grant.granted_by type=uuid not_null=f default= collation= identity= generated=
+column cell_grant.id type=uuid not_null=t default=gen_random_uuid() collation= identity= generated=
+column cell_grant.level type=text not_null=t default= collation=default identity= generated=
+column cell_grant.role type=text not_null=f default= collation=default identity= generated=
+column cell_grant.scope_id type=uuid not_null=f default= collation= identity= generated=
+column cell_member.created_at type=timestamp with time zone not_null=t default=now() collation= identity= generated=
+column cell_member.list_id type=uuid not_null=t default= collation= identity= generated=
+column cell_member.member_id type=uuid not_null=t default= collation= identity= generated=
+column cell_member.position type=text not_null=t default= collation=C identity= generated=
+column fact.bytes type=bytea not_null=f default= collation= identity= generated=
+column fact.content_type type=text not_null=f default= collation=default identity= generated=
+column fact.created_at type=timestamp with time zone not_null=t default=now() collation= identity= generated=
+column fact.external_url type=text not_null=f default= collation=default identity= generated=
+column fact.hash type=text not_null=t default= collation=default identity= generated=
+column fact.size type=bigint not_null=t default= collation= identity= generated=
+column fact_holder.actor_id type=uuid not_null=t default= collation= identity= generated=
+column fact_holder.created_at type=timestamp with time zone not_null=t default=now() collation= identity= generated=
+column fact_holder.hash type=text not_null=t default= collation=default identity= generated=
+column fact_ref.source_hash type=text not_null=t default= collation=default identity= generated=
+column fact_ref.target_hash type=text not_null=t default= collation=default identity= generated=
+column fuz_forge_api_token_policy.api_token_id type=text not_null=t default= collation=default identity= generated=
+column fuz_forge_api_token_policy.created_at type=timestamp with time zone not_null=t default=now() collation= identity= generated=
+column fuz_forge_api_token_policy.policy type=jsonb not_null=t default= collation= identity= generated=
+column fuz_forge_api_token_policy.policy_version type=integer not_null=t default=1 collation= identity= generated=
+column fuz_forge_api_token_policy.template type=text not_null=t default= collation=default identity= generated=
+column invite.claimed_at type=timestamp with time zone not_null=f default= collation= identity= generated=
+column invite.claimed_by type=uuid not_null=f default= collation= identity= generated=
+column invite.created_at type=timestamp with time zone not_null=t default=now() collation= identity= generated=
+column invite.created_by type=uuid not_null=f default= collation= identity= generated=
+column invite.email type=text not_null=f default= collation=default identity= generated=
+column invite.id type=uuid not_null=t default=gen_random_uuid() collation= identity= generated=
+column invite.username type=text not_null=f default= collation=default identity= generated=
+column memo.created_at type=timestamp with time zone not_null=t default=now() collation= identity= generated=
+column memo.fn_id type=text not_null=t default= collation=default identity= generated=
+column memo.input_hash type=text not_null=t default= collation=default identity= generated=
+column memo.output_hash type=text not_null=t default= collation=default identity= generated=
+column role_grant.actor_id type=uuid not_null=t default= collation= identity= generated=
+column role_grant.created_at type=timestamp with time zone not_null=t default=now() collation= identity= generated=
+column role_grant.expires_at type=timestamp with time zone not_null=f default= collation= identity= generated=
+column role_grant.granted_by type=uuid not_null=f default= collation= identity= generated=
+column role_grant.id type=uuid not_null=t default=gen_random_uuid() collation= identity= generated=
+column role_grant.revoked_at type=timestamp with time zone not_null=f default= collation= identity= generated=
+column role_grant.revoked_by type=uuid not_null=f default= collation= identity= generated=
+column role_grant.revoked_reason type=text not_null=f default= collation=default identity= generated=
+column role_grant.role type=text not_null=t default= collation=default identity= generated=
+column role_grant.scope_id type=uuid not_null=f default= collation= identity= generated=
+column role_grant.scope_kind type=text not_null=f default= collation=default identity= generated=
+column role_grant.source_offer_id type=uuid not_null=f default= collation= identity= generated=
+column role_grant_offer.accepted_at type=timestamp with time zone not_null=f default= collation= identity= generated=
+column role_grant_offer.created_at type=timestamp with time zone not_null=t default=now() collation= identity= generated=
+column role_grant_offer.decline_reason type=text not_null=f default= collation=default identity= generated=
+column role_grant_offer.declined_at type=timestamp with time zone not_null=f default= collation= identity= generated=
+column role_grant_offer.expire_audited_at type=timestamp with time zone not_null=f default= collation= identity= generated=
+column role_grant_offer.expires_at type=timestamp with time zone not_null=t default= collation= identity= generated=
+column role_grant_offer.from_actor_id type=uuid not_null=t default= collation= identity= generated=
+column role_grant_offer.id type=uuid not_null=t default=gen_random_uuid() collation= identity= generated=
+column role_grant_offer.message type=text not_null=f default= collation=default identity= generated=
+column role_grant_offer.resulting_role_grant_id type=uuid not_null=f default= collation= identity= generated=
+column role_grant_offer.retracted_at type=timestamp with time zone not_null=f default= collation= identity= generated=
+column role_grant_offer.role type=text not_null=t default= collation=default identity= generated=
+column role_grant_offer.scope_id type=uuid not_null=f default= collation= identity= generated=
+column role_grant_offer.scope_kind type=text not_null=f default= collation=default identity= generated=
+column role_grant_offer.superseded_at type=timestamp with time zone not_null=f default= collation= identity= generated=
+column role_grant_offer.to_account_id type=uuid not_null=t default= collation= identity= generated=
+column role_grant_offer.to_actor_id type=uuid not_null=f default= collation= identity= generated=
+column schema_version.applied_at type=timestamp with time zone not_null=t default=now() collation= identity= generated=
+column schema_version.checksum type=text not_null=f default= collation=default identity= generated=
+column schema_version.name type=text not_null=t default= collation=default identity= generated=
+column schema_version.namespace type=text not_null=t default= collation=default identity= generated=
+column schema_version.sequence type=integer not_null=t default= collation= identity= generated=
+constraint account.account_pkey type=p validated=t deferrable=f deferred=f PRIMARY KEY (id)
+constraint account.account_username_key type=u validated=t deferrable=f deferred=f UNIQUE (username)
+constraint account.account_username_lowercase type=c validated=t deferrable=f deferred=f CHECK ((username = lower(username)))
+constraint actor.actor_account_id_fkey type=f validated=t deferrable=f deferred=f FOREIGN KEY (account_id) REFERENCES account(id) ON DELETE CASCADE
+constraint actor.actor_pkey type=p validated=t deferrable=f deferred=f PRIMARY KEY (id)
+constraint api_token.api_token_account_id_fkey type=f validated=t deferrable=f deferred=f FOREIGN KEY (account_id) REFERENCES account(id) ON DELETE CASCADE
+constraint api_token.api_token_pkey type=p validated=t deferrable=f deferred=f PRIMARY KEY (id)
+constraint app_settings.app_settings_id_check type=c validated=t deferrable=f deferred=f CHECK ((id = 1))
+constraint app_settings.app_settings_pkey type=p validated=t deferrable=f deferred=f PRIMARY KEY (id)
+constraint audit_log.audit_log_pkey type=p validated=t deferrable=f deferred=f PRIMARY KEY (id)
+constraint auth_session.auth_session_account_id_fkey type=f validated=t deferrable=f deferred=f FOREIGN KEY (account_id) REFERENCES account(id) ON DELETE CASCADE
+constraint auth_session.auth_session_pkey type=p validated=t deferrable=f deferred=f PRIMARY KEY (id)
+constraint bootstrap_lock.bootstrap_lock_id_check type=c validated=t deferrable=f deferred=f CHECK ((id = 1))
+constraint bootstrap_lock.bootstrap_lock_pkey type=p validated=t deferrable=f deferred=f PRIMARY KEY (id)
+constraint cell.cell_created_by_fkey type=f validated=t deferrable=f deferred=f FOREIGN KEY (created_by) REFERENCES actor(id) ON DELETE SET NULL
+constraint cell.cell_parent_id_fkey type=f validated=t deferrable=f deferred=f FOREIGN KEY (parent_id) REFERENCES cell(id) ON DELETE SET NULL
+constraint cell.cell_pkey type=p validated=t deferrable=f deferred=f PRIMARY KEY (id)
+constraint cell.cell_revision_nonnegative type=c validated=t deferrable=f deferred=f CHECK ((revision >= 0))
+constraint cell.cell_root_id_fkey type=f validated=t deferrable=f deferred=f FOREIGN KEY (root_id) REFERENCES cell(id) ON DELETE SET NULL
+constraint cell.cell_visibility_check type=c validated=t deferrable=f deferred=f CHECK ((visibility = ANY (ARRAY['private'::text, 'public'::text])))
+constraint cell_field.cell_field_pkey type=p validated=t deferrable=f deferred=f PRIMARY KEY (source_id, name)
+constraint cell_field.cell_field_source_id_fkey type=f validated=t deferrable=f deferred=f FOREIGN KEY (source_id) REFERENCES cell(id) ON DELETE CASCADE
+constraint cell_field.cell_field_target_id_fkey type=f validated=t deferrable=f deferred=f FOREIGN KEY (target_id) REFERENCES cell(id) ON DELETE CASCADE
+constraint cell_grant.cell_grant_actor_id_fkey type=f validated=t deferrable=f deferred=f FOREIGN KEY (actor_id) REFERENCES actor(id) ON DELETE CASCADE
+constraint cell_grant.cell_grant_cell_id_fkey type=f validated=t deferrable=f deferred=f FOREIGN KEY (cell_id) REFERENCES cell(id) ON DELETE CASCADE
+constraint cell_grant.cell_grant_check type=c validated=t deferrable=f deferred=f CHECK ((((actor_id IS NOT NULL) AND (role IS NULL) AND (scope_id IS NULL)) OR ((actor_id IS NULL) AND (role IS NOT NULL))))
+constraint cell_grant.cell_grant_level_check type=c validated=t deferrable=f deferred=f CHECK ((level = ANY (ARRAY['viewer'::text, 'editor'::text])))
+constraint cell_grant.cell_grant_pkey type=p validated=t deferrable=f deferred=f PRIMARY KEY (id)
+constraint cell_member.cell_member_list_id_fkey type=f validated=t deferrable=f deferred=f FOREIGN KEY (list_id) REFERENCES cell(id) ON DELETE CASCADE
+constraint cell_member.cell_member_member_id_fkey type=f validated=t deferrable=f deferred=f FOREIGN KEY (member_id) REFERENCES cell(id) ON DELETE CASCADE
+constraint cell_member.cell_member_pkey type=p validated=t deferrable=f deferred=f PRIMARY KEY (list_id, "position")
+constraint fact.fact_pkey type=p validated=t deferrable=f deferred=f PRIMARY KEY (hash)
+constraint fact.fact_storage_present type=c validated=t deferrable=f deferred=f CHECK (((bytes IS NOT NULL) OR (external_url IS NOT NULL)))
+constraint fact_holder.fact_holder_actor_id_fkey type=f validated=t deferrable=f deferred=f FOREIGN KEY (actor_id) REFERENCES actor(id) ON DELETE CASCADE
+constraint fact_holder.fact_holder_hash_fkey type=f validated=t deferrable=f deferred=f FOREIGN KEY (hash) REFERENCES fact(hash) ON DELETE CASCADE
+constraint fact_holder.fact_holder_pkey type=p validated=t deferrable=f deferred=f PRIMARY KEY (actor_id, hash)
+constraint fact_ref.fact_ref_pkey type=p validated=t deferrable=f deferred=f PRIMARY KEY (source_hash, target_hash)
+constraint fact_ref.fact_ref_source_hash_fkey type=f validated=t deferrable=f deferred=f FOREIGN KEY (source_hash) REFERENCES fact(hash) ON DELETE CASCADE
+constraint fuz_forge_api_token_policy.fuz_forge_api_token_policy_api_token_id_fkey type=f validated=t deferrable=f deferred=f FOREIGN KEY (api_token_id) REFERENCES api_token(id) ON DELETE CASCADE
+constraint fuz_forge_api_token_policy.fuz_forge_api_token_policy_pkey type=p validated=t deferrable=f deferred=f PRIMARY KEY (api_token_id)
+constraint invite.invite_claimed_by_fkey type=f validated=t deferrable=f deferred=f FOREIGN KEY (claimed_by) REFERENCES account(id) ON DELETE SET NULL
+constraint invite.invite_created_by_fkey type=f validated=t deferrable=f deferred=f FOREIGN KEY (created_by) REFERENCES actor(id) ON DELETE SET NULL
+constraint invite.invite_has_identifier type=c validated=t deferrable=f deferred=f CHECK (((email IS NOT NULL) OR (username IS NOT NULL)))
+constraint invite.invite_pkey type=p validated=t deferrable=f deferred=f PRIMARY KEY (id)
+constraint memo.memo_pkey type=p validated=t deferrable=f deferred=f PRIMARY KEY (fn_id, input_hash)
+constraint role_grant.role_grant_actor_id_fkey type=f validated=t deferrable=f deferred=f FOREIGN KEY (actor_id) REFERENCES actor(id) ON DELETE CASCADE
+constraint role_grant.role_grant_pkey type=p validated=t deferrable=f deferred=f PRIMARY KEY (id)
+constraint role_grant.role_grant_scope_kind_paired type=c validated=t deferrable=f deferred=f CHECK (((scope_kind IS NULL) = (scope_id IS NULL)))
+constraint role_grant_offer.role_grant_offer_from_actor_id_fkey type=f validated=t deferrable=f deferred=f FOREIGN KEY (from_actor_id) REFERENCES actor(id) ON DELETE CASCADE
+constraint role_grant_offer.role_grant_offer_pkey type=p validated=t deferrable=f deferred=f PRIMARY KEY (id)
+constraint role_grant_offer.role_grant_offer_reason_iff_declined type=c validated=t deferrable=f deferred=f CHECK (((decline_reason IS NULL) OR (declined_at IS NOT NULL)))
+constraint role_grant_offer.role_grant_offer_resulting_role_grant_id_fkey type=f validated=t deferrable=f deferred=f FOREIGN KEY (resulting_role_grant_id) REFERENCES role_grant(id) ON DELETE SET NULL
+constraint role_grant_offer.role_grant_offer_role_grant_iff_accepted type=c validated=t deferrable=f deferred=f CHECK (((accepted_at IS NOT NULL) = (resulting_role_grant_id IS NOT NULL)))
+constraint role_grant_offer.role_grant_offer_scope_kind_paired type=c validated=t deferrable=f deferred=f CHECK (((scope_kind IS NULL) = (scope_id IS NULL)))
+constraint role_grant_offer.role_grant_offer_single_terminal type=c validated=t deferrable=f deferred=f CHECK (((((((accepted_at IS NOT NULL))::integer + ((declined_at IS NOT NULL))::integer) + ((retracted_at IS NOT NULL))::integer) + ((superseded_at IS NOT NULL))::integer) <= 1))
+constraint role_grant_offer.role_grant_offer_to_account_id_fkey type=f validated=t deferrable=f deferred=f FOREIGN KEY (to_account_id) REFERENCES account(id) ON DELETE CASCADE
+constraint role_grant_offer.role_grant_offer_to_actor_id_fkey type=f validated=t deferrable=f deferred=f FOREIGN KEY (to_actor_id) REFERENCES actor(id) ON DELETE CASCADE
+constraint schema_version.schema_version_namespace_sequence_key type=u validated=t deferrable=f deferred=f UNIQUE (namespace, sequence)
+constraint schema_version.schema_version_pkey type=p validated=t deferrable=f deferred=f PRIMARY KEY (namespace, name)
+not_null account.created_at validated=t inherit=t
+not_null account.email_verified validated=t inherit=t
+not_null account.id validated=t inherit=t
+not_null account.password_hash validated=t inherit=t
+not_null account.updated_at validated=t inherit=t
+not_null account.username validated=t inherit=t
+not_null actor.account_id validated=t inherit=t
+not_null actor.created_at validated=t inherit=t
+not_null actor.id validated=t inherit=t
+not_null actor.name validated=t inherit=t
+not_null api_token.account_id validated=t inherit=t
+not_null api_token.created_at validated=t inherit=t
+not_null api_token.id validated=t inherit=t
+not_null api_token.name validated=t inherit=t
+not_null api_token.scope validated=t inherit=t
+not_null api_token.token_hash validated=t inherit=t
+not_null app_settings.id validated=t inherit=t
+not_null app_settings.open_signup validated=t inherit=t
+not_null audit_log.created_at validated=t inherit=t
+not_null audit_log.event_type validated=t inherit=t
+not_null audit_log.id validated=t inherit=t
+not_null audit_log.outcome validated=t inherit=t
+not_null audit_log.seq validated=t inherit=t
+not_null auth_session.account_id validated=t inherit=t
+not_null auth_session.created_at validated=t inherit=t
+not_null auth_session.expires_at validated=t inherit=t
+not_null auth_session.id validated=t inherit=t
+not_null bootstrap_lock.bootstrapped validated=t inherit=t
+not_null bootstrap_lock.id validated=t inherit=t
+not_null cell.created_at validated=t inherit=t
+not_null cell.data validated=t inherit=t
+not_null cell.id validated=t inherit=t
+not_null cell.revision validated=t inherit=t
+not_null cell.visibility validated=t inherit=t
+not_null cell_field.created_at validated=t inherit=t
+not_null cell_field.name validated=t inherit=t
+not_null cell_field.source_id validated=t inherit=t
+not_null cell_field.target_id validated=t inherit=t
+not_null cell_grant.cell_id validated=t inherit=t
+not_null cell_grant.created_at validated=t inherit=t
+not_null cell_grant.id validated=t inherit=t
+not_null cell_grant.level validated=t inherit=t
+not_null cell_member.created_at validated=t inherit=t
+not_null cell_member.list_id validated=t inherit=t
+not_null cell_member.member_id validated=t inherit=t
+not_null cell_member.position validated=t inherit=t
+not_null fact.created_at validated=t inherit=t
+not_null fact.hash validated=t inherit=t
+not_null fact.size validated=t inherit=t
+not_null fact_holder.actor_id validated=t inherit=t
+not_null fact_holder.created_at validated=t inherit=t
+not_null fact_holder.hash validated=t inherit=t
+not_null fact_ref.source_hash validated=t inherit=t
+not_null fact_ref.target_hash validated=t inherit=t
+not_null fuz_forge_api_token_policy.api_token_id validated=t inherit=t
+not_null fuz_forge_api_token_policy.created_at validated=t inherit=t
+not_null fuz_forge_api_token_policy.policy validated=t inherit=t
+not_null fuz_forge_api_token_policy.policy_version validated=t inherit=t
+not_null fuz_forge_api_token_policy.template validated=t inherit=t
+not_null invite.created_at validated=t inherit=t
+not_null invite.id validated=t inherit=t
+not_null memo.created_at validated=t inherit=t
+not_null memo.fn_id validated=t inherit=t
+not_null memo.input_hash validated=t inherit=t
+not_null memo.output_hash validated=t inherit=t
+not_null role_grant.actor_id validated=t inherit=t
+not_null role_grant.created_at validated=t inherit=t
+not_null role_grant.id validated=t inherit=t
+not_null role_grant.role validated=t inherit=t
+not_null role_grant_offer.created_at validated=t inherit=t
+not_null role_grant_offer.expires_at validated=t inherit=t
+not_null role_grant_offer.from_actor_id validated=t inherit=t
+not_null role_grant_offer.id validated=t inherit=t
+not_null role_grant_offer.role validated=t inherit=t
+not_null role_grant_offer.to_account_id validated=t inherit=t
+not_null schema_version.applied_at validated=t inherit=t
+not_null schema_version.name validated=t inherit=t
+not_null schema_version.namespace validated=t inherit=t
+not_null schema_version.sequence validated=t inherit=t
+index account.account_pkey valid=t ready=t CREATE UNIQUE INDEX account_pkey ON public.account USING btree (id)
+index account.account_username_key valid=t ready=t CREATE UNIQUE INDEX account_username_key ON public.account USING btree (username)
+index account.idx_account_email valid=t ready=t CREATE UNIQUE INDEX idx_account_email ON public.account USING btree (lower(email)) WHERE (email IS NOT NULL)
+index account.idx_account_username_ci valid=t ready=t CREATE UNIQUE INDEX idx_account_username_ci ON public.account USING btree (lower(username))
+index actor.actor_pkey valid=t ready=t CREATE UNIQUE INDEX actor_pkey ON public.actor USING btree (id)
+index actor.idx_actor_account valid=t ready=t CREATE INDEX idx_actor_account ON public.actor USING btree (account_id)
+index actor.idx_actor_name_lower valid=t ready=t CREATE INDEX idx_actor_name_lower ON public.actor USING btree (lower(name) text_pattern_ops)
+index api_token.api_token_pkey valid=t ready=t CREATE UNIQUE INDEX api_token_pkey ON public.api_token USING btree (id)
+index api_token.idx_api_token_account valid=t ready=t CREATE INDEX idx_api_token_account ON public.api_token USING btree (account_id)
+index api_token.idx_api_token_hash valid=t ready=t CREATE UNIQUE INDEX idx_api_token_hash ON public.api_token USING btree (token_hash)
+index app_settings.app_settings_pkey valid=t ready=t CREATE UNIQUE INDEX app_settings_pkey ON public.app_settings USING btree (id)
+index audit_log.audit_log_pkey valid=t ready=t CREATE UNIQUE INDEX audit_log_pkey ON public.audit_log USING btree (id)
+index audit_log.idx_audit_log_account valid=t ready=t CREATE INDEX idx_audit_log_account ON public.audit_log USING btree (account_id)
+index audit_log.idx_audit_log_event_type valid=t ready=t CREATE INDEX idx_audit_log_event_type ON public.audit_log USING btree (event_type)
+index audit_log.idx_audit_log_metadata valid=t ready=t CREATE INDEX idx_audit_log_metadata ON public.audit_log USING gin (metadata jsonb_path_ops)
+index audit_log.idx_audit_log_outcome_created_at valid=t ready=t CREATE INDEX idx_audit_log_outcome_created_at ON public.audit_log USING btree (outcome, created_at)
+index audit_log.idx_audit_log_seq valid=t ready=t CREATE INDEX idx_audit_log_seq ON public.audit_log USING btree (seq DESC)
+index audit_log.idx_audit_log_target_account valid=t ready=t CREATE INDEX idx_audit_log_target_account ON public.audit_log USING btree (target_account_id)
+index audit_log.idx_audit_log_target_actor valid=t ready=t CREATE INDEX idx_audit_log_target_actor ON public.audit_log USING btree (target_actor_id)
+index auth_session.auth_session_pkey valid=t ready=t CREATE UNIQUE INDEX auth_session_pkey ON public.auth_session USING btree (id)
+index auth_session.idx_auth_session_account valid=t ready=t CREATE INDEX idx_auth_session_account ON public.auth_session USING btree (account_id)
+index auth_session.idx_auth_session_expires valid=t ready=t CREATE INDEX idx_auth_session_expires ON public.auth_session USING btree (expires_at)
+index bootstrap_lock.bootstrap_lock_pkey valid=t ready=t CREATE UNIQUE INDEX bootstrap_lock_pkey ON public.bootstrap_lock USING btree (id)
+index cell.cell_pkey valid=t ready=t CREATE UNIQUE INDEX cell_pkey ON public.cell USING btree (id)
+index cell.idx_cell_active valid=t ready=t CREATE INDEX idx_cell_active ON public.cell USING btree (created_at) WHERE (deleted_at IS NULL)
+index cell.idx_cell_created_by valid=t ready=t CREATE INDEX idx_cell_created_by ON public.cell USING btree (created_by) WHERE (deleted_at IS NULL)
+index cell.idx_cell_kind valid=t ready=t CREATE INDEX idx_cell_kind ON public.cell USING btree (kind) WHERE (deleted_at IS NULL)
+index cell.idx_cell_parent valid=t ready=t CREATE INDEX idx_cell_parent ON public.cell USING btree (parent_id, created_at, id) WHERE (deleted_at IS NULL)
+index cell.idx_cell_path_unique valid=t ready=t CREATE UNIQUE INDEX idx_cell_path_unique ON public.cell USING btree (path) WHERE ((path IS NOT NULL) AND (deleted_at IS NULL))
+index cell.idx_cell_refs valid=t ready=t CREATE INDEX idx_cell_refs ON public.cell USING gin (refs) WHERE ((refs IS NOT NULL) AND (deleted_at IS NULL))
+index cell.idx_cell_root valid=t ready=t CREATE INDEX idx_cell_root ON public.cell USING btree (root_id) WHERE (deleted_at IS NULL)
+index cell_field.cell_field_pkey valid=t ready=t CREATE UNIQUE INDEX cell_field_pkey ON public.cell_field USING btree (source_id, name)
+index cell_field.idx_cell_field_target valid=t ready=t CREATE INDEX idx_cell_field_target ON public.cell_field USING btree (target_id)
+index cell_grant.cell_grant_pkey valid=t ready=t CREATE UNIQUE INDEX cell_grant_pkey ON public.cell_grant USING btree (id)
+index cell_grant.idx_cell_grant_actor valid=t ready=t CREATE INDEX idx_cell_grant_actor ON public.cell_grant USING btree (actor_id) WHERE (actor_id IS NOT NULL)
+index cell_grant.idx_cell_grant_cell valid=t ready=t CREATE INDEX idx_cell_grant_cell ON public.cell_grant USING btree (cell_id)
+index cell_grant.idx_cell_grant_role_scope valid=t ready=t CREATE INDEX idx_cell_grant_role_scope ON public.cell_grant USING btree (role, scope_id) WHERE (role IS NOT NULL)
+index cell_grant.idx_cell_grant_unique_actor valid=t ready=t CREATE UNIQUE INDEX idx_cell_grant_unique_actor ON public.cell_grant USING btree (cell_id, actor_id) WHERE (actor_id IS NOT NULL)
+index cell_grant.idx_cell_grant_unique_role_scope valid=t ready=t CREATE UNIQUE INDEX idx_cell_grant_unique_role_scope ON public.cell_grant USING btree (cell_id, role, scope_id) NULLS NOT DISTINCT WHERE (role IS NOT NULL)
+index cell_member.cell_member_pkey valid=t ready=t CREATE UNIQUE INDEX cell_member_pkey ON public.cell_member USING btree (list_id, "position")
+index cell_member.idx_cell_member_member valid=t ready=t CREATE INDEX idx_cell_member_member ON public.cell_member USING btree (member_id)
+index fact.fact_pkey valid=t ready=t CREATE UNIQUE INDEX fact_pkey ON public.fact USING btree (hash)
+index fact_holder.fact_holder_pkey valid=t ready=t CREATE UNIQUE INDEX fact_holder_pkey ON public.fact_holder USING btree (actor_id, hash)
+index fact_holder.idx_fact_holder_hash valid=t ready=t CREATE INDEX idx_fact_holder_hash ON public.fact_holder USING btree (hash)
+index fact_ref.fact_ref_pkey valid=t ready=t CREATE UNIQUE INDEX fact_ref_pkey ON public.fact_ref USING btree (source_hash, target_hash)
+index fact_ref.idx_fact_ref_target valid=t ready=t CREATE INDEX idx_fact_ref_target ON public.fact_ref USING btree (target_hash)
+index fuz_forge_api_token_policy.fuz_forge_api_token_policy_pkey valid=t ready=t CREATE UNIQUE INDEX fuz_forge_api_token_policy_pkey ON public.fuz_forge_api_token_policy USING btree (api_token_id)
+index invite.idx_invite_claimed valid=t ready=t CREATE INDEX idx_invite_claimed ON public.invite USING btree (claimed_at)
+index invite.idx_invite_email_unclaimed valid=t ready=t CREATE UNIQUE INDEX idx_invite_email_unclaimed ON public.invite USING btree (lower(email)) WHERE ((email IS NOT NULL) AND (claimed_at IS NULL))
+index invite.idx_invite_username_unclaimed valid=t ready=t CREATE UNIQUE INDEX idx_invite_username_unclaimed ON public.invite USING btree (lower(username)) WHERE ((username IS NOT NULL) AND (claimed_at IS NULL))
+index invite.invite_pkey valid=t ready=t CREATE UNIQUE INDEX invite_pkey ON public.invite USING btree (id)
+index memo.memo_pkey valid=t ready=t CREATE UNIQUE INDEX memo_pkey ON public.memo USING btree (fn_id, input_hash)
+index role_grant.idx_role_grant_actor valid=t ready=t CREATE INDEX idx_role_grant_actor ON public.role_grant USING btree (actor_id)
+index role_grant.role_grant_actor_role_scope_active_unique valid=t ready=t CREATE UNIQUE INDEX role_grant_actor_role_scope_active_unique ON public.role_grant USING btree (actor_id, role, COALESCE(scope_kind, 'GLOBAL'::text), COALESCE(scope_id, '00000000-0000-0000-0000-000000000000'::uuid)) WHERE (revoked_at IS NULL)
+index role_grant.role_grant_pkey valid=t ready=t CREATE UNIQUE INDEX role_grant_pkey ON public.role_grant USING btree (id)
+index role_grant.role_grant_scope_active valid=t ready=t CREATE INDEX role_grant_scope_active ON public.role_grant USING btree (actor_id, role, scope_id) WHERE (revoked_at IS NULL)
+index role_grant_offer.role_grant_offer_expire_sweep valid=t ready=t CREATE INDEX role_grant_offer_expire_sweep ON public.role_grant_offer USING btree (expires_at) WHERE ((accepted_at IS NULL) AND (declined_at IS NULL) AND (retracted_at IS NULL) AND (superseded_at IS NULL) AND (expire_audited_at IS NULL))
+index role_grant_offer.role_grant_offer_inbox valid=t ready=t CREATE INDEX role_grant_offer_inbox ON public.role_grant_offer USING btree (to_account_id, expires_at) WHERE ((accepted_at IS NULL) AND (declined_at IS NULL) AND (retracted_at IS NULL) AND (superseded_at IS NULL))
+index role_grant_offer.role_grant_offer_pending_unique valid=t ready=t CREATE UNIQUE INDEX role_grant_offer_pending_unique ON public.role_grant_offer USING btree (to_account_id, role, COALESCE(scope_kind, 'GLOBAL'::text), COALESCE(scope_id, '00000000-0000-0000-0000-000000000000'::uuid), from_actor_id) WHERE ((accepted_at IS NULL) AND (declined_at IS NULL) AND (retracted_at IS NULL) AND (superseded_at IS NULL))
+index role_grant_offer.role_grant_offer_pkey valid=t ready=t CREATE UNIQUE INDEX role_grant_offer_pkey ON public.role_grant_offer USING btree (id)
+index schema_version.schema_version_namespace_sequence_key valid=t ready=t CREATE UNIQUE INDEX schema_version_namespace_sequence_key ON public.schema_version USING btree (namespace, sequence)
+index schema_version.schema_version_pkey valid=t ready=t CREATE UNIQUE INDEX schema_version_pkey ON public.schema_version USING btree (namespace, name)
+sequence audit_log_seq_seq type=bigint start=1 increment=1 min=1 max=9223372036854775807 cache=1 cycle=f owned_by=audit_log.seq
+migration fuz_auth 0 full_auth_schema
+migration fuz_auth 1 role_grant_offer_and_scoped_role_grants
+migration fuz_auth 2 api_token_scope
+migration fuz_auth 3 api_token_hash_unique_index
+migration fuz_auth 4 audit_log_metadata_gin_index
+migration fuz_auth 5 drop_session_last_seen_at
+migration fuz_auth 6 role_grant_offer_expire_audited_at
+migration fuz_auth 7 account_username_lowercase
+migration fuz_auth 8 drop_provenance_stamp_foreign_keys
+migration fuz_auth 9 audit_log_retention_index
+migration fuz_cell 0 full_cell_schema
+migration fuz_facts 0 full_fact_schema
+migration fuz_facts 1 fact_holder
+migration fuz_forge 0 fuz_forge_initial
