@@ -73,9 +73,8 @@ pub const FUZ_FORGE_SESSION_COOKIE_NAME: &str = "__Host-fuz_forge_session";
 
 /// The tables forge's db-admin browser exposes.
 ///
-/// Everything in the forge DB except `fact_holder`, not listed here, and the
-/// credential tables (`account`, `auth_session`, `api_token`,
-/// `bootstrap_lock`), which `fuz_db_admin`'s
+/// Everything in the forge DB except the credential tables (`account`,
+/// `auth_session`, `api_token`, `bootstrap_lock`), which `fuz_db_admin`'s
 /// `NON_BROWSABLE_TABLES` floor refuses regardless. An explicit enumeration,
 /// so a future secret-bearing migration stays unlisted until someone names it
 /// here. Note the listed set is not free of server-only state: `cell` rows
@@ -98,6 +97,7 @@ pub const FUZ_FORGE_BROWSABLE_TABLES: &[&str] = &[
     // fact substrate
     "fact",
     "fact_ref",
+    "fact_holder",
     "memo",
     // forge domain
     "fuz_forge_api_token_policy",

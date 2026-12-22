@@ -54,6 +54,7 @@ const EXPECTED_TABLES = [
 	'cell_grant',
 	'cell_member',
 	'fact',
+	'fact_holder',
 	'fact_ref',
 	'fuz_forge_api_token_policy',
 	'invite',
@@ -197,6 +198,32 @@ describe('db-admin parity (cross-process, both backends)', () => {
 			assert.strictEqual(
 				((await res.json()) as { error: string }).error,
 				'table_not_deletable',
+				`${name} delete error`
+			);
+		}
+	});
+
+	test('a composite-key table is read-only on both backends', async () => {
+		const fixture = await setup_test();
+		const headers = fixture.create_session_headers();
+		for (const name of ['fact_holder', 'fact_ref']) {
+			const detail = await fetch(`${base_url}/api/db/tables/${name}`, { headers });
+			assert.strictEqual(detail.status, 200, `${name} detail`);
+			const { primary_key, deletable } = (await detail.json()) as {
+				primary_key: string | null;
+				deletable: boolean;
+			};
+			assert.isNull(primary_key, `${name} primary_key`);
+			assert.isFalse(deletable, `${name} deletable`);
+			// one key column would match every row sharing its value
+			const res = await fetch(`${base_url}/api/db/tables/${name}/rows/x`, {
+				method: 'DELETE',
+				headers
+			});
+			assert.strictEqual(res.status, 400, `${name} delete status`);
+			assert.strictEqual(
+				((await res.json()) as { error: string }).error,
+				'table_no_primary_key',
 				`${name} delete error`
 			);
 		}

@@ -47,6 +47,7 @@ export const FUZ_FORGE_BROWSABLE_TABLES: ReadonlyArray<string> = [
 	// fact substrate
 	'fact',
 	'fact_ref',
+	'fact_holder',
 	'memo',
 	// forge domain
 	'fuz_forge_api_token_policy'
