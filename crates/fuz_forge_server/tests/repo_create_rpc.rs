@@ -26,15 +26,13 @@
     reason = "test helpers outside `#[test]` fns panic on a failed setup or check"
 )]
 
-mod common;
-
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use crate::common::bare_db;
 use axum::body::Body;
 use axum::http::{Request, header};
-use common::bare_db;
 use fuz_auth::TokenScopeDocument;
 use fuz_forge_server::FuzForgeEnv;
 use fuz_forge_server::router::build_router;

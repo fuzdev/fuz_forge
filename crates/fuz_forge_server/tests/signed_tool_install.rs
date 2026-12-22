@@ -23,12 +23,10 @@
 //! - `fuz_home/test_home_override` — redirect `~/.fuz` in-process, since edition
 //!   2024 + the workspace `unsafe_code = "forbid"` rule out `std::env::set_var`.
 
-mod common;
-
 use std::os::unix::fs::PermissionsExt;
 use std::sync::Arc;
 
-use common::bare_db;
+use crate::common::bare_db;
 use fuz_auth::TokenScopeDocument;
 use fuz_auth::api_token::GeneratedApiToken;
 use fuz_forge_server::FuzForgeEnv;

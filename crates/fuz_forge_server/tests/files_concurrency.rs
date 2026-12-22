@@ -28,11 +28,9 @@
     reason = "test helpers outside `#[test]` fns panic on a failed setup or check"
 )]
 
-mod common;
-
+use crate::common::files::{Booted, body_json, boot};
 use axum::body::{Body, Bytes};
 use axum::http::StatusCode;
-use common::files::{Booted, body_json, boot};
 use futures::StreamExt as _;
 use serde_json::{Value, json};
 
@@ -87,7 +85,7 @@ impl Booted {
 /// 200 `updated` with no live cell, the write lost.
 #[tokio::test]
 async fn an_upload_whose_file_is_deleted_while_it_streams_creates_it() {
-    let booted = boot(common::bare_db().await).await;
+    let booted = boot(crate::common::bare_db().await).await;
     let (status, _) = booted.upload("gone.txt", b"first").await;
     assert_eq!(status, StatusCode::OK);
 
@@ -122,7 +120,7 @@ async fn an_upload_whose_file_is_deleted_while_it_streams_creates_it() {
 #[tokio::test]
 #[ignore = "postgres-only: waits on an uncommitted create"]
 async fn two_first_uploads_of_one_name_both_land() {
-    let booted = boot(common::bare_postgres_db().await).await;
+    let booted = boot(crate::common::bare_postgres_db().await).await;
     let competitor = blake3_of(b"winner");
     let (played, answer, _) = fuz_testing::race!(
         booted.pool.pool(),
@@ -148,7 +146,7 @@ async fn two_first_uploads_of_one_name_both_land() {
 #[tokio::test]
 #[ignore = "postgres-only: waits on an uncommitted delete"]
 async fn an_upload_whose_file_is_deleted_after_its_read_creates_it() {
-    let booted = boot(common::bare_postgres_db().await).await;
+    let booted = boot(crate::common::bare_postgres_db().await).await;
     let (status, _) = booted.upload("gone.txt", b"first").await;
     assert_eq!(status, StatusCode::OK);
     let (played, answer, _) = fuz_testing::race!(
@@ -172,7 +170,7 @@ async fn an_upload_whose_file_is_deleted_after_its_read_creates_it() {
 #[tokio::test]
 #[ignore = "postgres-only: waits on an uncommitted delete"]
 async fn a_delete_that_loses_to_a_concurrent_delete_is_a_miss() {
-    let booted = boot(common::bare_postgres_db().await).await;
+    let booted = boot(crate::common::bare_postgres_db().await).await;
     let (status, _) = booted.upload("once.txt", b"bytes").await;
     assert_eq!(status, StatusCode::OK);
     let (played, response, _) = fuz_testing::race!(
@@ -196,7 +194,7 @@ async fn a_delete_that_loses_to_a_concurrent_delete_is_a_miss() {
 #[tokio::test]
 #[ignore = "postgres-only: a trigger stands in for two lost races"]
 async fn an_upload_that_loses_the_path_twice_answers_409() {
-    let booted = boot(common::bare_postgres_db().await).await;
+    let booted = boot(crate::common::bare_postgres_db().await).await;
     booted
         .pool
         .get()

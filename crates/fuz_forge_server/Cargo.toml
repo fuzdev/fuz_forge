@@ -5,6 +5,7 @@ edition.workspace = true
 license.workspace = true
 publish = false
 description = "Rust backend for fuz_forge — the fuzfd server: JSON-RPC + WebSocket API, git smart-HTTP, and the content-addressed file store"
+autotests = false
 
 [[bin]]
 name = "fuzfd"
@@ -12,6 +13,10 @@ path = "src/main.rs"
 
 [lints]
 workspace = true
+
+[[test]]
+name = "suite"
+path = "tests/main.rs"
 
 [dependencies]
 # Local crates — single-sourced wire validators (repo slug + segment grammar).

@@ -23,12 +23,10 @@
     reason = "test helpers outside `#[test]` fns panic on a failed setup or check"
 )]
 
-mod common;
-
 use std::sync::Arc;
 use std::time::Duration;
 
-use common::bare_postgres_db;
+use crate::common::bare_postgres_db;
 use fuz_forge_server::FuzForgeEnv;
 use fuz_forge_server::broadcasts::methods::FUZ_FORGE_REPO_UPDATED;
 use fuz_forge_server::router::{BuildRouterOptions, BuiltRouter, build_router};

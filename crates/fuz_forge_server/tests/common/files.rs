@@ -1,7 +1,6 @@
 //! A booted forge over a test database, driven in-process, with an admin
 //! holding a session — what the file-store suites send their requests to.
 
-#![allow(dead_code, reason = "each test binary uses only part of this module")]
 #![expect(
     clippy::panic,
     reason = "test helpers outside `#[test]` fns panic on a failed setup or check"

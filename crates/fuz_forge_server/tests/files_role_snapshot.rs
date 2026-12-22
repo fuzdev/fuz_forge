@@ -21,11 +21,9 @@
     reason = "test helpers outside `#[test]` fns panic on a failed setup or check"
 )]
 
-mod common;
-
+use crate::common::files::{Booted, COOKIE_KEYS, body_json, boot};
 use axum::body::{Body, Bytes};
 use axum::http::StatusCode;
-use common::files::{Booted, COOKIE_KEYS, body_json, boot};
 use futures::StreamExt as _;
 use fuz_forge_server::router::FUZ_FORGE_SESSION_COOKIE_NAME;
 use fuz_testing::{
@@ -118,7 +116,7 @@ impl Booted {
 /// 403 `role_revoked`, writes no cell, and leaves the one refusal row.
 #[tokio::test]
 async fn an_upload_across_a_revoke_of_the_admitting_grant_is_refused() {
-    let booted = boot(common::bare_db().await).await;
+    let booted = boot(crate::common::bare_db().await).await;
     let response = booted
         .request("POST", "revoked.txt", booted.body_revoking(booted.grant_id))
         .await;
@@ -141,7 +139,7 @@ async fn an_upload_across_a_revoke_of_the_admitting_grant_is_refused() {
 /// answered 200 when the hash was compared before the transaction.
 #[tokio::test]
 async fn an_unchanged_upload_across_a_revoke_of_the_admitting_grant_is_refused() {
-    let booted = boot(common::bare_db().await).await;
+    let booted = boot(crate::common::bare_db().await).await;
     // the bytes `body_revoking` sends
     let first = booted.request("POST", "same.txt", Body::from("ab")).await;
     assert_eq!(first.status(), StatusCode::OK);
@@ -162,7 +160,7 @@ async fn an_unchanged_upload_across_a_revoke_of_the_admitting_grant_is_refused()
 /// the upload streams refuses the write too, as on the TS twin.
 #[tokio::test]
 async fn an_upload_across_a_revoke_of_another_grant_of_the_acting_actor_is_refused() {
-    let booted = boot(common::bare_db().await).await;
+    let booted = boot(crate::common::bare_db().await).await;
     let other_grant_id = grant_role(&booted.pool, booted.actor_id, OTHER_ROLE).await;
     let response = booted
         .request("POST", "revoked.txt", booted.body_revoking(other_grant_id))
@@ -186,7 +184,7 @@ async fn an_upload_across_a_revoke_of_another_grant_of_the_acting_actor_is_refus
 /// acting is admitted.
 #[tokio::test]
 async fn a_persona_without_admin_is_refused_though_a_sibling_holds_it() {
-    let booted = boot(common::bare_db().await).await;
+    let booted = boot(crate::common::bare_db().await).await;
     let persona_id = seed_extra_actor(&booted.pool, booted.account_id, "persona").await;
     let as_persona = |filename: &str| format!("{filename}?acting={persona_id}");
     let as_admin = |filename: &str| format!("{filename}?acting={}", booted.actor_id);
@@ -222,7 +220,7 @@ async fn a_persona_without_admin_is_refused_though_a_sibling_holds_it() {
 /// commits its cell and leaves no refusal row.
 #[tokio::test]
 async fn an_upload_with_its_grant_standing_commits() {
-    let booted = boot(common::bare_db().await).await;
+    let booted = boot(crate::common::bare_db().await).await;
     let body = futures::stream::iter([
         Ok::<_, std::io::Error>(Bytes::from_static(b"a")),
         Ok(Bytes::from_static(b"b")),
@@ -241,7 +239,7 @@ async fn an_upload_with_its_grant_standing_commits() {
 #[tokio::test]
 #[ignore = "postgres-only: observes a lock wait"]
 async fn a_delete_across_a_revoke_of_the_admitting_grant_is_refused() {
-    let booted = boot(common::bare_postgres_db().await).await;
+    let booted = boot(crate::common::bare_postgres_db().await).await;
     let uploaded = booted
         .request("POST", "kept.txt", Body::from("kept bytes"))
         .await;
@@ -276,7 +274,7 @@ async fn a_delete_across_a_revoke_of_the_admitting_grant_is_refused() {
 /// and delete, as the TS twin's `roles: ['admin']` refuses it.
 #[tokio::test]
 async fn a_scoped_admin_grant_alone_is_refused() {
-    let booted = boot(common::bare_db().await).await;
+    let booted = boot(crate::common::bare_db().await).await;
     let uploaded = booted
         .request("POST", "kept.txt", Body::from("bytes"))
         .await;
@@ -321,7 +319,7 @@ async fn a_scoped_admin_grant_alone_is_refused() {
 /// phase runs ahead of the role gate, and never picks for the caller.
 #[tokio::test]
 async fn an_omitted_acting_on_a_two_actor_account_is_actor_required() {
-    let booted = boot(common::bare_db().await).await;
+    let booted = boot(crate::common::bare_db().await).await;
     let uploaded = booted
         .request("POST", "kept.txt", Body::from("bytes"))
         .await;

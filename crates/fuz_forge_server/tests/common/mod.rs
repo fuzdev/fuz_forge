@@ -1,8 +1,5 @@
 //! Shared setup for `fuz_forge_server`'s database-backed suites.
 //!
-//! Lives under `tests/common/` so Cargo doesn't compile it as its own test
-//! binary — each suite includes it via `mod common;`.
-//!
 //! Each test opens a database of its own through the spine's
 //! `fuz_testing::fresh_test_db`: an in-process pglet server by default, or a
 //! PostgreSQL database created and dropped through `FUZ_TEST_POSTGRES_URL`.
@@ -29,7 +26,6 @@ const BARE_DB: TestingDbOptions<'static> = TestingDbOptions {
 
 /// [`BARE_DB`] over the chain `build_router` runs — a fresh bootstrap of what
 /// `fuzfd` migrates on boot (`MIGRATED_DB.open()`).
-#[allow(dead_code, reason = "each test binary uses only part of this module")]
 pub const MIGRATED_DB: TestingDbOptions<'static> = TestingDbOptions {
     migrations: &fuz_forge_migration_namespaces(),
     ..BARE_DB
@@ -37,14 +33,12 @@ pub const MIGRATED_DB: TestingDbOptions<'static> = TestingDbOptions {
 
 /// A database with nothing in it, for a suite whose `build_router` call runs
 /// the migration chain itself; boot `build_router` over its `url()`.
-#[allow(dead_code, reason = "each test binary uses only part of this module")]
 pub async fn bare_db() -> TestDb {
     assert_bare(fresh_test_db(BARE_DB).await).await
 }
 
 /// [`bare_db`] on PostgreSQL alone, for a test observing what only PostgreSQL
 /// has.
-#[allow(dead_code, reason = "each test binary uses only part of this module")]
 pub async fn bare_postgres_db() -> TestDb {
     assert_bare(fresh_test_db(BARE_DB.postgres_only()).await).await
 }

@@ -10,12 +10,10 @@
 //! `auth_cleanup` suite, `fuz_fact`'s sweeper tests); this pins that the
 //! server's own extra upkeep is the orphan-temp sweeper, beside the cleanup.
 
-mod common;
-
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
-use common::MIGRATED_DB;
+use crate::common::MIGRATED_DB;
 
 use fuz_auth::{
     AuditEmitter, AuditLogEvent, ConnectionCloseTarget, ConnectionCloser,

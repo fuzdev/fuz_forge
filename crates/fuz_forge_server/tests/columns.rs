@@ -10,9 +10,7 @@
 //! `fuz_testing::assert_column_projections`. Twin of the TS
 //! `fuz_forge_api_token_policy_queries.db.test.ts` guard.
 
-mod common;
-
-use common::MIGRATED_DB;
+use crate::common::MIGRATED_DB;
 use fuz_auth::AUTH_COLUMN_PROJECTIONS;
 use fuz_cell::CELL_COLUMN_PROJECTIONS;
 use fuz_db::{ColumnProjections, DB_COLUMN_PROJECTIONS};

@@ -123,12 +123,14 @@ regenerate both, and read the second's diff:
 ```bash
 UPDATE_SCHEMA_READY=1 npx vitest run --project db schema_ready
 UPDATE_SCHEMA_DESCRIPTION=1 FUZ_TEST_POSTGRES_URL=postgres://localhost/postgres \
-  cargo test -p fuz_forge_server --test schema_description -- --ignored
+  cargo test -p fuz_forge_server --test suite schema_description:: -- --ignored
 ```
 
 The `rust` job's Postgres leg names its crates by hand
-(`-p fuz_forge_server`); `xtask`'s `tests/db_suite_lists.rs` holds that list
-to the crates with database tests.
+(`-p fuz_forge_server`); `cargo xtask check-release` holds that list to the
+crates that dev-depend on `fuz_testing`. The crate's integration tests are one
+binary, `suite`: a new file in `tests/` takes a `mod` line in `tests/main.rs`,
+which `check-release` holds too, and one file runs with `--test suite <file>::`.
 
 CI runs the rustdoc doc-link gate too; the command and its pass condition are
 in the root CLAUDE.md § Commands.
