@@ -60,8 +60,9 @@ use fuz_actions::{ActionContext, ActionHandler, ActionSpec};
 use fuz_auth::{AuthSpec, CredentialGate};
 use fuz_http::InputShape;
 use fuz_testing::{
-    create_testing_migration_tracker_action_spec, create_testing_mint_session_action_spec,
-    create_testing_put_fact_action_spec, create_testing_schema_snapshot_action_spec,
+    action_rate_limit_gate_from_vars, create_testing_migration_tracker_action_spec,
+    create_testing_mint_session_action_spec, create_testing_put_fact_action_spec,
+    create_testing_schema_snapshot_action_spec, login_rate_limiter_mode_from_vars,
     require_daemon_token_from_env, testing_action_manifest_factory, testing_spine_run_options,
     testing_standard_specs, truncate_reset_state,
 };
@@ -153,128 +154,6 @@ fn create_testing_await_signal_action_spec() -> ActionSpec {
     )
 }
 
-/// Env var gating the login rate limiters, shared with the TS testing server
-/// and `testing_spine_stub`: `FUZ_LOGIN_RATE_LIMIT_ENABLED` (`fuz_app` spells the
-/// name `LOGIN_RATE_LIMIT_ENABLED_ENV` in
-/// `testing/cross_backend/spine_surface_constants.ts`). One `BackendConfig`
-/// option drives both impls, so no new name is minted here.
-const LOGIN_RATE_LIMIT_ENABLED_ENV: &str = "FUZ_LOGIN_RATE_LIMIT_ENABLED";
-
-/// Env var gating the action rate limiters — `fuz_app`'s
-/// `ACTION_RATE_LIMIT_ENABLED_ENV`, read by the TS testing server and
-/// `testing_spine_stub` too.
-const ACTION_RATE_LIMIT_ENABLED_ENV: &str = "FUZ_ACTION_RATE_LIMIT_ENABLED";
-
-/// Env var replacing every action limiter's `max_attempts` — `fuz_app`'s
-/// `ACTION_RATE_LIMIT_MAX_ATTEMPTS_ENV`, read by the TS testing server and
-/// `testing_spine_stub` too.
-const ACTION_RATE_LIMIT_MAX_ATTEMPTS_ENV: &str = "FUZ_ACTION_RATE_LIMIT_MAX_ATTEMPTS";
-
-/// Read a limiter gate through `fuz_sys::env::parse_stringbool`'s closed set.
-/// Unset is `false`; an unrecognized value is a startup error, never a silent
-/// `false` — the twin of the TS testing server's `EnvStringbool` parse.
-fn parse_gate(name: &str, raw: Option<&str>) -> Result<bool, StartupError> {
-    let Some(raw) = raw else { return Ok(false) };
-    fuz_sys::env::parse_stringbool(raw).map_err(|e| StartupError::Config(format!("{name}: {e}")))
-}
-
-/// The mode a gate selects.
-const fn gate_mode(enabled: bool) -> fuz_auth::RateLimiterMode {
-    if enabled {
-        fuz_auth::RateLimiterMode::Enforced
-    } else {
-        fuz_auth::RateLimiterMode::DisabledForTesting
-    }
-}
-
-/// Pick the auth limiters' (login, signup) mode from the login env gate.
-///
-/// Off by default (`DisabledForTesting`) — the standard cross-process suites
-/// fire hundreds of logins from one host, far past the 5-per-15-min per-IP
-/// budget. The `cross_backend_login_security_*` projects spawn this binary with
-/// the gate on, because the suite they run drives the 429 wire shape and the
-/// `X-Forwarded-For` bucket keying over a real socket, which needs the limiters
-/// **enforced**. Mirrors `testing_spine_stub`'s `enable_login_rate_limit`. Twin
-/// of the TS testing server's `resolve_testing_login_rate_limiter_mode`.
-///
-/// # Errors
-///
-/// [`StartupError::Config`] when the var is set to something outside
-/// `fuz_sys::env::parse_stringbool`'s closed set.
-fn resolve_login_rate_limiter_mode(
-    raw: Option<&str>,
-) -> Result<fuz_auth::RateLimiterMode, StartupError> {
-    let enabled = parse_gate(LOGIN_RATE_LIMIT_ENABLED_ENV, raw)?;
-    if enabled {
-        tracing::info!("login rate limiting enabled (5/15min per-IP, 10/30min per-account)");
-    }
-    Ok(gate_mode(enabled))
-}
-
-/// The action limiters' mode and optional cap, for
-/// [`RunAppOptions::action_rate_limiters`] and
-/// [`RunAppOptions::action_rate_limit_max_attempts`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct ActionRateLimitGate {
-    mode: fuz_auth::RateLimiterMode,
-    max_attempts: Option<u32>,
-}
-
-/// Pick the action limiters' mode and cap from the action env pair.
-///
-/// Off by default, for the same reason as the login gate. On, the forge's
-/// action limiters are built — per-IP, per-account and per-account mutation,
-/// shared by the dispatcher on both transports and the spine's auth spec set —
-/// with the cap replacing each one's `max_attempts` when given, so the action rate-limit cross
-/// suite reaches the throttle in a few calls. A cap is a positive integer
-/// (`raw.trim().parse::<u32>()`, then `> 0`), and one set without the gate is
-/// refused — a cap that silently does nothing would leave a suite asserting a
-/// throttle the binary never built. Mirrors `testing_spine_stub`'s
-/// `parse_action_rate_limit_max_attempts`. Twin of the TS testing server's
-/// `resolve_testing_action_rate_limiters`.
-///
-/// # Errors
-///
-/// [`StartupError::Config`] on an unrecognized gate value, a malformed or
-/// non-positive cap, or a cap without the gate.
-fn resolve_action_rate_limits(
-    enabled_raw: Option<&str>,
-    max_attempts_raw: Option<&str>,
-) -> Result<ActionRateLimitGate, StartupError> {
-    let enabled = parse_gate(ACTION_RATE_LIMIT_ENABLED_ENV, enabled_raw)?;
-    let max_attempts = match max_attempts_raw {
-        None => None,
-        Some(raw) => {
-            let max_attempts = raw
-                .trim()
-                .parse::<u32>()
-                .ok()
-                .filter(|n| *n > 0)
-                .ok_or_else(|| {
-                    StartupError::Config(format!(
-                        "{ACTION_RATE_LIMIT_MAX_ATTEMPTS_ENV}: expected a positive integer, got {raw:?}"
-                    ))
-                })?;
-            if !enabled {
-                return Err(StartupError::Config(format!(
-                    "{ACTION_RATE_LIMIT_MAX_ATTEMPTS_ENV} is set but {ACTION_RATE_LIMIT_ENABLED_ENV} is not"
-                )));
-            }
-            Some(max_attempts)
-        }
-    };
-    if enabled {
-        tracing::info!(
-            max_attempts = ?max_attempts,
-            "action rate limiting enabled (one IP + one account limiter shared by RPC, WS, and the auth families)"
-        );
-    }
-    Ok(ActionRateLimitGate {
-        mode: gate_mode(enabled),
-        max_attempts,
-    })
-}
-
 #[tokio::main]
 async fn main() -> ExitCode {
     // The production binary's strict command line (no arguments serves, as
@@ -356,15 +235,12 @@ async fn main() -> ExitCode {
         Ok(specs)
     });
 
-    let env_var = |name: &str| std::env::var(name).ok();
-    let limits = resolve_login_rate_limiter_mode(env_var(LOGIN_RATE_LIMIT_ENABLED_ENV).as_deref())
-        .and_then(|rate_limiters| {
-            resolve_action_rate_limits(
-                env_var(ACTION_RATE_LIMIT_ENABLED_ENV).as_deref(),
-                env_var(ACTION_RATE_LIMIT_MAX_ATTEMPTS_ENV).as_deref(),
-            )
-            .map(|action| (rate_limiters, action))
-        });
+    let limits = fuz_http::EnvLookup::read_process(|get| {
+        Ok::<_, StartupError>((
+            login_rate_limiter_mode_from_vars(get)?,
+            action_rate_limit_gate_from_vars(get)?,
+        ))
+    });
     let (rate_limiters, action_rate_limits) = match limits {
         Ok(limits) => limits,
         Err(e) => return fuz_sys::cli::report_failure(&e, e.hint(), e.exit_code()),
@@ -377,7 +253,7 @@ async fn main() -> ExitCode {
                 // Twin of the TS testing server's `create_testing_wiring`
                 // resolving fuz_app's `rate_limiters` option to
                 // `'disabled_for_testing'`, except for the login-security cross
-                // project — see `resolve_login_rate_limiter_mode`.
+                // project — see `fuz_testing`'s `rate_limit_gates`.
                 rate_limiters,
                 ..spine.backend
             },
@@ -390,7 +266,7 @@ async fn main() -> ExitCode {
         // `create_testing_action_manifest_action(actions)`.
         final_action_specs_factory: Some(testing_action_manifest_factory()),
         // Twin of the TS testing server's explicit action limiters: off unless
-        // the action gate asks, then capped — see `resolve_action_rate_limits`.
+        // the action gate asks, then capped — see `fuz_testing`'s `rate_limit_gates`.
         action_rate_limiters: action_rate_limits.mode,
         action_rate_limit_max_attempts: action_rate_limits.max_attempts,
     })
@@ -398,72 +274,5 @@ async fn main() -> ExitCode {
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => fuz_sys::cli::report_failure(&e, e.hint(), e.exit_code()),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{ActionRateLimitGate, resolve_action_rate_limits, resolve_login_rate_limiter_mode};
-
-    const ENFORCED: fuz_auth::RateLimiterMode = fuz_auth::RateLimiterMode::Enforced;
-    const DISABLED: fuz_auth::RateLimiterMode = fuz_auth::RateLimiterMode::DisabledForTesting;
-
-    #[test]
-    fn the_login_gate_reads_the_stringbool_set() {
-        assert_eq!(resolve_login_rate_limiter_mode(None).ok(), Some(DISABLED));
-        assert_eq!(
-            resolve_login_rate_limiter_mode(Some("true")).ok(),
-            Some(ENFORCED)
-        );
-        assert_eq!(
-            resolve_login_rate_limiter_mode(Some("off")).ok(),
-            Some(DISABLED)
-        );
-        assert!(resolve_login_rate_limiter_mode(Some("ture")).is_err());
-    }
-
-    #[test]
-    fn the_action_limits_are_off_unless_gated() {
-        let off = ActionRateLimitGate {
-            mode: DISABLED,
-            max_attempts: None,
-        };
-        assert_eq!(resolve_action_rate_limits(None, None).ok(), Some(off));
-        assert_eq!(
-            resolve_action_rate_limits(Some("false"), None).ok(),
-            Some(off)
-        );
-    }
-
-    #[test]
-    fn the_action_gate_enforces_with_an_optional_cap() {
-        assert_eq!(
-            resolve_action_rate_limits(Some("true"), None).ok(),
-            Some(ActionRateLimitGate {
-                mode: ENFORCED,
-                max_attempts: None
-            })
-        );
-        assert_eq!(
-            resolve_action_rate_limits(Some("1"), Some(" 6 ")).ok(),
-            Some(ActionRateLimitGate {
-                mode: ENFORCED,
-                max_attempts: Some(6)
-            })
-        );
-    }
-
-    #[test]
-    fn a_bad_action_pair_refuses_to_start() {
-        // a cap without the gate would do nothing
-        assert!(resolve_action_rate_limits(None, Some("6")).is_err());
-        assert!(resolve_action_rate_limits(Some("false"), Some("6")).is_err());
-        for cap in ["0", "-1", "", "six", "4294967296"] {
-            assert!(
-                resolve_action_rate_limits(Some("true"), Some(cap)).is_err(),
-                "{cap}"
-            );
-        }
-        assert!(resolve_action_rate_limits(Some("enable"), None).is_err());
     }
 }

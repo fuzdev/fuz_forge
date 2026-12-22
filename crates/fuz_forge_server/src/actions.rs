@@ -3,7 +3,7 @@
 //! Composes the fuz_forge-specific `request_response` actions from the TS
 //! handler modules under `src/lib/server/routes/` + `action_specs.ts` into
 //! [`fuz_actions::ActionSpec`] rows for the unified registry. The generic
-//! cell surface (cell CRUD + grants + fields + items + audit) is mounted
+//! cell surface (cell CRUD + grants + fields + members + audit) is mounted
 //! separately from `fuz_cell` in [`crate::router`].
 //!
 //! ## Provisioning/deployment actions OMITTED

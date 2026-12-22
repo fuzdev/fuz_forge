@@ -9,7 +9,7 @@
 //! role-grant on a live actor → `repos/<slug>` cell lookup → per-token
 //! authority gate. On any refusal the caller returns the generic 401
 //! ([`unauthorized_response`]) — no enumeration via distinct error shapes; a
-//! database fault on the way is a 500 instead ([`refusal_response`]).
+//! database fault on the way is a 503 or a 500 instead ([`refusal_response`]).
 //!
 //! Git smart-HTTP is one of the forge's own non-RPC surfaces
 //! (`surface:git_http`), so [`check_repo_capability`] resolves both per-token
@@ -38,7 +38,7 @@ use super::{ForgeRouteState, GitOp};
 /// Build the generic 401 response. Locked-down posture: no enumeration
 /// via body shape, matches `repo_git_auth.ts:git_unauthorized`.
 pub fn unauthorized_response() -> Response {
-    let mut resp = (
+    (
         StatusCode::UNAUTHORIZED,
         [
             (header::CONTENT_TYPE, "text/plain; charset=utf-8"),
@@ -49,9 +49,7 @@ pub fn unauthorized_response() -> Response {
         ],
         "Unauthorized\n",
     )
-        .into_response();
-    *resp.status_mut() = StatusCode::UNAUTHORIZED;
-    resp
+        .into_response()
 }
 
 /// The answer to a failed [`authenticate_git_request`]: the generic 401 for a
@@ -70,12 +68,6 @@ pub fn unauthorized_response() -> Response {
 pub fn refusal_response(err: &FuzForgeError) -> Response {
     if matches!(err, FuzForgeError::Forbidden) {
         return unauthorized_response();
-    }
-    if matches!(err, FuzForgeError::Pool(_)) {
-        return fuz_http::db_unavailable_response_with_source(
-            "forge_git: the auth chain's pool checkout failed",
-            err,
-        );
     }
     fuz_http::internal_error_response_with_source("forge_git: the auth chain's read failed", err)
 }
@@ -187,7 +179,7 @@ fn is_valid_repo_slug(slug: &str) -> bool {
 /// Returns [`FuzForgeError::Forbidden`] for any auth/authz failure, which
 /// [`refusal_response`] answers with the generic 401. Any other variant is a
 /// fault — a pool checkout or query that failed, or no repo storage
-/// configured — and answers a 500: a credential the database could not read
+/// configured — and answers a 503 or a 500: a credential the database could not read
 /// is neither admitted nor refused.
 pub async fn authenticate_git_request(
     state: &ForgeRouteState,

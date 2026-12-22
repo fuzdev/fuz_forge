@@ -5,8 +5,8 @@
 //! It composes:
 //!
 //! - `fuz_auth::account_router` → `/api/account/{status,login,logout,password}`
-//! - `fuz_auth::bootstrap_router` → `/api/account/bootstrap`
-//! - `fuz_auth::signup_router` → `/api/account/signup`
+//! - `fuz_auth::bootstrap_routes::bootstrap_router` → `/api/account/bootstrap`
+//! - `fuz_auth::signup_routes::signup_router` → `/api/account/signup`
 //! - `fuz_actions::create_rpc_router` → `/api/rpc`
 //! - `fuz_actions::register_action_ws` → `/api/ws`
 //! - `fuz_db_admin::db_admin_router` → `/api/db/...` (table browser; the forge
@@ -63,13 +63,6 @@ mod compose;
 
 use compose::compose_full_router;
 
-/// Migration namespace for fuz_forge consumer-supplied DDL.
-///
-/// Splices after `fuz_auth::AUTH_MIGRATIONS_NAMESPACE`; the live
-/// migration list lives in [`crate::migrations`]. Auth runs first
-/// because `fuz_forge_api_token_policy` references `api_token(id)`.
-pub const FUZ_FORGE_MIGRATIONS_NAMESPACE: &str = "fuz_forge";
-
 /// Session cookie name for the forge.
 ///
 /// Diverges from the spine default (`__Host-fuz_session`) to match the TS
@@ -80,8 +73,9 @@ pub const FUZ_FORGE_SESSION_COOKIE_NAME: &str = "__Host-fuz_forge_session";
 
 /// The tables forge's db-admin browser exposes.
 ///
-/// Everything in the forge DB except the credential tables (`account`,
-/// `auth_session`, `api_token`, `bootstrap_lock`), which `fuz_db_admin`'s
+/// Everything in the forge DB except `fact_holder`, not listed here, and the
+/// credential tables (`account`, `auth_session`, `api_token`,
+/// `bootstrap_lock`), which `fuz_db_admin`'s
 /// `NON_BROWSABLE_TABLES` floor refuses regardless. An explicit enumeration,
 /// so a future secret-bearing migration stays unlisted until someone names it
 /// here. Note the listed set is not free of server-only state: `cell` rows
@@ -109,12 +103,6 @@ pub const FUZ_FORGE_BROWSABLE_TABLES: &[&str] = &[
     "fuz_forge_api_token_policy",
 ];
 
-/// Re-export the migration namespace construction for the runner.
-#[must_use]
-pub const fn fuz_forge_migrations_namespace() -> MigrationNamespace {
-    crate::migrations::fuz_forge_migrations_namespace()
-}
-
 /// The full migration chain fuz_forge applies, in order.
 ///
 /// The spine (auth → cell → fact) plus fuz_forge's own
@@ -126,7 +114,7 @@ pub const fn fuz_forge_migration_namespaces() -> [MigrationNamespace; 4] {
         fuz_auth::AUTH_MIGRATIONS,
         fuz_cell::CELL_MIGRATIONS,
         fuz_fact::FACT_MIGRATIONS,
-        fuz_forge_migrations_namespace(),
+        crate::migrations::fuz_forge_migrations_namespace(),
     ]
 }
 

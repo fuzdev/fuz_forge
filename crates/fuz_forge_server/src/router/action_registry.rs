@@ -44,10 +44,10 @@ fn mounted_specs(app: &FuzForgeApp) -> Vec<fuz_actions::ActionSpec> {
     specs.extend(crate::actions::all(app));
 
     // Unified cell surface from the `fuz_cell_actions` spine crate — the full
-    // verb set (CRUD + grant ACL + field + item + audit). Twin-impl with
+    // verb set (CRUD + grant ACL + field + member + audit). Twin-impl with
     // the TS forge's `create_cell_actions` family; repos and the file store
     // are reflected as cells. `build_cell_spec_set` internally concatenates
-    // the grant/field/item/audit verbs, so it's the single mount point —
+    // the grant/field/member/audit verbs, so it's the single mount point —
     // calling the per-domain builders too would double-register (mirrors
     // `testing_spine_stub`).
     //

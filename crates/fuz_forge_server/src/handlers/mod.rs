@@ -45,7 +45,7 @@
 //!
 //! Provisioning/deployment is delegated to the standalone `zap` CLI, so
 //! the run/host/apply observability handlers are gone. The generic cell
-//! surface (cell CRUD + grants + fields + items + audit) lives in the
+//! surface (cell CRUD + grants + fields + members + audit) lives in the
 //! `fuz_cell` spine crate and is mounted directly in [`crate::router`];
 //! repos and the file store are reflected as cells.
 //!

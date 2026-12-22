@@ -34,7 +34,9 @@
 
 use fuz_db::{Migration, MigrationNamespace};
 
-use crate::router::FUZ_FORGE_MIGRATIONS_NAMESPACE;
+/// The namespace of the forge's own migrations, which run last: the token
+/// policy table references `api_token(id)`.
+pub const FUZ_FORGE_MIGRATIONS_NAMESPACE: &str = "fuz_forge";
 
 /// The forge's own initial migration DDL.
 ///

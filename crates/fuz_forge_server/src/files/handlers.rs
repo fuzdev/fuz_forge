@@ -52,18 +52,6 @@ use super::content_type::{
 };
 use super::disk_budget::{check_disk_budget, storage_full_response};
 
-/// Answer a fact-store failure with no route-specific meaning: the store's own
-/// pool checkout failing (`FactError::Pool`) is the spine's flat 503, like
-/// every other checkout failure (the TS twin's `DbCheckoutError`), and
-/// anything else is the logged 500.
-fn fact_store_error_response(context: &str, error: &FactError) -> Response {
-    if matches!(error, FactError::Pool(_)) {
-        db_unavailable_response_with_source(context, error)
-    } else {
-        internal_error_response_with_source(context, error)
-    }
-}
-
 /// The upload route as a `role_snapshot_refused` row names it: `<METHOD>
 /// <path pattern>` in the TS twin's route form (the mount's
 /// `/api/fuz_forge/files` prefix, the catch-all written `:filename{.+}`), as
@@ -467,7 +455,7 @@ pub(super) async fn handle_upload(
             // Mid-stream disk-full (ENOSPC) — the backstop for what the
             // free-space preflight can't catch (chunked uploads, TOCTOU races).
             FactError::StorageFull => storage_full_response(),
-            other => fact_store_error_response("files.upload put_stream", &other),
+            other => internal_error_response_with_source("files.upload put_stream", &other),
         })?;
 
     if outcome.size == 0 {
@@ -616,7 +604,7 @@ pub(super) async fn handle_get(
         .inner()
         .open(&file_data.blake3)
         .await
-        .map_err(|e| fact_store_error_response("files.get fact_store.open", &e))?;
+        .map_err(|e| internal_error_response_with_source("files.get fact_store.open", &e))?;
     let Some(content) = content else {
         return Err(file_not_found());
     };
@@ -825,7 +813,7 @@ mod tests {
     /// the same pool usually fails first.
     #[tokio::test]
     async fn a_fact_store_checkout_failure_answers_the_503() {
-        let response = fact_store_error_response(
+        let response = internal_error_response_with_source(
             "test",
             &FactError::Pool(deadpool_postgres::PoolError::Closed),
         );
@@ -835,7 +823,8 @@ mod tests {
             .expect("a body");
         assert_eq!(&bytes[..], br#"{"error":"service_unavailable"}"#);
 
-        let response = fact_store_error_response("test", &FactError::Internal("x".to_owned()));
+        let response =
+            internal_error_response_with_source("test", &FactError::Internal("x".to_owned()));
         assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
     }
 
