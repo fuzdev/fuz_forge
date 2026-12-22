@@ -38,6 +38,14 @@ export const create_repo_cell_data = (overrides: Partial<RepoCellData> = {}): Re
 	};
 };
 
+/** `create_repo_cell_data` of a repo that has been pushed to, its tip `a…a`. */
+export const create_pushed_repo_cell_data = (overrides: Partial<RepoCellData> = {}): RepoCellData =>
+	create_repo_cell_data({
+		head_sha: 'a'.repeat(40),
+		last_pushed_at: '2026-05-13T00:00:00Z',
+		...overrides
+	});
+
 /** Seed a repo cell at `repos/<slug>` and return its id, which is the id on the wire. */
 export const seed_repo_cell = async (
 	db: Db,

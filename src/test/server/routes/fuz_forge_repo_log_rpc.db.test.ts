@@ -28,29 +28,19 @@ import { expect_logged_error } from '@fuzdev/fuz_app/testing/logged_errors.ts';
 import { ROLE_ADMIN } from '@fuzdev/fuz_app/auth/role_schema.ts';
 import { rpc_call } from '@fuzdev/fuz_app/testing/rpc_helpers.ts';
 import type { TestApp, TestAccount } from '@fuzdev/fuz_app/testing/test_app.ts';
-import { Logger } from '@fuzdev/fuz_util/log.ts';
 
-import { type RepoCellData } from '#lib/fuz_forge/repo/plan_repo.ts';
 import { create_mock_runtime } from '@fuzdev/fuz_app/runtime/mock.ts';
-import { build_rpc_endpoint_specs } from '#lib/server/routes/fuz_forge_route_specs.ts';
 
 import { describe_db } from '../../db_fixture.ts';
-import { create_fuz_forge_test_app } from './fuz_forge_test_helpers.ts';
+import { create_fuz_forge_admin_test_app } from './fuz_forge_test_helpers.ts';
 import {
 	ABSENT_UUID,
 	create_fake_spawn_collect,
-	create_repo_cell_data,
+	create_pushed_repo_cell_data,
 	seed_repo_cell,
 	type SpawnCall,
 	type SpawnResponse
 } from './repo_cell_test_helpers.ts';
-
-const SAMPLE_DATA = (overrides: Partial<RepoCellData> = {}): RepoCellData =>
-	create_repo_cell_data({
-		head_sha: 'a'.repeat(40),
-		last_pushed_at: '2026-05-13T00:00:00Z',
-		...overrides
-	});
 
 const RS = '\x1e';
 const FS = '\x00';
@@ -97,21 +87,8 @@ describe_db('fuz_forge_repo_log', (get_db) => {
 		const fake = create_fake_spawn_collect((call) => fake_response(call));
 		fake_calls = fake.calls;
 
-		const runtime = create_mock_runtime();
-
-		test_app = await create_fuz_forge_test_app(get_db, {
-			rpc_endpoints: (ctx) =>
-				build_rpc_endpoint_specs(ctx, {
-					fuz_forge_deps: {
-						runtime,
-						query_deps: { db: ctx.deps.db },
-						spawn_collect: fake.spawn_collect,
-						seed_from_allow_private_hosts: true,
-						log: new Logger('test')
-					},
-					extra_actions: [],
-					final_actions_factory: null
-				})
+		test_app = await create_fuz_forge_admin_test_app(get_db, {
+			rpc_deps: { runtime: create_mock_runtime(), spawn_collect: fake.spawn_collect }
 		});
 	});
 
@@ -122,7 +99,10 @@ describe_db('fuz_forge_repo_log', (get_db) => {
 	});
 
 	test('returns first page using cell default_branch when ref is omitted', async () => {
-		const id = await seed_repo_cell(get_db(), SAMPLE_DATA({ default_branch: 'trunk' }));
+		const id = await seed_repo_cell(
+			get_db(),
+			create_pushed_repo_cell_data({ default_branch: 'trunk' })
+		);
 		fake_response = () => ({ stdout: fake_log_output(make_records(3)), code: 0 });
 
 		const res = await rpc_call({
@@ -153,7 +133,7 @@ describe_db('fuz_forge_repo_log', (get_db) => {
 	});
 
 	test('sets next_cursor to last commit sha when more pages exist', async () => {
-		const id = await seed_repo_cell(get_db(), SAMPLE_DATA());
+		const id = await seed_repo_cell(get_db(), create_pushed_repo_cell_data());
 		// Limit=2, server fetches 3 → trims to 2, sets cursor to commit #2.
 		fake_response = () => ({ stdout: fake_log_output(make_records(3)), code: 0 });
 
@@ -176,7 +156,7 @@ describe_db('fuz_forge_repo_log', (get_db) => {
 	});
 
 	test('passes <cursor>^ as the rev when cursor is set', async () => {
-		const id = await seed_repo_cell(get_db(), SAMPLE_DATA());
+		const id = await seed_repo_cell(get_db(), create_pushed_repo_cell_data());
 		const cursor = 'b'.repeat(40);
 		fake_response = () => ({ stdout: fake_log_output(make_records(1)), code: 0 });
 
@@ -196,7 +176,7 @@ describe_db('fuz_forge_repo_log', (get_db) => {
 	});
 
 	test('rejects malformed cursors with empty page (no_such_ref)', async () => {
-		const id = await seed_repo_cell(get_db(), SAMPLE_DATA());
+		const id = await seed_repo_cell(get_db(), create_pushed_repo_cell_data());
 		const res = await rpc_call({
 			app: test_app.app,
 			path: '/api/rpc',
@@ -214,7 +194,7 @@ describe_db('fuz_forge_repo_log', (get_db) => {
 	});
 
 	test('forwards --author, --since, and path filters into the argv', async () => {
-		const id = await seed_repo_cell(get_db(), SAMPLE_DATA());
+		const id = await seed_repo_cell(get_db(), create_pushed_repo_cell_data());
 		fake_response = () => ({ stdout: '', code: 0 });
 
 		const res = await rpc_call({
@@ -244,7 +224,7 @@ describe_db('fuz_forge_repo_log', (get_db) => {
 	test('skips the subprocess on first-page request when head_sha is null', async () => {
 		const id = await seed_repo_cell(
 			get_db(),
-			SAMPLE_DATA({ head_sha: null, last_pushed_at: null })
+			create_pushed_repo_cell_data({ head_sha: null, last_pushed_at: null })
 		);
 		const res = await rpc_call({
 			app: test_app.app,
@@ -259,7 +239,7 @@ describe_db('fuz_forge_repo_log', (get_db) => {
 	});
 
 	test('maps unknown-revision stderr to an empty page', async () => {
-		const id = await seed_repo_cell(get_db(), SAMPLE_DATA());
+		const id = await seed_repo_cell(get_db(), create_pushed_repo_cell_data());
 		fake_response = () => ({
 			stdout: '',
 			stderr: "fatal: ambiguous argument 'main': unknown revision\n",
@@ -281,7 +261,7 @@ describe_db('fuz_forge_repo_log', (get_db) => {
 		expect_logged_error(
 			'[fuz_forge_repo_log] subprocess failed for repos/fuzdev/fuz_app: fatal: not a git repository'
 		);
-		const id = await seed_repo_cell(get_db(), SAMPLE_DATA());
+		const id = await seed_repo_cell(get_db(), create_pushed_repo_cell_data());
 		fake_response = () => ({
 			stdout: '',
 			stderr: 'fatal: not a git repository\n',

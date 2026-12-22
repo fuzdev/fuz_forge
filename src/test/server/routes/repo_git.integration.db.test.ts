@@ -30,19 +30,11 @@ import { assert, test, beforeAll, afterAll } from 'vitest';
 import { assert_rejects } from '@fuzdev/fuz_util/testing.ts';
 import { serve, type ServerType } from '@hono/node-server';
 import { ROLE_ADMIN } from '@fuzdev/fuz_app/auth/role_schema.ts';
-import {
-	create_test_app,
-	type TestApp,
-	type TestAccount
-} from '@fuzdev/fuz_app/testing/test_app.ts';
+import type { TestApp, TestAccount } from '@fuzdev/fuz_app/testing/test_app.ts';
 import { create_node_runtime } from '@fuzdev/fuz_app/runtime/node.ts';
-import type { AppServerContext } from '@fuzdev/fuz_app/server/app_server_context.ts';
 import type { Db } from '@fuzdev/fuz_app/db/db.ts';
 import type { QueryDeps } from '@fuzdev/fuz_app/db/query_deps.ts';
-import { Logger } from '@fuzdev/fuz_util/log.ts';
 
-import { FUZ_FORGE_SESSION_COOKIE_NAME } from '#lib/server/routes/account.ts';
-import { create_fuz_forge_app_route_specs } from '#lib/server/routes/fuz_forge_route_specs.ts';
 import { spawn_collect, spawn_streaming } from '#lib/server/subprocess.ts';
 import { init_bare_repo, install_hooks } from '#lib/fuz_forge/repo/storage.ts';
 import { repo_cell_path, type RepoCellData } from '#lib/fuz_forge/repo/plan_repo.ts';
@@ -51,11 +43,7 @@ import { query_cell_get_by_path } from '@fuzdev/fuz_app/db/cell_queries.ts';
 
 import { git } from '../../cross_backend/git_helpers.ts';
 import { describe_db } from '../../db_fixture.ts';
-import {
-	test_file_route_deps,
-	test_audit_sse_deps,
-	test_facts_dir
-} from './fuz_forge_test_helpers.ts';
+import { create_fuz_forge_test_app } from './fuz_forge_test_helpers.ts';
 import { create_repo_cell_data, seed_repo_cell } from './repo_cell_test_helpers.ts';
 
 const SLUG = 'fuzdev/fuz_app';
@@ -97,7 +85,6 @@ interface BootedServer {
 }
 
 const boot_server = async (get_db: () => Db): Promise<BootedServer> => {
-	const log = new Logger('test-repo-git-int', { level: 'off' });
 	const broadcast_calls: Array<unknown> = [];
 
 	// Per-test scoped store so concurrent tests don't collide.
@@ -114,48 +101,17 @@ const boot_server = async (get_db: () => Db): Promise<BootedServer> => {
 		}
 	};
 
-	const create_route_specs = (ctx: AppServerContext) => {
-		const query_deps: QueryDeps = { db: ctx.deps.db };
-		return create_fuz_forge_app_route_specs(ctx, {
-			audit_sse: test_audit_sse_deps(),
-			fuz_forge: {
-				runtime: scoped_runtime,
-				query_deps,
-				seed_from_allow_private_hosts: false,
-				log
-			},
-			files: test_file_route_deps({
-				query_deps,
-				max_upload_bytes: 1024,
-				fact_store: undefined as never
-			}),
-			repo_git: {
-				runtime: scoped_runtime,
-				query_deps,
-				spawn_streaming,
-				log
-			},
+	const test_app = await create_fuz_forge_test_app(get_db, {
+		route_deps: () => ({
+			repo_git: { runtime: scoped_runtime, spawn_streaming },
 			repo_internal: {
-				query_deps,
 				broadcast: {
-					fuz_forge_run_created: async () => undefined,
-					fuz_forge_run_updated: async () => undefined,
-					fuz_forge_repo_updated: async (input: unknown) => {
+					fuz_forge_repo_updated: async (input) => {
 						broadcast_calls.push(input);
 					}
-				} as never,
-				log
-			},
-			version: '0.0.0-test',
-			get_uptime_ms: () => 0,
-			facts_dir: test_facts_dir()
-		});
-	};
-
-	const test_app = await create_test_app({
-		session_cookie_name: FUZ_FORGE_SESSION_COOKIE_NAME,
-		create_route_specs,
-		db: get_db()
+				}
+			}
+		})
 	});
 	const admin = await test_app.create_account({
 		username: 'forge_admin',

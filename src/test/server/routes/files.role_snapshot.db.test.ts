@@ -39,7 +39,8 @@ import type { TestApp } from '@fuzdev/fuz_app/testing/test_app.ts';
 import type { Db } from '@fuzdev/fuz_app/db/db.ts';
 
 import { describe_db, describe_pg } from '../../db_fixture.ts';
-import { build_seamed_files_app, FILES_PATH, type FileSeam } from './files_seams.ts';
+import { build_seamed_files_app, type FileSeam } from './files_seams.ts';
+import { delete_file, FILES_PATH, upload_file } from './files_test_helpers.ts';
 
 const FILE_ROUTE_PATTERN = `${FILES_PATH}/:filename{.+}`;
 
@@ -96,90 +97,54 @@ const refusal_rows = async (
  */
 const OTHER_ROLE = 'participant';
 
-describe_db("file store mutations held to the acting actor's role snapshot", (get_db) => {
-	test('an upload whose admin grant is revoked while it streams is refused 403 role_revoked, no cell', async () => {
-		const db = get_db();
-		const seam: FileSeam = { at: 'put_stream', armed: null };
-		const test_app = await build_seamed_files_app(db, disk_root, seam);
-		const admin = await test_app.create_account({ roles: [ROLE_ADMIN] });
-		const { grant_id, revoke } = await prepare_revoke(db, test_app, admin);
+/**
+ * Upload as an account holding `roles`, revoke its grant of `revoked` once the
+ * bytes are stored, and assert the whole refusal.
+ */
+const assert_upload_refused_across_revoke = async (
+	db: Db,
+	roles: Array<string>,
+	revoked: string
+): Promise<void> => {
+	const seam: FileSeam = { at: 'put_stream', armed: null };
+	const test_app = await build_seamed_files_app(db, disk_root, seam);
+	const admin = await test_app.create_account({ roles });
+	const { grant_id, revoke } = await prepare_revoke(db, test_app, admin, revoked);
 
-		const bytes = new TextEncoder().encode('streamed across a revoke');
-		seam.armed = revoke;
-		const res = await test_app.app.request(`${FILES_PATH}/revoked.txt`, {
-			method: 'POST',
-			headers: admin.create_session_headers({
-				'Content-Type': 'application/octet-stream',
-				'Content-Length': String(bytes.length)
-			}),
-			body: bytes as unknown as BodyInit
-		});
-		assert.isNull(seam.armed, 'the seam fired');
-		const body = await res.json();
-		assert.strictEqual(res.status, 403, JSON.stringify(body));
-		assert.deepStrictEqual(body, { error: ERROR_ROLE_REVOKED });
+	const bytes = new TextEncoder().encode('streamed across a revoke');
+	seam.armed = revoke;
+	const res = await upload_file(test_app, admin, 'revoked.txt', bytes);
+	assert.isNull(seam.armed, 'the seam fired');
+	const body = await res.json();
+	assert.strictEqual(res.status, 403, JSON.stringify(body));
+	assert.deepStrictEqual(body, { error: ERROR_ROLE_REVOKED });
 
-		assert.isNull(
-			await query_cell_get_by_path({ db }, 'files/revoked.txt'),
-			'the cell write rolled back'
-		);
-		assert.deepStrictEqual(await refusal_rows(db), [
-			{
-				outcome: 'failure',
-				account_id: admin.account.id,
-				metadata: {
-					surface: 'route',
-					name: `POST ${FILE_ROUTE_PATTERN}`,
-					revoked_grant_ids: [grant_id]
-				}
+	assert.isNull(
+		await query_cell_get_by_path({ db }, 'files/revoked.txt'),
+		'the cell write rolled back'
+	);
+	assert.deepStrictEqual(await refusal_rows(db), [
+		{
+			outcome: 'failure',
+			account_id: admin.account.id,
+			metadata: {
+				surface: 'route',
+				name: `POST ${FILE_ROUTE_PATTERN}`,
+				revoked_grant_ids: [grant_id]
 			}
-		]);
-	});
+		}
+	]);
+};
 
-	test('an upload across a revoke of a non-admin grant of the acting admin is refused 403 role_revoked', async () => {
+describe_db("file store mutations held to the acting actor's role snapshot", (get_db) => {
+	test('an upload whose admin grant is revoked while it streams is refused 403 role_revoked, no cell', () =>
+		assert_upload_refused_across_revoke(get_db(), [ROLE_ADMIN], ROLE_ADMIN));
+
+	test('an upload across a revoke of a non-admin grant of the acting admin is refused 403 role_revoked', () =>
 		// the snapshot is every grant the acting actor was admitted holding, not
 		// only the `admin` one the role gate read — the Rust twin's
 		// `an_upload_across_a_revoke_of_another_grant_of_the_acting_actor_is_refused`
-		const db = get_db();
-		const seam: FileSeam = { at: 'put_stream', armed: null };
-		const test_app = await build_seamed_files_app(db, disk_root, seam);
-		const admin = await test_app.create_account({ roles: [ROLE_ADMIN] });
-		await db.query(`INSERT INTO role_grant (actor_id, role) VALUES ($1, $2)`, [
-			admin.actor.id,
-			OTHER_ROLE
-		]);
-		const { grant_id, revoke } = await prepare_revoke(db, test_app, admin, OTHER_ROLE);
-
-		const bytes = new TextEncoder().encode('streamed across a revoke');
-		seam.armed = revoke;
-		const res = await test_app.app.request(`${FILES_PATH}/revoked.txt`, {
-			method: 'POST',
-			headers: admin.create_session_headers({
-				'Content-Type': 'application/octet-stream',
-				'Content-Length': String(bytes.length)
-			}),
-			body: bytes as unknown as BodyInit
-		});
-		assert.isNull(seam.armed, 'the seam fired');
-		const body = await res.json();
-		assert.strictEqual(res.status, 403, JSON.stringify(body));
-		assert.deepStrictEqual(body, { error: ERROR_ROLE_REVOKED });
-		assert.isNull(
-			await query_cell_get_by_path({ db }, 'files/revoked.txt'),
-			'the cell write rolled back'
-		);
-		assert.deepStrictEqual(await refusal_rows(db), [
-			{
-				outcome: 'failure',
-				account_id: admin.account.id,
-				metadata: {
-					surface: 'route',
-					name: `POST ${FILE_ROUTE_PATTERN}`,
-					revoked_grant_ids: [grant_id]
-				}
-			}
-		]);
-	});
+		assert_upload_refused_across_revoke(get_db(), [ROLE_ADMIN, OTHER_ROLE], OTHER_ROLE));
 
 	test('a delete whose admin grant is revoked before its write transaction opens is refused 403 role_revoked, the cell kept', async () => {
 		const db = get_db();
@@ -188,22 +153,12 @@ describe_db("file store mutations held to the acting actor's role snapshot", (ge
 		const admin = await test_app.create_account({ roles: [ROLE_ADMIN] });
 
 		const bytes = new TextEncoder().encode('kept across a revoke');
-		const uploaded = await test_app.app.request(`${FILES_PATH}/kept.txt`, {
-			method: 'POST',
-			headers: admin.create_session_headers({
-				'Content-Type': 'application/octet-stream',
-				'Content-Length': String(bytes.length)
-			}),
-			body: bytes as unknown as BodyInit
-		});
+		const uploaded = await upload_file(test_app, admin, 'kept.txt', bytes);
 		assert.strictEqual(uploaded.status, 200);
 
 		const { grant_id, revoke } = await prepare_revoke(db, test_app, admin);
 		seam.armed = revoke;
-		const res = await test_app.app.request(`${FILES_PATH}/kept.txt`, {
-			method: 'DELETE',
-			headers: admin.create_session_headers()
-		});
+		const res = await delete_file(test_app, admin, 'kept.txt');
 		assert.isNull(seam.armed, 'the seam fired');
 		const body = await res.json();
 		assert.strictEqual(res.status, 403, JSON.stringify(body));
@@ -233,17 +188,7 @@ describe_db("file store mutations held to the acting actor's role snapshot", (ge
 		const test_app = await build_seamed_files_app(db, disk_root, seam);
 		const admin = await test_app.create_account({ roles: [ROLE_ADMIN] });
 		const bytes = new TextEncoder().encode('the same bytes twice');
-		const send = (): Promise<Response> =>
-			Promise.resolve(
-				test_app.app.request(`${FILES_PATH}/same.txt`, {
-					method: 'POST',
-					headers: admin.create_session_headers({
-						'Content-Type': 'application/octet-stream',
-						'Content-Length': String(bytes.length)
-					}),
-					body: bytes as unknown as BodyInit
-				})
-			);
+		const send = (): Promise<Response> => upload_file(test_app, admin, 'same.txt', bytes);
 		assert.strictEqual((await send()).status, 200);
 		const before = await query_cell_get_by_path({ db }, 'files/same.txt');
 		assert.ok(before);
@@ -319,22 +264,12 @@ describe_pg('a file delete across a revoke of its role snapshot', (get_db) => {
 		const admin = await test_app.create_account({ roles: [ROLE_ADMIN] });
 
 		const bytes = new TextEncoder().encode('kept across a revoke');
-		const uploaded = await test_app.app.request(`${FILES_PATH}/kept.txt`, {
-			method: 'POST',
-			headers: admin.create_session_headers({
-				'Content-Type': 'application/octet-stream',
-				'Content-Length': String(bytes.length)
-			}),
-			body: bytes as unknown as BodyInit
-		});
+		const uploaded = await upload_file(test_app, admin, 'kept.txt', bytes);
 		assert.strictEqual(uploaded.status, 200);
 
 		const { grant_id, revoke } = await prepare_revoke(db, test_app, admin);
 		seam.armed = revoke;
-		const res = await test_app.app.request(`${FILES_PATH}/kept.txt`, {
-			method: 'DELETE',
-			headers: admin.create_session_headers()
-		});
+		const res = await delete_file(test_app, admin, 'kept.txt');
 		assert.isNull(seam.armed, 'the seam fired');
 		const body = await res.json();
 		assert.strictEqual(res.status, 403, JSON.stringify(body));

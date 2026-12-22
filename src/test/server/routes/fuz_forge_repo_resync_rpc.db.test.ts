@@ -27,19 +27,16 @@ import { expect_logged_error } from '@fuzdev/fuz_app/testing/logged_errors.ts';
 import { ROLE_ADMIN } from '@fuzdev/fuz_app/auth/role_schema.ts';
 import { rpc_call } from '@fuzdev/fuz_app/testing/rpc_helpers.ts';
 import type { TestApp, TestAccount } from '@fuzdev/fuz_app/testing/test_app.ts';
-import { Logger } from '@fuzdev/fuz_util/log.ts';
 
-import { type RepoCellData } from '#lib/fuz_forge/repo/plan_repo.ts';
 import { query_cell_get } from '@fuzdev/fuz_app/db/cell_queries.ts';
 import { create_mock_runtime } from '@fuzdev/fuz_app/runtime/mock.ts';
-import { build_rpc_endpoint_specs } from '#lib/server/routes/fuz_forge_route_specs.ts';
 
 import { describe_db } from '../../db_fixture.ts';
-import { create_fuz_forge_test_app } from './fuz_forge_test_helpers.ts';
+import { create_fuz_forge_admin_test_app } from './fuz_forge_test_helpers.ts';
 import {
 	ABSENT_UUID,
 	create_fake_spawn_collect,
-	create_repo_cell_data,
+	create_pushed_repo_cell_data,
 	read_repo_cell_data,
 	seed_repo_cell,
 	type SpawnCall,
@@ -48,12 +45,6 @@ import {
 
 const SHA_OLD = 'a'.repeat(40);
 const SHA_NEW = 'b'.repeat(40);
-const SAMPLE_DATA = (overrides: Partial<RepoCellData> = {}): RepoCellData =>
-	create_repo_cell_data({
-		head_sha: SHA_OLD,
-		last_pushed_at: '2026-05-13T00:00:00Z',
-		...overrides
-	});
 
 describe_db('fuz_forge_repo_resync', (get_db) => {
 	let test_app: TestApp;
@@ -66,21 +57,8 @@ describe_db('fuz_forge_repo_resync', (get_db) => {
 		const fake = create_fake_spawn_collect((call) => fake_response(call));
 		fake_calls = fake.calls;
 
-		const runtime = create_mock_runtime();
-
-		test_app = await create_fuz_forge_test_app(get_db, {
-			rpc_endpoints: (ctx) =>
-				build_rpc_endpoint_specs(ctx, {
-					fuz_forge_deps: {
-						runtime,
-						query_deps: { db: ctx.deps.db },
-						spawn_collect: fake.spawn_collect,
-						seed_from_allow_private_hosts: true,
-						log: new Logger('test')
-					},
-					extra_actions: [],
-					final_actions_factory: null
-				})
+		test_app = await create_fuz_forge_admin_test_app(get_db, {
+			rpc_deps: { runtime: create_mock_runtime(), spawn_collect: fake.spawn_collect }
 		});
 	});
 
@@ -91,7 +69,7 @@ describe_db('fuz_forge_repo_resync', (get_db) => {
 	});
 
 	test('updates head_sha when on-disk tip differs from cell', async () => {
-		const id = await seed_repo_cell(get_db(), SAMPLE_DATA({ head_sha: SHA_OLD }));
+		const id = await seed_repo_cell(get_db(), create_pushed_repo_cell_data({ head_sha: SHA_OLD }));
 		fake_response = () => ({ stdout: `${SHA_NEW}\n`, code: 0 });
 
 		const res = await rpc_call({
@@ -118,7 +96,7 @@ describe_db('fuz_forge_repo_resync', (get_db) => {
 	});
 
 	test('skips the cell write when head_sha is unchanged', async () => {
-		const id = await seed_repo_cell(get_db(), SAMPLE_DATA({ head_sha: SHA_OLD }));
+		const id = await seed_repo_cell(get_db(), create_pushed_repo_cell_data({ head_sha: SHA_OLD }));
 		// Capture the updated_at before resync so we can verify it didn't move.
 		const before_cell = await query_cell_get({ db: get_db() }, id);
 		const before_updated_at = before_cell?.updated_at;
@@ -142,7 +120,7 @@ describe_db('fuz_forge_repo_resync', (get_db) => {
 	});
 
 	test('writes head_sha=null when the default branch is absent', async () => {
-		const id = await seed_repo_cell(get_db(), SAMPLE_DATA({ head_sha: SHA_OLD }));
+		const id = await seed_repo_cell(get_db(), create_pushed_repo_cell_data({ head_sha: SHA_OLD }));
 		fake_response = () => ({
 			stdout: '',
 			stderr: "fatal: ambiguous argument 'refs/heads/main': unknown revision\n",
@@ -167,7 +145,7 @@ describe_db('fuz_forge_repo_resync', (get_db) => {
 		expect_logged_error(
 			'[fuz_forge_repo_resync] subprocess failed for repos/fuzdev/fuz_app: fatal: not a git repository'
 		);
-		const id = await seed_repo_cell(get_db(), SAMPLE_DATA({ head_sha: SHA_OLD }));
+		const id = await seed_repo_cell(get_db(), create_pushed_repo_cell_data({ head_sha: SHA_OLD }));
 		fake_response = () => ({
 			stdout: '',
 			stderr: 'fatal: not a git repository\n',
@@ -193,7 +171,7 @@ describe_db('fuz_forge_repo_resync', (get_db) => {
 	test('resolves by slug', async () => {
 		const id = await seed_repo_cell(
 			get_db(),
-			SAMPLE_DATA({ slug: 'fuzdev/special', name: 'special', head_sha: SHA_OLD })
+			create_pushed_repo_cell_data({ slug: 'fuzdev/special', name: 'special', head_sha: SHA_OLD })
 		);
 		fake_response = () => ({ stdout: `${SHA_NEW}\n`, code: 0 });
 
@@ -225,7 +203,10 @@ describe_db('fuz_forge_repo_resync', (get_db) => {
 	});
 
 	test('returns 404 when the slug does not match any cell', async () => {
-		await seed_repo_cell(get_db(), SAMPLE_DATA({ slug: 'fuzdev/exists', name: 'exists' }));
+		await seed_repo_cell(
+			get_db(),
+			create_pushed_repo_cell_data({ slug: 'fuzdev/exists', name: 'exists' })
+		);
 		const res = await rpc_call({
 			app: test_app.app,
 			path: '/api/rpc',

@@ -1,9 +1,8 @@
 /**
  * Shared helpers for scoped-token integration tests: inserting a
- * `fuz_forge_api_token_policy` row for a token id (a given policy, the
- * deny-all `{version: 1}` shape, or a raw document that would not survive the
- * schema), keeping the policy row's shape (column names, JSON serialization)
- * in one place.
+ * `fuz_forge_api_token_policy` row for a token id (a given policy, or a raw
+ * document that would not survive the schema), keeping the policy row's shape
+ * (column names, JSON serialization) in one place.
  *
  * A token has **two** per-token authority axes and they are reached
  * differently on purpose: `attach_policy` writes the forge's resource-bound
@@ -18,10 +17,7 @@
 
 import type { Db } from '@fuzdev/fuz_app/db/db.ts';
 
-import {
-	DENY_ALL_POLICY,
-	type FuzForgeTokenPolicy
-} from '#lib/server/fuz_forge_token_policy_schema.ts';
+import type { FuzForgeTokenPolicy } from '#lib/server/fuz_forge_token_policy_schema.ts';
 
 /**
  * Insert a `fuz_forge_api_token_policy` row for `api_token_id` with the
@@ -43,14 +39,6 @@ export const attach_policy = async (
 		[api_token_id, JSON.stringify(policy), policy.version, template]
 	);
 };
-
-/**
- * Convenience: attach a deny-all policy (`{version: 1}` with no
- * `forge`/`files`/`rpc` keys). Allow-only `policy_check` denies every
- * surface; the synthetic deny-all is the standard scoped-token probe.
- */
-export const attach_deny_all_policy = async (db: Db, api_token_id: string): Promise<void> =>
-	attach_policy(db, api_token_id, DENY_ALL_POLICY, 'deny_all');
 
 /**
  * Insert a policy row whose document is **not** validated against

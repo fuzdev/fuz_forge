@@ -25,7 +25,6 @@ import { join } from 'node:path';
 
 import { assert, test, beforeAll, afterAll } from 'vitest';
 import { ROLE_ADMIN } from '@fuzdev/fuz_app/auth/role_schema.ts';
-import type { TestApp, TestAppAccount } from '@fuzdev/fuz_app/testing/test_app.ts';
 import type { Db } from '@fuzdev/fuz_app/db/db.ts';
 import {
 	query_cell_create,
@@ -35,7 +34,8 @@ import {
 import { fact_hash_bytes } from '@fuzdev/fuz_util/fact_hash.ts';
 
 import { describe_db, describe_pg } from '../../db_fixture.ts';
-import { build_seamed_files_app, FILES_PATH, type FileSeam } from './files_seams.ts';
+import { build_seamed_files_app, type FileSeam } from './files_seams.ts';
+import { delete_file, upload_file } from './files_test_helpers.ts';
 
 let disk_root: string;
 
@@ -49,35 +49,6 @@ afterAll(async () => {
 });
 
 const encode = (text: string): Uint8Array => new TextEncoder().encode(text);
-
-const upload = (
-	test_app: TestApp,
-	admin: TestAppAccount,
-	filename: string,
-	bytes: Uint8Array
-): Promise<Response> =>
-	Promise.resolve(
-		test_app.app.request(`${FILES_PATH}/${filename}`, {
-			method: 'POST',
-			headers: admin.create_session_headers({
-				'Content-Type': 'application/octet-stream',
-				'Content-Length': String(bytes.length)
-			}),
-			body: bytes as unknown as BodyInit
-		})
-	);
-
-const delete_file = (
-	test_app: TestApp,
-	admin: TestAppAccount,
-	filename: string
-): Promise<Response> =>
-	Promise.resolve(
-		test_app.app.request(`${FILES_PATH}/${filename}`, {
-			method: 'DELETE',
-			headers: admin.create_session_headers()
-		})
-	);
 
 /** Every cell ever written at `files/<filename>`, live or not. */
 const cells_at = async (
@@ -119,10 +90,13 @@ describe_db('file store writes across a concurrent writer (every driver)', (get_
 		const seam: FileSeam = { at: 'put_stream', armed: null };
 		const test_app = await build_seamed_files_app(db, disk_root, seam);
 		const admin = await test_app.create_account({ roles: [ROLE_ADMIN] });
-		assert.strictEqual((await upload(test_app, admin, 'gone.txt', encode('first'))).status, 200);
+		assert.strictEqual(
+			(await upload_file(test_app, admin, 'gone.txt', encode('first'))).status,
+			200
+		);
 
 		seam.armed = () => delete_on_pool(db, 'gone.txt');
-		const res = await upload(test_app, admin, 'gone.txt', encode('second'));
+		const res = await upload_file(test_app, admin, 'gone.txt', encode('second'));
 		assert.isNull(seam.armed, 'the seam fired');
 		assert.strictEqual(res.status, 200);
 		assert.strictEqual(((await res.json()) as { status: string }).status, 'created');
@@ -143,9 +117,9 @@ describe_pg('file store writes across a concurrent writer (Postgres)', (get_db) 
 		// the first upload reads no cell; then the second runs whole and creates it
 		const raced: { winner: Response | null } = { winner: null };
 		seam.armed = async () => {
-			raced.winner = await upload(test_app, admin, 'both.txt', encode('winner'));
+			raced.winner = await upload_file(test_app, admin, 'both.txt', encode('winner'));
 		};
-		const loser = await upload(test_app, admin, 'both.txt', encode('loser'));
+		const loser = await upload_file(test_app, admin, 'both.txt', encode('loser'));
 		const { winner } = raced;
 		assert.ok(winner, 'the seam fired');
 		assert.strictEqual(winner.status, 200);
@@ -162,11 +136,14 @@ describe_pg('file store writes across a concurrent writer (Postgres)', (get_db) 
 		const seam: FileSeam = { at: 'cell_lookup', armed: null };
 		const test_app = await build_seamed_files_app(db, disk_root, seam);
 		const admin = await test_app.create_account({ roles: [ROLE_ADMIN] });
-		assert.strictEqual((await upload(test_app, admin, 'gone.txt', encode('first'))).status, 200);
+		assert.strictEqual(
+			(await upload_file(test_app, admin, 'gone.txt', encode('first'))).status,
+			200
+		);
 
 		// the read finds the cell; the delete commits; the update matches no row
 		seam.armed = () => delete_on_pool(db, 'gone.txt');
-		const res = await upload(test_app, admin, 'gone.txt', encode('second'));
+		const res = await upload_file(test_app, admin, 'gone.txt', encode('second'));
 		assert.isNull(seam.armed, 'the seam fired');
 		assert.strictEqual(res.status, 200);
 		assert.strictEqual(((await res.json()) as { status: string }).status, 'created');
@@ -193,7 +170,7 @@ describe_pg('file store writes across a concurrent writer (Postgres)', (get_db) 
 				await create_on_pool(db, 'taken.txt', encode('two'));
 			};
 		};
-		const res = await upload(test_app, admin, 'taken.txt', encode('mine'));
+		const res = await upload_file(test_app, admin, 'taken.txt', encode('mine'));
 		assert.isNull(seam.armed, 'both seams fired');
 		assert.strictEqual(res.status, 409);
 		assert.deepStrictEqual(await res.json(), { error: 'cell_path_taken' });
@@ -208,7 +185,10 @@ describe_pg('file store writes across a concurrent writer (Postgres)', (get_db) 
 		const seam: FileSeam = { at: 'cell_lookup', armed: null };
 		const test_app = await build_seamed_files_app(db, disk_root, seam);
 		const admin = await test_app.create_account({ roles: [ROLE_ADMIN] });
-		assert.strictEqual((await upload(test_app, admin, 'once.txt', encode('bytes'))).status, 200);
+		assert.strictEqual(
+			(await upload_file(test_app, admin, 'once.txt', encode('bytes'))).status,
+			200
+		);
 
 		seam.armed = () => delete_on_pool(db, 'once.txt');
 		const res = await delete_file(test_app, admin, 'once.txt');

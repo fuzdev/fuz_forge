@@ -7,6 +7,7 @@
 import { assert, describe, test, vi } from 'vitest';
 
 import type { ShutdownDrainGivenUp } from '@fuzdev/fuz_app/server/shutdown_drain.ts';
+import { create_deferred } from '@fuzdev/fuz_util/async.ts';
 
 import { create_shutdown_handler } from '#lib/server/shutdown_signals.ts';
 
@@ -15,14 +16,8 @@ const DRAINED: ShutdownDrainGivenUp = { requests: 0, audit_writes: 0, upkeep: 0 
 
 /** A step the test settles by hand, recording that it started. */
 const create_step = <T = void>() => {
-	let resolve!: (value: T) => void;
-	let reject!: (error: Error) => void;
-	const promise = new Promise<T>((res, rej) => {
-		resolve = res;
-		reject = rej;
-	});
-	const step = vi.fn(() => promise);
-	return { step, resolve, reject };
+	const { promise, resolve } = create_deferred<T>();
+	return { step: vi.fn(() => promise), resolve };
 };
 
 describe('create_shutdown_handler', () => {

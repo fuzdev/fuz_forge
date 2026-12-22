@@ -53,10 +53,8 @@ import { rpc_call } from '@fuzdev/fuz_app/testing/rpc_helpers.ts';
 import type { TestApp, TestAccount } from '@fuzdev/fuz_app/testing/test_app.ts';
 import { create_node_runtime } from '@fuzdev/fuz_app/runtime/node.ts';
 import { query_cell_get_by_path } from '@fuzdev/fuz_app/db/cell_queries.ts';
-import { Logger } from '@fuzdev/fuz_util/log.ts';
 
 import { repo_cell_path, type RepoCellData } from '#lib/fuz_forge/repo/plan_repo.ts';
-import { build_rpc_endpoint_specs } from '#lib/server/routes/fuz_forge_route_specs.ts';
 import { hash_hook_secret } from '#lib/server/routes/fuz_forge_repo_cell.ts';
 import {
 	REPO_CREATE_ASSEMBLY_TIMED_OUT_MESSAGE,
@@ -71,7 +69,7 @@ import { ISO8601_SECONDS } from '@fuzdev/fuz_app/timestamp.ts';
 import { git } from '../../cross_backend/git_helpers.ts';
 import { describe_db } from '../../db_fixture.ts';
 import { create_upstream_git_server, type UpstreamGitServer } from '../../git_upstream_server.ts';
-import { create_fuz_forge_test_app } from './fuz_forge_test_helpers.ts';
+import { create_fuz_forge_admin_test_app } from './fuz_forge_test_helpers.ts';
 
 describe_db('fuz_forge_repo_create', (get_db) => {
 	let test_app: TestApp;
@@ -97,19 +95,12 @@ describe_db('fuz_forge_repo_create', (get_db) => {
 				name === 'FUZ_FORGE_REPO_STORE_PATH' ? store_root : runtime.env_get(name)
 		};
 
-		test_app = await create_fuz_forge_test_app(get_db, {
-			rpc_endpoints: (ctx) =>
-				build_rpc_endpoint_specs(ctx, {
-					fuz_forge_deps: {
-						runtime: scoped_runtime,
-						query_deps: { db: ctx.deps.db },
-						spawn_collect,
-						seed_from_allow_private_hosts: true,
-						log: new Logger('test', { level: 'off' })
-					},
-					extra_actions: [],
-					final_actions_factory: null
-				})
+		test_app = await create_fuz_forge_admin_test_app(get_db, {
+			rpc_deps: {
+				runtime: scoped_runtime,
+				spawn_collect,
+				seed_from_allow_private_hosts: true
+			}
 		});
 	});
 
@@ -408,24 +399,17 @@ describe_db('fuz_forge_repo_create time budget', (get_db) => {
 			env_get: (name: string) =>
 				name === 'FUZ_FORGE_REPO_STORE_PATH' ? store_root : runtime.env_get(name)
 		};
-		test_app = await create_fuz_forge_test_app(get_db, {
-			rpc_endpoints: (ctx) =>
-				build_rpc_endpoint_specs(ctx, {
-					fuz_forge_deps: {
-						runtime: scoped_runtime,
-						query_deps: { db: ctx.deps.db },
-						spawn_collect: (cmd, args, options) => {
-							timeouts.push(options.timeout_ms);
-							return args.includes(stuck)
-								? Promise.reject(new SpawnTimeoutError(options.timeout_ms))
-								: spawn_collect(cmd, args, options);
-						},
-						seed_from_allow_private_hosts: true,
-						log: new Logger('test', { level: 'off' })
-					},
-					extra_actions: [],
-					final_actions_factory: null
-				})
+		test_app = await create_fuz_forge_admin_test_app(get_db, {
+			rpc_deps: {
+				runtime: scoped_runtime,
+				spawn_collect: (cmd, args, options) => {
+					timeouts.push(options.timeout_ms);
+					return args.includes(stuck)
+						? Promise.reject(new SpawnTimeoutError(options.timeout_ms))
+						: spawn_collect(cmd, args, options);
+				},
+				seed_from_allow_private_hosts: true
+			}
 		});
 		admin = await test_app.create_account({ roles: [ROLE_ADMIN] });
 	});
@@ -540,20 +524,13 @@ describe_db('fuz_forge_repo_create seed_from host policy', (get_db) => {
 			env_get: (name: string) =>
 				name === 'FUZ_FORGE_REPO_STORE_PATH' ? store_root : runtime.env_get(name)
 		};
-		test_app = await create_fuz_forge_test_app(get_db, {
-			rpc_endpoints: (ctx) =>
-				build_rpc_endpoint_specs(ctx, {
-					fuz_forge_deps: {
-						runtime: scoped_runtime,
-						query_deps: { db: ctx.deps.db },
-						spawn_collect,
-						// The shipped default — this is the whole point of the app.
-						seed_from_allow_private_hosts: false,
-						log: new Logger('test', { level: 'off' })
-					},
-					extra_actions: [],
-					final_actions_factory: null
-				})
+		test_app = await create_fuz_forge_admin_test_app(get_db, {
+			rpc_deps: {
+				runtime: scoped_runtime,
+				spawn_collect,
+				// The shipped default — this is the whole point of the app.
+				seed_from_allow_private_hosts: false
+			}
 		});
 	});
 

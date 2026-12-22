@@ -54,8 +54,7 @@ import type { SpawnCollect } from '#lib/server/subprocess.ts';
 import { db_factories, describe_db } from '../../db_fixture.ts';
 import {
 	create_fuz_forge_test_app,
-	test_file_route_deps,
-	test_audit_sse_deps,
+	create_test_route_deps,
 	test_facts_dir,
 	fuz_forge_param_values
 } from './fuz_forge_test_helpers.ts';
@@ -67,34 +66,7 @@ import {
  * so integration tests cover the complete surface.
  */
 const create_fuz_forge_test_route_specs = (ctx: AppServerContext): Array<RouteSpec> =>
-	create_fuz_forge_app_route_specs(ctx, {
-		audit_sse: test_audit_sse_deps(),
-		fuz_forge: {
-			runtime: stub,
-			query_deps: stub,
-			seed_from_allow_private_hosts: false,
-			log: new Logger('test')
-		},
-		files: test_file_route_deps({
-			query_deps: stub,
-			max_upload_bytes: 800 * 1024 * 1024,
-			fact_store: stub
-		}),
-		repo_git: {
-			runtime: stub,
-			query_deps: stub,
-			spawn_streaming: undefined,
-			log: new Logger('test')
-		},
-		repo_internal: {
-			query_deps: stub,
-			broadcast: stub,
-			log: new Logger('test')
-		},
-		version: '',
-		get_uptime_ms: () => 0,
-		facts_dir: test_facts_dir()
-	});
+	create_fuz_forge_app_route_specs(ctx, create_test_route_deps(stub));
 
 /**
  * Route factory for the suites that drive the whole route set to its handlers
@@ -104,40 +76,20 @@ const create_fuz_forge_test_route_specs = (ctx: AppServerContext): Array<RouteSp
  */
 const create_fuz_forge_db_test_route_specs = (ctx: AppServerContext): Array<RouteSpec> => {
 	const query_deps = { db: ctx.deps.db };
-	const log = new Logger('test');
-	return create_fuz_forge_app_route_specs(ctx, {
-		audit_sse: test_audit_sse_deps(),
-		fuz_forge: {
-			runtime: stub,
-			query_deps: stub,
-			seed_from_allow_private_hosts: false,
-			log
-		},
-		files: test_file_route_deps({
-			query_deps,
-			max_upload_bytes: 800 * 1024 * 1024,
-			fact_store: new PgFactStore({
-				deps: query_deps,
-				disk_root: test_facts_dir(),
-				fs: create_node_runtime([]),
-				log
-			})
-		}),
-		repo_git: {
-			runtime: stub,
-			query_deps: stub,
-			spawn_streaming: undefined,
-			log
-		},
-		repo_internal: {
-			query_deps: stub,
-			broadcast: stub,
-			log
-		},
-		version: '',
-		get_uptime_ms: () => 0,
-		facts_dir: test_facts_dir()
-	});
+	return create_fuz_forge_app_route_specs(
+		ctx,
+		create_test_route_deps(stub, {
+			files: {
+				query_deps,
+				fact_store: new PgFactStore({
+					deps: query_deps,
+					disk_root: test_facts_dir(),
+					fs: create_node_runtime([]),
+					log: new Logger('test')
+				})
+			}
+		})
+	);
 };
 
 /**

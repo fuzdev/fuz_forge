@@ -15,7 +15,7 @@ import {
 	type TestApp
 } from '@fuzdev/fuz_app/testing/test_app.ts';
 import type { AppServerContext } from '@fuzdev/fuz_app/server/app_server_context.ts';
-import type { RouteSpec } from '@fuzdev/fuz_app/http/route_spec.ts';
+import type { QueryDeps } from '@fuzdev/fuz_app/db/query_deps.ts';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import type { AuditLogRouteOptions } from '@fuzdev/fuz_app/auth/audit_log_routes.ts';
@@ -25,16 +25,19 @@ import { AsyncSemaphore } from '@fuzdev/fuz_util/async.ts';
 import type { RouteParamValues } from '@fuzdev/fuz_app/testing/schema_generators.ts';
 
 import { FUZ_FORGE_SESSION_COOKIE_NAME } from '#lib/server/routes/account.ts';
-import { FUZ_FORGE_ORIGIN_CARVE_OUTS } from '#lib/server/app_assembly.ts';
 import type { FileRoutesDeps } from '#lib/server/routes/files.ts';
 import {
 	GIT_INFO_REFS_PATH,
 	GIT_RECEIVE_PACK_PATH,
-	GIT_UPLOAD_PACK_PATH
+	GIT_UPLOAD_PACK_PATH,
+	type RepoGitRoutesDeps
 } from '#lib/server/routes/repo_git.ts';
+import type { RepoInternalRoutesDeps } from '#lib/server/routes/repo_internal.ts';
+import type { FuzForgeRoutesDeps } from '#lib/server/routes/fuz_forge_repo_cell.ts';
 import {
 	build_rpc_endpoint_specs,
-	create_fuz_forge_app_route_specs
+	create_fuz_forge_app_route_specs,
+	type FuzForgeAppRouteDeps
 } from '#lib/server/routes/fuz_forge_route_specs.ts';
 
 /**
@@ -79,7 +82,7 @@ export const test_file_route_deps = (
  * `required_scope`. Tests that don't exercise the stream mount it anyway, so
  * every generated surface is the production surface.
  */
-export const test_audit_sse_deps = (): NonNullable<AuditLogRouteOptions['stream']> => {
+const test_audit_sse_deps = (): NonNullable<AuditLogRouteOptions['stream']> => {
 	const { registry, log } = create_stub_audit_sse();
 	return { registry, log };
 };
@@ -95,67 +98,77 @@ export const test_audit_sse_deps = (): NonNullable<AuditLogRouteOptions['stream'
  */
 export const test_facts_dir = (): string => join(tmpdir(), 'fuz_forge-test-facts');
 
-/** Fields callers may override on the fuz_forge test app. */
-export type FuzForgeTestAppOverrides = Partial<
-	Omit<CreateTestAppOptions, 'session_cookie_name' | 'create_route_specs' | 'db'>
->;
+/** What a suite varies of `create_test_route_deps`, field by field. */
+export interface TestRouteDepsOverrides {
+	files?: Partial<FileRoutesDeps>;
+	repo_git?: Partial<RepoGitRoutesDeps>;
+	repo_internal?: Partial<RepoInternalRoutesDeps>;
+	facts_dir?: string;
+}
 
 /**
- * Route factory for fuz_forge-specific tests (real DB queries).
+ * The deps `create_fuz_forge_app_route_specs` takes, closed where a suite says
+ * nothing: a runtime, fact store or broadcast that is reached throws, no git
+ * runs, and an upload is capped at 1 KiB.
  *
- * Passes `query_deps` from the app server's DB so route handlers can
- * execute real SQL against the test Postgres DB.
+ * @param query_deps - the database every route group reads, or a throwing stub
  */
-const create_fuz_forge_db_route_specs = (ctx: AppServerContext): Array<RouteSpec> =>
-	create_fuz_forge_app_route_specs(ctx, {
-		audit_sse: test_audit_sse_deps(),
-		fuz_forge: {
-			runtime: stub,
-			query_deps: { db: ctx.deps.db },
-			// Loopback seeds: the in-process suites that drive `seed_from` point
-			// at a local upstream server, which the default host policy refuses.
-			seed_from_allow_private_hosts: true,
-			log: new Logger('test')
-		},
+export const create_test_route_deps = (
+	query_deps: QueryDeps,
+	overrides: TestRouteDepsOverrides = {}
+): FuzForgeAppRouteDeps => {
+	const log = new Logger('test');
+	return {
 		files: test_file_route_deps({
-			query_deps: { db: ctx.deps.db },
-			max_upload_bytes: 800 * 1024 * 1024,
-			fact_store: stub
+			query_deps,
+			max_upload_bytes: 1024,
+			fact_store: stub,
+			...overrides.files
 		}),
 		repo_git: {
 			runtime: stub,
-			query_deps: { db: ctx.deps.db },
+			query_deps,
 			spawn_streaming: undefined,
-			log: new Logger('test')
+			log,
+			...overrides.repo_git
 		},
-		repo_internal: {
-			query_deps: { db: ctx.deps.db },
-			broadcast: stub,
-			log: new Logger('test')
-		},
+		repo_internal: { query_deps, broadcast: stub, log, ...overrides.repo_internal },
 		version: '0.0.0-test',
 		get_uptime_ms: () => 42,
-		facts_dir: test_facts_dir()
-	});
+		facts_dir: overrides.facts_dir ?? test_facts_dir(),
+		audit_sse: test_audit_sse_deps()
+	};
+};
+
+/** Fields callers may override on the fuz_forge test app. */
+export type FuzForgeTestAppOverrides = Partial<
+	Omit<CreateTestAppOptions, 'session_cookie_name' | 'create_route_specs' | 'db'>
+> & {
+	/** What the REST, git and hook routes run on, over `create_test_route_deps`' defaults. */
+	route_deps?: (ctx: AppServerContext) => TestRouteDepsOverrides;
+};
 
 /**
- * Create a fuz_forge test app bound to the given database.
+ * Create a fuz_forge test app bound to the given database, its routes reading
+ * that database.
  *
- * `session_cookie_name` and `create_route_specs` are pinned to the canonical
- * fuz_forge wiring with real DB query deps — overrides cover roles, password
- * deps, app_options, etc.
+ * The origin check covers every path. A suite that sends an `Origin` to
+ * `/internal/*` passes production's `FUZ_FORGE_ORIGIN_CARVE_OUTS` through
+ * `app_options`.
  */
 export const create_fuz_forge_test_app = (
 	get_db: () => Db,
-	overrides?: FuzForgeTestAppOverrides
+	{ route_deps, ...options }: FuzForgeTestAppOverrides = {}
 ): Promise<TestApp> =>
 	create_test_app({
 		session_cookie_name: FUZ_FORGE_SESSION_COOKIE_NAME,
-		create_route_specs: create_fuz_forge_db_route_specs,
+		create_route_specs: (ctx) =>
+			create_fuz_forge_app_route_specs(
+				ctx,
+				create_test_route_deps({ db: ctx.deps.db }, route_deps?.(ctx))
+			),
 		db: get_db(),
-		...overrides,
-		// production's carve-outs, under whatever else a suite overrides
-		app_options: { origin_carve_outs: [...FUZ_FORGE_ORIGIN_CARVE_OUTS], ...overrides?.app_options }
+		...options
 	});
 
 /**
@@ -165,10 +178,18 @@ export const create_fuz_forge_test_app = (
  * Use for tests that exercise admin-only RPC methods (audit log reads,
  * role grant create/revoke, account listing). Additional accounts created via
  * `test_app.create_account()` default to no roles.
+ *
+ * @param rpc_deps - what the repo actions run on. Left out, a runtime that is
+ *   reached throws, no git runs, and a `seed_from` on a private host is refused.
  */
 export const create_fuz_forge_admin_test_app = (
 	get_db: () => Db,
-	overrides?: FuzForgeTestAppOverrides
+	{
+		rpc_deps,
+		...options
+	}: Omit<FuzForgeTestAppOverrides, 'rpc_endpoints'> & {
+		rpc_deps?: Partial<FuzForgeRoutesDeps>;
+	} = {}
 ): Promise<TestApp> =>
 	create_fuz_forge_test_app(get_db, {
 		rpc_endpoints: (ctx) =>
@@ -176,11 +197,12 @@ export const create_fuz_forge_admin_test_app = (
 				fuz_forge_deps: {
 					runtime: stub,
 					query_deps: { db: ctx.deps.db },
-					seed_from_allow_private_hosts: true,
-					log: new Logger('test')
+					seed_from_allow_private_hosts: false,
+					log: new Logger('test'),
+					...rpc_deps
 				},
 				extra_actions: [],
 				final_actions_factory: null
 			}),
-		...overrides
+		...options
 	});

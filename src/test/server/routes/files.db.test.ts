@@ -27,19 +27,11 @@ import { join } from 'node:path';
 
 import { assert, test, describe, beforeAll, afterAll } from 'vitest';
 import { ROLE_ADMIN } from '@fuzdev/fuz_app/auth/role_schema.ts';
-import {
-	create_test_app,
-	type TestApp,
-	type TestAccount
-} from '@fuzdev/fuz_app/testing/test_app.ts';
+import type { TestApp } from '@fuzdev/fuz_app/testing/test_app.ts';
 import { create_node_runtime } from '@fuzdev/fuz_app/runtime/node.ts';
-import type { AppServerContext } from '@fuzdev/fuz_app/server/app_server_context.ts';
 import { Db } from '@fuzdev/fuz_app/db/db.ts';
-import type { QueryDeps } from '@fuzdev/fuz_app/db/query_deps.ts';
 import { Logger } from '@fuzdev/fuz_util/log.ts';
 
-import { FUZ_FORGE_SESSION_COOKIE_NAME } from '#lib/server/routes/account.ts';
-import { create_fuz_forge_app_route_specs } from '#lib/server/routes/fuz_forge_route_specs.ts';
 import { PgFactStore } from '@fuzdev/fuz_app/db/fact_store.ts';
 import { FactStorageFullError } from '@fuzdev/fuz_app/db/fact_store_errors.ts';
 import { fact_hash_bytes } from '@fuzdev/fuz_util/fact_hash.ts';
@@ -50,7 +42,8 @@ import {
 } from '@fuzdev/fuz_app/db/cell_queries.ts';
 
 import { describe_db } from '../../db_fixture.ts';
-import { test_file_route_deps, test_audit_sse_deps } from './fuz_forge_test_helpers.ts';
+import { delete_file, upload_file } from './files_test_helpers.ts';
+import { create_fuz_forge_test_app } from './fuz_forge_test_helpers.ts';
 
 /** Canonical `cell.path` for a file-store cell — mirrors `files.ts`. */
 const file_cell_path = (filename: string): string => `files/${filename}`;
@@ -69,10 +62,10 @@ afterAll(async () => {
 });
 
 const runtime = create_node_runtime([]);
-const log = new Logger('test-files', { level: 'off' });
+const log = new Logger('test-files');
 
 /** Build a fresh test app with the canonical cell-primary files wiring. */
-const build_test_app = async (
+const build_test_app = (
 	get_db: () => Db,
 	options?: {
 		embedded_threshold?: number;
@@ -83,89 +76,38 @@ const build_test_app = async (
 		/** Set, `put_stream` reads the body's first chunk and throws this, as a store failing mid-stream. */
 		put_stream_error?: () => Error;
 	}
-): Promise<TestApp> => {
-	const create_route_specs = (ctx: AppServerContext) => {
-		const query_deps: QueryDeps = { db: ctx.deps.db };
-		const fact_store = new PgFactStore({
-			deps: query_deps,
-			disk_root,
-			fs: runtime,
-			embedded_threshold: options?.embedded_threshold,
-			log
-		});
-		const put_stream_error = options?.put_stream_error;
-		if (put_stream_error) {
-			fact_store.put_stream = async (stream) => {
-				const reader = stream.getReader();
-				await reader.read();
-				await reader.cancel();
-				throw put_stream_error();
+): Promise<TestApp> =>
+	create_fuz_forge_test_app(get_db, {
+		route_deps: ({ deps: { db } }) => {
+			const fact_store = new PgFactStore({
+				deps: { db },
+				disk_root,
+				fs: runtime,
+				embedded_threshold: options?.embedded_threshold,
+				log
+			});
+			const put_stream_error = options?.put_stream_error;
+			if (put_stream_error) {
+				fact_store.put_stream = async (stream) => {
+					const reader = stream.getReader();
+					await reader.read();
+					await reader.cancel();
+					throw put_stream_error();
+				};
+			}
+			return {
+				files: {
+					max_upload_bytes: options?.max_upload_bytes ?? 16 * 1024 * 1024,
+					fact_store,
+					...(options?.free_space_margin_bytes === undefined
+						? null
+						: { disk_root, free_space_margin_bytes: options.free_space_margin_bytes })
+				},
+				// The suite's real fact-store root, so an external fact seeded through
+				// the file store is streamable through the fact-serving routes too.
+				facts_dir: disk_root
 			};
 		}
-		return create_fuz_forge_app_route_specs(ctx, {
-			audit_sse: test_audit_sse_deps(),
-			fuz_forge: {
-				runtime,
-				query_deps,
-				seed_from_allow_private_hosts: false,
-				log
-			},
-			files: test_file_route_deps({
-				query_deps,
-				max_upload_bytes: options?.max_upload_bytes ?? 16 * 1024 * 1024,
-				fact_store,
-				...(options?.free_space_margin_bytes === undefined
-					? null
-					: { disk_root, free_space_margin_bytes: options.free_space_margin_bytes })
-			}),
-			repo_git: { runtime, query_deps, spawn_streaming: undefined, log },
-			repo_internal: {
-				query_deps,
-				broadcast: {
-					fuz_forge_run_created: async () => undefined,
-					fuz_forge_run_updated: async () => undefined,
-					fuz_forge_repo_updated: async () => undefined
-				} as never,
-				log
-			},
-			version: '0.0.0-test',
-			get_uptime_ms: () => 0,
-			// The suite's real fact-store root, so an external fact seeded through
-			// the file store is streamable through the fact-serving routes too.
-			facts_dir: disk_root
-		});
-	};
-
-	return create_test_app({
-		session_cookie_name: FUZ_FORGE_SESSION_COOKIE_NAME,
-		create_route_specs,
-		db: get_db()
-	});
-};
-
-const upload = async (
-	test_app: TestApp,
-	admin: TestAccount,
-	filename: string,
-	bytes: Uint8Array
-): Promise<Response> =>
-	test_app.app.request(`/api/fuz_forge/files/${filename}`, {
-		method: 'POST',
-		headers: admin.create_session_headers({
-			'Content-Type': 'application/octet-stream',
-			'Content-Length': String(bytes.length)
-		}),
-		body: bytes as unknown as BodyInit
-	});
-
-const delete_file = async (
-	test_app: TestApp,
-	admin: TestAccount,
-	filename: string
-): Promise<Response> =>
-	test_app.app.request(`/api/fuz_forge/files/${filename}`, {
-		method: 'DELETE',
-		headers: admin.create_session_headers()
 	});
 
 describe_db('files routes (cell-primary)', (get_db) => {
@@ -181,7 +123,7 @@ describe_db('files routes (cell-primary)', (get_db) => {
 
 			const filename = 'no-room.txt';
 			const bytes = new TextEncoder().encode('more than the margin leaves');
-			const res = await upload(test_app, admin, filename, bytes);
+			const res = await upload_file(test_app, admin, filename, bytes);
 			assert.strictEqual(res.status, 507);
 			assert.deepStrictEqual(await res.json(), { error: 'storage_full' });
 			assert.strictEqual(res.headers.get('connection'), 'close', 'the unread body closes');
@@ -202,7 +144,7 @@ describe_db('files routes (cell-primary)', (get_db) => {
 			const test_app = await build_test_app(get_db, { free_space_margin_bytes: 0 });
 			const admin = await test_app.create_account({ roles: [ROLE_ADMIN] });
 			const bytes = new TextEncoder().encode('fits');
-			const res = await upload(test_app, admin, 'room.txt', bytes);
+			const res = await upload_file(test_app, admin, 'room.txt', bytes);
 			assert.strictEqual(res.status, 200);
 		});
 
@@ -258,7 +200,7 @@ describe_db('files routes (cell-primary)', (get_db) => {
 					put_stream_error: () => new FactStorageFullError()
 				});
 				const admin = await test_app.create_account({ roles: [ROLE_ADMIN] });
-				const res = await upload(test_app, admin, 'disk-full.bin', new Uint8Array(64));
+				const res = await upload_file(test_app, admin, 'disk-full.bin', new Uint8Array(64));
 				assert.strictEqual(res.status, 507);
 				assert.deepStrictEqual(await res.json(), { error: 'storage_full' });
 				assert.strictEqual(res.headers.get('connection'), 'close');
@@ -267,7 +209,7 @@ describe_db('files routes (cell-primary)', (get_db) => {
 			test('an upload under the cap keeps the connection', async () => {
 				const test_app = await build_test_app(get_db, { max_upload_bytes: MAX_UPLOAD_BYTES_SMALL });
 				const admin = await test_app.create_account({ roles: [ROLE_ADMIN] });
-				const res = await upload(test_app, admin, 'small.bin', new Uint8Array([1, 2, 3]));
+				const res = await upload_file(test_app, admin, 'small.bin', new Uint8Array([1, 2, 3]));
 				assert.strictEqual(res.status, 200);
 				assert.isNull(res.headers.get('connection'));
 			});
@@ -279,7 +221,7 @@ describe_db('files routes (cell-primary)', (get_db) => {
 
 			const filename = 'happy-path.txt';
 			const bytes = new TextEncoder().encode('hello fact store');
-			const res = await upload(test_app, admin, filename, bytes);
+			const res = await upload_file(test_app, admin, filename, bytes);
 			assert.strictEqual(res.status, 200);
 			const body = (await res.json()) as Record<string, unknown>;
 			assert.strictEqual(body.filename, filename);
@@ -337,13 +279,13 @@ describe_db('files routes (cell-primary)', (get_db) => {
 					)
 				).map((row) => row.actor_id);
 
-			const first = await upload(test_app, first_admin, filename, bytes);
+			const first = await upload_file(test_app, first_admin, filename, bytes);
 			assert.strictEqual(first.status, 200);
 			assert.deepStrictEqual(await query_holders(), [first_admin.actor.id]);
 
 			// identical bytes from another admin: the fact dedups and the cell write
 			// is skipped (`unchanged`), but the second uploader still holds them
-			const second = await upload(test_app, second_admin, filename, bytes);
+			const second = await upload_file(test_app, second_admin, filename, bytes);
 			assert.strictEqual(second.status, 200);
 			assert.strictEqual(((await second.json()) as Record<string, unknown>).status, 'unchanged');
 			assert.deepStrictEqual(
@@ -358,11 +300,11 @@ describe_db('files routes (cell-primary)', (get_db) => {
 
 			const filename = 'same-bytes.txt';
 			const bytes = new TextEncoder().encode('idempotent payload');
-			const first = await upload(test_app, admin, filename, bytes);
+			const first = await upload_file(test_app, admin, filename, bytes);
 			assert.strictEqual(first.status, 200);
 			assert.strictEqual(((await first.json()) as Record<string, unknown>).status, 'created');
 
-			const second = await upload(test_app, admin, filename, bytes);
+			const second = await upload_file(test_app, admin, filename, bytes);
 			assert.strictEqual(second.status, 200);
 			assert.strictEqual(((await second.json()) as Record<string, unknown>).status, 'unchanged');
 
@@ -384,10 +326,10 @@ describe_db('files routes (cell-primary)', (get_db) => {
 			const first_bytes = new TextEncoder().encode('version one');
 			const second_bytes = new TextEncoder().encode('version two — different');
 
-			await upload(test_app, admin, filename, first_bytes);
+			await upload_file(test_app, admin, filename, first_bytes);
 			const first_hash = fact_hash_bytes(first_bytes);
 
-			const second = await upload(test_app, admin, filename, second_bytes);
+			const second = await upload_file(test_app, admin, filename, second_bytes);
 			assert.strictEqual(second.status, 200);
 			assert.strictEqual(((await second.json()) as Record<string, unknown>).status, 'updated');
 
@@ -418,7 +360,7 @@ describe_db('files routes (cell-primary)', (get_db) => {
 
 			const filename = 'oversize.bin';
 			const bytes = new TextEncoder().encode('this is well over eight bytes');
-			const res = await upload(test_app, admin, filename, bytes);
+			const res = await upload_file(test_app, admin, filename, bytes);
 			assert.strictEqual(res.status, 200);
 
 			const expected_hash = fact_hash_bytes(bytes);
@@ -444,7 +386,7 @@ describe_db('files routes (cell-primary)', (get_db) => {
 
 			const filename = 'download.txt';
 			const bytes = new TextEncoder().encode('download me');
-			await upload(test_app, admin, filename, bytes);
+			await upload_file(test_app, admin, filename, bytes);
 
 			const res = await test_app.app.request(`/api/fuz_forge/files/${filename}`, {
 				method: 'GET',
@@ -474,7 +416,7 @@ describe_db('files routes (cell-primary)', (get_db) => {
 			const admin = await test_app.create_account({ roles: [ROLE_ADMIN] });
 			const filename = 'tool.tar.xz';
 			const bytes = new TextEncoder().encode('tool bytes');
-			await upload(test_app, admin, filename, bytes);
+			await upload_file(test_app, admin, filename, bytes);
 
 			const res = await test_app.app.request(`/api/fuz_forge/files/${filename}?meta`, {
 				method: 'GET',
@@ -494,7 +436,7 @@ describe_db('files routes (cell-primary)', (get_db) => {
 
 			const filename = 'to-delete.txt';
 			const bytes = new TextEncoder().encode('byte payload destined for deletion');
-			await upload(test_app, admin, filename, bytes);
+			await upload_file(test_app, admin, filename, bytes);
 
 			const res = await delete_file(test_app, admin, filename);
 			assert.strictEqual(res.status, 200);
@@ -525,11 +467,11 @@ describe_db('files routes (cell-primary)', (get_db) => {
 
 			const filename = 'reuploaded.txt';
 			const bytes_a = new TextEncoder().encode('round one');
-			await upload(test_app, admin, filename, bytes_a);
+			await upload_file(test_app, admin, filename, bytes_a);
 			await delete_file(test_app, admin, filename);
 
 			const bytes_b = new TextEncoder().encode('round two — fresh start');
-			const res = await upload(test_app, admin, filename, bytes_b);
+			const res = await upload_file(test_app, admin, filename, bytes_b);
 			assert.strictEqual(res.status, 200);
 			assert.strictEqual(((await res.json()) as Record<string, unknown>).status, 'created');
 
@@ -555,14 +497,14 @@ describe_db('files routes (cell-primary)', (get_db) => {
 			// Pre-condition: no file cells yet.
 			assert.deepStrictEqual(await query_cell_list_by_kind({ db: get_db() }, 'file'), []);
 
-			await upload(test_app, admin, 'first.txt', new TextEncoder().encode('first'));
+			await upload_file(test_app, admin, 'first.txt', new TextEncoder().encode('first'));
 			const first_cell = await query_cell_get_by_path(
 				{ db: get_db() },
 				file_cell_path('first.txt')
 			);
 			assert.ok(first_cell);
 
-			await upload(test_app, admin, 'second.txt', new TextEncoder().encode('second'));
+			await upload_file(test_app, admin, 'second.txt', new TextEncoder().encode('second'));
 			const second_cell = await query_cell_get_by_path(
 				{ db: get_db() },
 				file_cell_path('second.txt')
@@ -587,7 +529,7 @@ describe_db('files routes (cell-primary)', (get_db) => {
 			const filename = 'tools/zap/0.1.0/zap-0.1.0-x86_64-unknown-linux-gnu.tar.gz';
 			const bytes = new TextEncoder().encode('zap release tarball bytes');
 
-			const up = await upload(test_app, admin, filename, bytes);
+			const up = await upload_file(test_app, admin, filename, bytes);
 			assert.strictEqual(up.status, 200);
 			assert.strictEqual(((await up.json()) as Record<string, unknown>).filename, filename);
 
@@ -640,7 +582,7 @@ describe_db('files routes (cell-primary)', (get_db) => {
 			test(`POST ${JSON.stringify(bad)} → 400 invalid_route_params`, async () => {
 				const test_app = await build_test_app(get_db);
 				const admin = await test_app.create_account({ roles: [ROLE_ADMIN] });
-				const res = await upload(test_app, admin, bad, new TextEncoder().encode('x'));
+				const res = await upload_file(test_app, admin, bad, new TextEncoder().encode('x'));
 				assert.strictEqual(res.status, 400, `expected 400 for ${bad}`);
 				assert.strictEqual(
 					((await res.json()) as Record<string, unknown>).error,

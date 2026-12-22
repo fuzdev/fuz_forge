@@ -34,16 +34,14 @@ import { expect_logged_error } from '@fuzdev/fuz_app/testing/logged_errors.ts';
 import { ROLE_ADMIN } from '@fuzdev/fuz_app/auth/role_schema.ts';
 import { rpc_call } from '@fuzdev/fuz_app/testing/rpc_helpers.ts';
 import type { TestApp, TestAccount } from '@fuzdev/fuz_app/testing/test_app.ts';
-import { Logger } from '@fuzdev/fuz_util/log.ts';
 
 import { HOOK_WRITE_TIMEOUT_MS } from '#lib/fuz_forge/repo/storage.ts';
 import { type RepoCellData } from '#lib/fuz_forge/repo/plan_repo.ts';
 import { create_mock_runtime, type MockRuntime } from '@fuzdev/fuz_app/runtime/mock.ts';
-import { build_rpc_endpoint_specs } from '#lib/server/routes/fuz_forge_route_specs.ts';
 import { hash_hook_secret } from '#lib/server/routes/fuz_forge_repo_cell.ts';
 
 import { describe_db } from '../../db_fixture.ts';
-import { create_fuz_forge_test_app } from './fuz_forge_test_helpers.ts';
+import { create_fuz_forge_admin_test_app } from './fuz_forge_test_helpers.ts';
 import {
 	ABSENT_UUID,
 	create_repo_cell_data,
@@ -101,32 +99,24 @@ describe_db('fuz_forge_repo_rotate_secret', (get_db) => {
 		};
 		inject_write_fault = null;
 
-		test_app = await create_fuz_forge_test_app(get_db, {
-			rpc_endpoints: (ctx) =>
-				build_rpc_endpoint_specs(ctx, {
-					fuz_forge_deps: {
-						runtime,
-						query_deps: { db: ctx.deps.db },
-						// `install_hooks`' `chmod 0700` goes through the forge's own
-						// `SpawnCollect` (explicit env, no stdin), so the fake records
-						// the calls here.
-						spawn_collect: async (cmd, args, options) => {
-							spawn_calls.push({ cmd, args: [...args], timeout_ms: options.timeout_ms });
-							// Long enough that a shared budget visibly shrinks.
-							await new Promise((resolve) => setTimeout(resolve, 5));
-							return {
-								success: true,
-								code: 0,
-								stdout: new Uint8Array(),
-								stderr: new Uint8Array()
-							};
-						},
-						seed_from_allow_private_hosts: true,
-						log: new Logger('test')
-					},
-					extra_actions: [],
-					final_actions_factory: null
-				})
+		test_app = await create_fuz_forge_admin_test_app(get_db, {
+			rpc_deps: {
+				runtime,
+				// `install_hooks`' `chmod 0700` goes through the forge's own
+				// `SpawnCollect` (explicit env, no stdin), so the fake records
+				// the calls here.
+				spawn_collect: async (cmd, args, options) => {
+					spawn_calls.push({ cmd, args: [...args], timeout_ms: options.timeout_ms });
+					// Long enough that a shared budget visibly shrinks.
+					await new Promise((resolve) => setTimeout(resolve, 5));
+					return {
+						success: true,
+						code: 0,
+						stdout: new Uint8Array(),
+						stderr: new Uint8Array()
+					};
+				}
+			}
 		});
 	});
 

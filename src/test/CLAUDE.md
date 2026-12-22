@@ -458,9 +458,8 @@ over the wire, or why there is none.
 | `server/routes/repo_git.auth.db.test.ts` | the git admin gate refusing an admin whose granting actor is soft-deleted | a soft-deleted granting actor, which has no wire spelling | `crates/fuz_forge_server/tests/repo_git_auth.rs`, run in `cargo test` on pglet (§ Running) |
 | `server/routes/repo_git.cgi_head.db.test.ts` | the CGI-head parser's 502 when the subprocess closes before the `\r\n\r\n` separator or overruns the head cap | an injected misbehaving `spawn_streaming` | hand-duplicated twin tables against `forge_git::cgi::tests` — status-line parsing, lone-`CR` framing, the CGI env key set |
 | `server/routes/repo_internal.db.test.ts` | partial and type-corrupt repo cells → 401 on both internal routes | a type-corrupt cell, same reason | the two narrows, unit-pinned: `internal_routes::tests::cell_without_default_branch_does_not_narrow` and `handlers::repo_write::tests::mutation_narrow_rejects_a_wrong_typed_optional` |
-| `server/routes/files.scoped_token.db.test.ts` | the `fuz_forge_api_token_policy` gates over the file-store routes — read, write, deny-all, an unreadable row — and the flat spine-scope denial for a narrowed token with no policy row | the route-level layer (below), TS-only — Rust covers these gates only over the wire | `cross_backend/files_scoped_token.cross.test.ts` and `cross_backend/consumer_surface_scoped_token.cross.test.ts` |
+| `server/routes/files.scoped_token.db.test.ts` | the `fuz_forge_api_token_policy` gates over the file-store routes — read, write, deny-all (a missing file refused as a stored one is), an unreadable row — and the flat spine-scope denial for a narrowed token with no policy row | the route-level layer (below), TS-only — Rust covers these gates only over the wire | `cross_backend/files_scoped_token.cross.test.ts` and `cross_backend/consumer_surface_scoped_token.cross.test.ts` |
 | `server/routes/repo_git.scoped_token.db.test.ts` | the same policy layer over git smart-HTTP: `forge_push` / `forge_pull` per-repo capabilities, the advertise's `?service=` match, the wildcard, deny-all | the route-level layer, TS-only — `forge_git/auth.rs`'s unit tests cover the slug grammar, not the policy gate | none: no suite drives git with a policy token, so `check_repo_capability`'s `policy_check` half is unpinned on Rust — the cross git case mints via fuz_app's `mint_narrowed_api_token`, which writes no policy row, so it reaches only the scope gate |
-| `server/routes/scoped_token_deny_all_coverage.db.test.ts` | a deny-all policy is refused at **every** protected file-store REST surface — the family enumerated, not sampled — except `list`, which filters to the empty readable set (a spine-scope token with no policy row refuses it instead) | the route-level layer, TS-only | `cross_backend/files_scoped_token.cross.test.ts` § rpc_subset; the Rust mount has no family-wide guard |
 
 **Three layers, three questions.** The censuses ask *was the question asked*,
 the (policy, scope) unit suites *does the rule answer correctly*, the
@@ -649,12 +648,22 @@ test('derived updates', () => {
 
 ## Route / RPC Integration Tests
 
-- `server/routes/fuz_forge_test_helpers.ts` — the test-app factories: wraps
-  `create_test_app` with `FUZ_FORGE_SESSION_COOKIE_NAME` and the forge's route/RPC
-  factories.
+- `server/routes/fuz_forge_test_helpers.ts` — the test-app factories, over
+  `create_test_app`. `create_fuz_forge_test_app` mounts the routes and
+  `create_fuz_forge_admin_test_app` the RPC endpoint too. A suite passes only
+  what it varies: `route_deps` over `create_test_route_deps`' defaults, and
+  `rpc_deps` for the repo actions. The defaults are closed (a throwing runtime,
+  fact store and broadcast, no git, a 1 KiB upload cap, no origin carve-out, no
+  private-host seeds) but for the disk: no free-space check, and no limit on
+  uploads at once. A suite that needs one open says so. Keep them that way: a looser default would weaken every suite that says nothing.
+- `server/routes/files_test_helpers.ts` — an upload and a delete on an account's
+  session; `server/routes/files_seams.ts` is the file store's app with a seam
+  for a concurrent write.
+- `server/routes/repo_git_test_helpers.ts` — the git runtime and the two requests
+  a git client sends.
 - `server/routes/repo_cell_test_helpers.ts` — a repo cell seeded straight into the
   database, and a fake `spawn_collect` standing in for `git`.
-- `server/routes/scoped_token_helpers.ts` — scoped-token coverage.
+- `server/routes/scoped_token_helpers.ts` — token-policy rows.
 - `server/routes/auth_attack_surface_helpers.ts` — the attack-surface suites'
   app-surface spec. Also read by the token-surface census and the cross spine
   suites (`spine_suites.cross.test.ts`), and correctly stays put: the spec
@@ -669,7 +678,8 @@ test('derived updates', () => {
   timestamp assertion (`assert_iso8601_seconds`). Only `cross_backend/` reads
   `scoped_token_mint.ts` and `rpc_helpers.ts` (the bare `rpc_helpers` basename also names an upstream
   `@fuzdev/fuz_app/testing` module, which many suites read); `git_helpers.ts`
-  also supplies the `git` runner `git_upstream_server.ts` builds with.
+  also supplies the `git` runner `git_upstream_server.ts` builds with and the
+  `basic_header` the in-process git suites authenticate with.
 - `git_upstream_server.ts` sits at the test root: a git origin standing in for
   the world outside the forge is a domain fixture no single test domain owns,
   not a cross-suite helper.

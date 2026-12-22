@@ -131,10 +131,11 @@ writes no forge policy row.
       per-recipient filter, so scoped tokens are HTTP-only. Session
       cookies and unscoped bearer tokens still upgrade
 - [ ] Deny-all policy (`{version: 1}`, no `forge`/`files`/`rpc` keys)
-      rejects every protected forge REST route. Covered by
-      `src/test/server/routes/scoped_token_deny_all_coverage.db.test.ts`
-      as a discipline guard against new check sites forgetting to
-      consult the policy
+      refuses file upload, `?meta`, download and delete with 403, the same
+      for a file that exists and one that doesn't, and lists no files; git
+      smart-HTTP answers its generic 401 to push and pull. Covered by the
+      deny-all cases of
+      `src/test/server/routes/{files,repo_git}.scoped_token.db.test.ts`
 - [ ] The stored document's grammar is exact on both backends: `version` is
       the literal `1` (a `{version: 2}` row is a future grammar, not a
       version-1 policy), and each per-id grant value is `true` or the empty

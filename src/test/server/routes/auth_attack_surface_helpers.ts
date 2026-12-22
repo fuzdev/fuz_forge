@@ -14,7 +14,6 @@ import { resolve_fixture_path } from '@fuzdev/fuz_app/testing/assertions.ts';
 import { parse_allowed_origins } from '@fuzdev/fuz_app/http/origin.ts';
 import { ConnectionRegistry } from '@fuzdev/fuz_app/actions/connection_registry.ts';
 import { Logger } from '@fuzdev/fuz_util/log.ts';
-import { AsyncSemaphore } from '@fuzdev/fuz_util/async.ts';
 
 import { FUZ_FORGE_SESSION_COOKIE_NAME } from '#lib/server/routes/account.ts';
 import {
@@ -27,9 +26,9 @@ import {
 	create_fuz_forge_app_route_specs
 } from '#lib/server/routes/fuz_forge_route_specs.ts';
 
-import { test_audit_sse_deps, test_facts_dir } from './fuz_forge_test_helpers.ts';
+import { create_test_route_deps } from './fuz_forge_test_helpers.ts';
 
-/** Stub fuz_forge route deps shared by route and surface generation. */
+/** Stub deps of the repo actions on `/api/rpc`. */
 const fuz_forge_stub_deps = {
 	runtime: stub,
 	query_deps: stub,
@@ -40,14 +39,9 @@ const fuz_forge_stub_deps = {
 };
 
 /**
- * fuz_forge SSE event specs.
- *
- * Kept empty during the WebSocket migration — `/api/fuz_forge/subscribe` and
- * `/api/fuz_forge/apply` SSE routes were removed; the remaining notification
- * schemas (`fuz_forge_run_created`, `fuz_forge_run_updated`, `fuz_forge_apply_progress`) travel
- * over WS via the broadcast API / `ctx.notify`, so they no longer feed the
- * SSE event registry. The `audit_log_sse: true` path retains its own
- * internally-wired event specs from fuz_app.
+ * The forge's own SSE event specs: none. Its one SSE route is the audit stream,
+ * whose event specs `audit_log_sse: true` wires, and its one notification,
+ * `fuz_forge_repo_updated`, travels over the WebSocket.
  */
 export const fuz_forge_event_specs: Array<EventSpec> = [];
 
@@ -76,38 +70,7 @@ export const create_fuz_forge_app_surface_spec = (): AppSurfaceSpec =>
 		session_cookie_name: FUZ_FORGE_SESSION_COOKIE_NAME,
 		bootstrap: fuz_forge_bootstrap_config,
 		create_route_specs: (ctx) =>
-			create_fuz_forge_app_route_specs(ctx, {
-				fuz_forge: fuz_forge_stub_deps,
-				files: {
-					query_deps: stub,
-					max_upload_bytes: 800 * 1024 * 1024,
-					fact_store: stub,
-					disk_root: undefined,
-					free_space_margin_bytes: 0,
-					upload_semaphore: new AsyncSemaphore(Infinity),
-					log: new Logger('test')
-				},
-				repo_git: {
-					runtime: stub,
-					query_deps: stub,
-					spawn_streaming: undefined,
-					log: new Logger('test')
-				},
-				repo_internal: {
-					query_deps: stub,
-					broadcast: stub,
-					log: new Logger('test')
-				},
-				version: '',
-				get_uptime_ms: () => 0,
-				facts_dir: test_facts_dir(),
-				// Production threads `require_audit_sse(ctx)` here, mounting
-				// `GET /api/admin/audit/stream`. The field is required so this
-				// surface can never silently lose a route by omission — which it
-				// did, hiding the one admin route gated by a declared
-				// `required_scope` from both this snapshot and the token census.
-				audit_sse: test_audit_sse_deps()
-			}),
+			create_fuz_forge_app_route_specs(ctx, create_test_route_deps(stub)),
 		rpc_endpoints: (ctx) =>
 			build_rpc_endpoint_specs(ctx, {
 				fuz_forge_deps: fuz_forge_stub_deps,

@@ -16,21 +16,13 @@
  * @module
  */
 
-import { create_test_app, type TestApp } from '@fuzdev/fuz_app/testing/test_app.ts';
+import type { TestApp } from '@fuzdev/fuz_app/testing/test_app.ts';
 import { create_node_runtime } from '@fuzdev/fuz_app/runtime/node.ts';
-import type { AppServerContext } from '@fuzdev/fuz_app/server/app_server_context.ts';
 import { Db, no_nested_transaction } from '@fuzdev/fuz_app/db/db.ts';
-import type { QueryDeps } from '@fuzdev/fuz_app/db/query_deps.ts';
 import { PgFactStore } from '@fuzdev/fuz_app/db/fact_store.ts';
 import { Logger } from '@fuzdev/fuz_util/log.ts';
 
-import { FUZ_FORGE_SESSION_COOKIE_NAME } from '#lib/server/routes/account.ts';
-import { create_fuz_forge_app_route_specs } from '#lib/server/routes/fuz_forge_route_specs.ts';
-
-import { test_file_route_deps, test_audit_sse_deps } from './fuz_forge_test_helpers.ts';
-
-/** The files routes' mount. */
-export const FILES_PATH = '/api/fuz_forge/files';
+import { create_fuz_forge_test_app } from './fuz_forge_test_helpers.ts';
 
 /** Where a seam fires (module doc). */
 export type FileSeamPoint = 'put_stream' | 'transaction_open' | 'cell_lookup';
@@ -83,7 +75,7 @@ const create_seamed_db = (pool: Db, seam: FileSeam): Db =>
 	});
 
 const runtime = create_node_runtime([]);
-const log = new Logger('test-files-seams', { level: 'off' });
+const log = new Logger('test-files-seams');
 
 /**
  * The forge app over `db` with the file store's seams (module doc).
@@ -93,46 +85,28 @@ const log = new Logger('test-files-seams', { level: 'off' });
  * @param seam - the seam a test arms
  * @returns the app
  */
-export const build_seamed_files_app = async (
+export const build_seamed_files_app = (
 	db: Db,
 	disk_root: string,
 	seam: FileSeam
-): Promise<TestApp> => {
-	const create_route_specs = (ctx: AppServerContext) => {
-		const query_deps: QueryDeps = { db: ctx.deps.db };
-		const fact_store = new PgFactStore({ deps: query_deps, disk_root, fs: runtime, log });
-		const put_stream = fact_store.put_stream.bind(fact_store);
-		fact_store.put_stream = async (...args) => {
-			const outcome = await put_stream(...args);
-			await fire(seam, 'put_stream');
-			return outcome;
-		};
-		return create_fuz_forge_app_route_specs(ctx, {
-			audit_sse: test_audit_sse_deps(),
-			fuz_forge: { runtime, query_deps, seed_from_allow_private_hosts: false, log },
-			files: test_file_route_deps({
-				query_deps,
-				max_upload_bytes: 16 * 1024 * 1024,
-				fact_store
-			}),
-			repo_git: { runtime, query_deps, spawn_streaming: undefined, log },
-			repo_internal: {
-				query_deps,
-				broadcast: {
-					fuz_forge_run_created: async () => undefined,
-					fuz_forge_run_updated: async () => undefined,
-					fuz_forge_repo_updated: async () => undefined
-				} as never,
+): Promise<TestApp> =>
+	create_fuz_forge_test_app(() => create_seamed_db(db, seam), {
+		route_deps: ({ deps }) => {
+			const fact_store = new PgFactStore({
+				deps: { db: deps.db },
+				disk_root,
+				fs: runtime,
 				log
-			},
-			version: '0.0.0-test',
-			get_uptime_ms: () => 0,
-			facts_dir: disk_root
-		});
-	};
-	return create_test_app({
-		session_cookie_name: FUZ_FORGE_SESSION_COOKIE_NAME,
-		create_route_specs,
-		db: create_seamed_db(db, seam)
+			});
+			const put_stream = fact_store.put_stream.bind(fact_store);
+			fact_store.put_stream = async (...args) => {
+				const outcome = await put_stream(...args);
+				await fire(seam, 'put_stream');
+				return outcome;
+			};
+			return {
+				files: { max_upload_bytes: 16 * 1024 * 1024, fact_store },
+				facts_dir: disk_root
+			};
+		}
 	});
-};

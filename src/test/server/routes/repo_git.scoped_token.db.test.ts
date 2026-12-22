@@ -22,95 +22,23 @@
 import { assert, test, describe } from 'vitest';
 import { expect_logged_error } from '@fuzdev/fuz_app/testing/logged_errors.ts';
 import { ROLE_ADMIN } from '@fuzdev/fuz_app/auth/role_schema.ts';
-import { create_test_app, type TestApp } from '@fuzdev/fuz_app/testing/test_app.ts';
-import type { AppServerContext } from '@fuzdev/fuz_app/server/app_server_context.ts';
+import type { TestApp } from '@fuzdev/fuz_app/testing/test_app.ts';
 import type { Db } from '@fuzdev/fuz_app/db/db.ts';
-import type { QueryDeps } from '@fuzdev/fuz_app/db/query_deps.ts';
-import { Logger } from '@fuzdev/fuz_util/log.ts';
 
-import { FUZ_FORGE_SESSION_COOKIE_NAME } from '#lib/server/routes/account.ts';
-import { create_fuz_forge_app_route_specs } from '#lib/server/routes/fuz_forge_route_specs.ts';
 import { policy_from_template } from '#lib/server/fuz_forge_token_policy.ts';
 
+import { basic_header } from '../../cross_backend/git_helpers.ts';
 import { describe_db } from '../../db_fixture.ts';
-import {
-	test_file_route_deps,
-	test_audit_sse_deps,
-	test_facts_dir
-} from './fuz_forge_test_helpers.ts';
+import { create_fuz_forge_test_app } from './fuz_forge_test_helpers.ts';
 import { attach_policy } from './scoped_token_helpers.ts';
 import { create_repo_cell_data, seed_repo_cell } from './repo_cell_test_helpers.ts';
+import { advertise, post_pack, repo_git_runtime } from './repo_git_test_helpers.ts';
 
 const SLUG = 'fuzdev/fuz_app';
 
-const build_test_app = async (get_db: () => Db): Promise<TestApp> => {
-	const log = new Logger('test-repo-git-scoped', { level: 'off' });
-	const create_route_specs = (ctx: AppServerContext) => {
-		const query_deps: QueryDeps = { db: ctx.deps.db };
-		return create_fuz_forge_app_route_specs(ctx, {
-			audit_sse: test_audit_sse_deps(),
-			fuz_forge: {
-				runtime: undefined as never,
-				query_deps,
-				seed_from_allow_private_hosts: false,
-				log
-			},
-			files: test_file_route_deps({
-				query_deps,
-				max_upload_bytes: 1024,
-				fact_store: undefined as never
-			}),
-			repo_git: {
-				runtime: { env_get: (name: string) => (name === 'PATH' ? '/usr/bin' : undefined) } as never,
-				query_deps,
-				spawn_streaming: undefined,
-				log
-			},
-			repo_internal: {
-				query_deps,
-				broadcast: {
-					fuz_forge_run_created: async () => undefined,
-					fuz_forge_run_updated: async () => undefined,
-					fuz_forge_repo_updated: async () => undefined
-				} as never,
-				log
-			},
-			version: '0.0.0-test',
-			get_uptime_ms: () => 0,
-			facts_dir: test_facts_dir()
-		});
-	};
-	return await create_test_app({
-		session_cookie_name: FUZ_FORGE_SESSION_COOKIE_NAME,
-		create_route_specs,
-		db: get_db()
-	});
-};
-
-const basic_header = (username: string, password: string): string =>
-	`Basic ${Buffer.from(`${username}:${password}`).toString('base64')}`;
-
-const advertise = async (
-	test_app: TestApp,
-	slug: string,
-	service: 'git-upload-pack' | 'git-receive-pack',
-	headers: Record<string, string>
-): Promise<Response> =>
-	await test_app.app.request(`/${slug}.git/info/refs?service=${service}`, {
-		method: 'GET',
-		headers
-	});
-
-const post_pack = async (
-	test_app: TestApp,
-	slug: string,
-	endpoint: 'git-upload-pack' | 'git-receive-pack',
-	headers: Record<string, string>
-): Promise<Response> =>
-	await test_app.app.request(`/${slug}.git/${endpoint}`, {
-		method: 'POST',
-		headers: { 'Content-Type': `application/x-${endpoint}-request`, ...headers },
-		body: new Uint8Array(0) as unknown as BodyInit
+const build_test_app = (get_db: () => Db): Promise<TestApp> =>
+	create_fuz_forge_test_app(get_db, {
+		route_deps: () => ({ repo_git: { runtime: repo_git_runtime } })
 	});
 
 describe_db('repo_git scoped-token capability gating', (get_db) => {

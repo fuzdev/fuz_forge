@@ -15,26 +15,19 @@
  */
 
 import { assert, test, describe } from 'vitest';
-import { create_test_app, type TestApp } from '@fuzdev/fuz_app/testing/test_app.ts';
-import type { AppServerContext } from '@fuzdev/fuz_app/server/app_server_context.ts';
+import type { TestApp } from '@fuzdev/fuz_app/testing/test_app.ts';
 import type { Db } from '@fuzdev/fuz_app/db/db.ts';
 import type { JsonObject } from '@fuzdev/fuz_util/json.ts';
 import type { QueryDeps } from '@fuzdev/fuz_app/db/query_deps.ts';
-import { Logger } from '@fuzdev/fuz_util/log.ts';
 
-import { FUZ_FORGE_SESSION_COOKIE_NAME } from '#lib/server/routes/account.ts';
 import { FUZ_FORGE_ORIGIN_CARVE_OUTS } from '#lib/server/app_assembly.ts';
-import { create_fuz_forge_app_route_specs } from '#lib/server/routes/fuz_forge_route_specs.ts';
+import type { BackendActionsApi } from '#lib/server/backend_action_types.ts';
 import { repo_cell_path, type RepoCellData } from '#lib/fuz_forge/repo/plan_repo.ts';
 import { hash_hook_secret } from '#lib/server/routes/fuz_forge_repo_cell.ts';
 import { query_cell_create, query_cell_get_by_path } from '@fuzdev/fuz_app/db/cell_queries.ts';
 
 import { describe_db } from '../../db_fixture.ts';
-import {
-	test_audit_sse_deps,
-	test_file_route_deps,
-	test_facts_dir
-} from './fuz_forge_test_helpers.ts';
+import { create_fuz_forge_test_app } from './fuz_forge_test_helpers.ts';
 import { ABSENT_UUID, create_repo_cell_data, seed_repo_cell } from './repo_cell_test_helpers.ts';
 
 interface BroadcastCall {
@@ -48,10 +41,8 @@ interface BroadcastCall {
  */
 const make_broadcast_stub = () => {
 	const calls: Array<BroadcastCall> = [];
-	const api = {
-		fuz_forge_run_created: async () => undefined,
-		fuz_forge_run_updated: async () => undefined,
-		fuz_forge_repo_updated: async (input: unknown) => {
+	const api: BackendActionsApi = {
+		fuz_forge_repo_updated: async (input) => {
 			calls.push({ method: 'fuz_forge_repo_updated', input });
 		}
 	};
@@ -66,44 +57,10 @@ const make_broadcast_stub = () => {
  * no longer a way to fake the source).
  */
 const build_test_app = async (get_db: () => Db, options: { connection_ip?: string } = {}) => {
-	const log = new Logger('test-repo-internal', { level: 'off' });
 	const broadcast = make_broadcast_stub();
 	const connection_ip = options.connection_ip ?? '127.0.0.1';
-	const create_route_specs = (ctx: AppServerContext) => {
-		const query_deps: QueryDeps = { db: ctx.deps.db };
-		return create_fuz_forge_app_route_specs(ctx, {
-			audit_sse: test_audit_sse_deps(),
-			fuz_forge: {
-				runtime: undefined as never,
-				query_deps,
-				seed_from_allow_private_hosts: false,
-				log
-			},
-			files: test_file_route_deps({
-				query_deps,
-				max_upload_bytes: 1024,
-				fact_store: undefined as never
-			}),
-			repo_git: {
-				runtime: undefined as never,
-				query_deps,
-				spawn_streaming: undefined,
-				log
-			},
-			repo_internal: {
-				query_deps,
-				broadcast: broadcast.api,
-				log
-			},
-			version: '0.0.0-test',
-			get_uptime_ms: () => 0,
-			facts_dir: test_facts_dir()
-		});
-	};
-	const test_app = await create_test_app({
-		session_cookie_name: FUZ_FORGE_SESSION_COOKIE_NAME,
-		create_route_specs,
-		db: get_db(),
+	const test_app = await create_fuz_forge_test_app(get_db, {
+		route_deps: () => ({ repo_internal: { broadcast: broadcast.api } }),
 		app_options: {
 			// production's `/internal/*` carve-out, so the in-handler fences answer
 			origin_carve_outs: [...FUZ_FORGE_ORIGIN_CARVE_OUTS],

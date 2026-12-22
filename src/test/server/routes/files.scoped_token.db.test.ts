@@ -20,26 +20,18 @@ import { join } from 'node:path';
 import { assert, test, describe, beforeAll, afterAll } from 'vitest';
 import { expect_logged_error } from '@fuzdev/fuz_app/testing/logged_errors.ts';
 import { ROLE_ADMIN } from '@fuzdev/fuz_app/auth/role_schema.ts';
-import { create_test_app, type TestApp } from '@fuzdev/fuz_app/testing/test_app.ts';
+import type { TestApp } from '@fuzdev/fuz_app/testing/test_app.ts';
 import { create_node_runtime } from '@fuzdev/fuz_app/runtime/node.ts';
-import type { AppServerContext } from '@fuzdev/fuz_app/server/app_server_context.ts';
 import type { Db } from '@fuzdev/fuz_app/db/db.ts';
 import { DbCheckoutError } from '@fuzdev/fuz_app/db/db_checkout_error.ts';
-import type { QueryDeps } from '@fuzdev/fuz_app/db/query_deps.ts';
 import { Logger } from '@fuzdev/fuz_util/log.ts';
 import { token_scope_full, token_scope_methods } from '@fuzdev/fuz_app/auth/token_scope.ts';
 
-import { FUZ_FORGE_SESSION_COOKIE_NAME } from '#lib/server/routes/account.ts';
-import { create_fuz_forge_app_route_specs } from '#lib/server/routes/fuz_forge_route_specs.ts';
 import { PgFactStore } from '@fuzdev/fuz_app/db/fact_store.ts';
 import { policy_from_template } from '#lib/server/fuz_forge_token_policy.ts';
 
 import { describe_db } from '../../db_fixture.ts';
-import {
-	test_file_route_deps,
-	test_audit_sse_deps,
-	test_facts_dir
-} from './fuz_forge_test_helpers.ts';
+import { create_fuz_forge_test_app } from './fuz_forge_test_helpers.ts';
 import { attach_policy, attach_raw_policy } from './scoped_token_helpers.ts';
 
 let disk_root: string;
@@ -55,55 +47,26 @@ afterAll(async () => {
 });
 
 const runtime = create_node_runtime([]);
+const log = new Logger('test-files-scoped');
 
 /**
  * @param get_db - the test database
  * @param get_files_db - the database the file routes read, the policy lookup
  *   first; a stub here injects a lookup failure without touching the auth stack
  */
-const build_test_app = async (
+const build_test_app = (
 	get_db: () => Db,
 	get_files_db: (() => Db) | null = null
-): Promise<TestApp> => {
-	const log = new Logger('test-files-scoped', { level: 'off' });
-	const create_route_specs = (ctx: AppServerContext) => {
-		const query_deps: QueryDeps = { db: ctx.deps.db };
-		const fact_store = new PgFactStore({ deps: query_deps, disk_root, fs: runtime, log });
-		return create_fuz_forge_app_route_specs(ctx, {
-			audit_sse: test_audit_sse_deps(),
-			fuz_forge: {
-				runtime,
-				query_deps,
-				seed_from_allow_private_hosts: false,
-				log
-			},
-			files: test_file_route_deps({
-				query_deps: get_files_db ? { db: get_files_db() } : query_deps,
+): Promise<TestApp> =>
+	create_fuz_forge_test_app(get_db, {
+		route_deps: ({ deps: { db } }) => ({
+			files: {
+				query_deps: { db: get_files_db ? get_files_db() : db },
 				max_upload_bytes: 1024 * 1024,
-				fact_store
-			}),
-			repo_git: { runtime, query_deps, spawn_streaming: undefined, log },
-			repo_internal: {
-				query_deps,
-				broadcast: {
-					fuz_forge_run_created: async () => undefined,
-					fuz_forge_run_updated: async () => undefined,
-					fuz_forge_repo_updated: async () => undefined
-				} as never,
-				log
-			},
-			version: '0.0.0-test',
-			get_uptime_ms: () => 0,
-			facts_dir: test_facts_dir()
-		});
-	};
-
-	return await create_test_app({
-		session_cookie_name: FUZ_FORGE_SESSION_COOKIE_NAME,
-		create_route_specs,
-		db: get_db()
+				fact_store: new PgFactStore({ deps: { db }, disk_root, fs: runtime, log })
+			}
+		})
 	});
-};
 
 const upload = async (
 	test_app: TestApp,
@@ -325,27 +288,43 @@ describe_db('files.ts scoped-token gating', (get_db) => {
 			const test_app = await build_test_app(get_db);
 			const admin = await test_app.create_account({ roles: [ROLE_ADMIN] });
 
-			await upload(test_app, test_app.create_bearer_headers(), 'x.bin', new Uint8Array([1]));
+			const seeded = await upload(
+				test_app,
+				test_app.create_bearer_headers(),
+				'x.bin',
+				new Uint8Array([1])
+			);
+			assert.strictEqual(seeded.status, 200);
 
 			const token_id = admin.api_token_id;
 			await attach_policy(get_db(), token_id, { version: 1 }, 'deny_all');
 
-			const up = await upload(
-				test_app,
-				admin.create_bearer_headers(),
-				'y.bin',
-				new Uint8Array([1])
-			);
-			const dl = await download(test_app, admin.create_bearer_headers(), 'x.bin');
-			const ls = await list(test_app, admin.create_bearer_headers());
-			const del = await delete_file(test_app, admin.create_bearer_headers(), 'x.bin');
+			const headers = admin.create_bearer_headers();
+			// A missing file is refused as a stored one is, never with a 404, so the
+			// token can't learn which filenames exist.
+			for (const filename of ['x.bin', 'missing.bin']) {
+				const refusals: Array<[action: string, res: Response]> = [
+					// bytes the seed doesn't have, which would be a fact of their own
+					['write', await upload(test_app, headers, filename, new Uint8Array([2]))],
+					['read', await download(test_app, headers, `${filename}?meta`)],
+					['read', await download(test_app, headers, filename)],
+					['delete', await delete_file(test_app, headers, filename)]
+				];
+				for (const [action, res] of refusals) {
+					assert.strictEqual(res.status, 403, `${action} ${filename}`);
+					assert.deepStrictEqual(await res.json(), {
+						error: 'forbidden',
+						required: `files.${action}:${filename}`
+					});
+				}
+			}
 
-			assert.strictEqual(up.status, 403);
-			assert.strictEqual(dl.status, 403);
+			const facts = await get_db().query(`SELECT hash FROM fact`);
+			assert.lengthOf(facts, 1, 'an upload is refused before its bytes are stored');
+
+			const ls = await list(test_app, headers);
 			assert.strictEqual(ls.status, 200); // list is filter-not-403
-			const ls_body = (await ls.json()) as { files: Array<unknown> };
-			assert.strictEqual(ls_body.files.length, 0);
-			assert.strictEqual(del.status, 403);
+			assert.deepStrictEqual(await ls.json(), { files: [] });
 		});
 	});
 

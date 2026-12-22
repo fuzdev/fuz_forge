@@ -262,7 +262,6 @@ export const create_app = async (deps: ServerDeps): Promise<ServerApp> => {
 		create_route_specs: (ctx) =>
 			create_fuz_forge_app_route_specs(ctx, {
 				audit_sse: require_audit_sse(ctx),
-				fuz_forge: fuz_forge_route_deps,
 				files: {
 					query_deps: backend.deps,
 					max_upload_bytes: env.FUZ_FORGE_FILE_STORE_MAX_BYTES,

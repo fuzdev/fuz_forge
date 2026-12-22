@@ -44,7 +44,6 @@ import { create_repo_internal_route_specs, type RepoInternalRoutesDeps } from '.
 
 /** The dependencies of the forge's routes that `AppServerContext` doesn't carry. */
 export interface FuzForgeAppRouteDeps {
-	fuz_forge: FuzForgeRoutesDeps;
 	files: FileRoutesDeps;
 	repo_git: RepoGitRoutesDeps;
 	repo_internal: RepoInternalRoutesDeps;
