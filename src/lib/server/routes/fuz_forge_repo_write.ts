@@ -1,24 +1,15 @@
 /**
- * Write-side RPC handlers for forge repos.
+ * Write-side RPC handlers for hosted repos.
  *
- * `fuz_forge_repo_create` / `_resync` / `_rotate_secret`. Each runs inside the
- * dispatcher transaction (`side_effects: true`, so `ctx.db` is the
- * transaction). `_create` and `_rotate_secret` pair their cell write with
- * explicit on-disk bare-repo / hook-script side effects and unwind disk state
- * by hand when the transactional cell rolls back; `_resync` writes no disk
- * state — it reads the on-disk default-branch tip back into the cell, so the
- * transaction alone is its rollback.
+ * Each handler runs inside a transaction that the dispatcher opens, and queries through
+ * `ctx.db` alone (`FuzForgeRoutesDeps.query_deps` says why). The disk isn't part of that
+ * transaction, so create and rotate-secret undo their own disk writes when a step of
+ * theirs fails. A transaction refused after the handler returns undoes nothing on disk,
+ * so a rotation can leave hooks whose secret the cell doesn't hold, and a create a
+ * directory without a cell. Resync writes only the cell.
  *
- * All three mount at the single JSON-RPC 2.0 endpoint (`/rpc`, composed under
- * `/api` to become `/api/rpc`); the same handler closures are reused by the
- * WebSocket dispatcher. Action spec definitions live in `action_specs.ts`
- * (shared with the frontend typed client) — this module provides the
- * server-side handlers.
- *
- * The repo-cell shape, its lookups and the subprocess guards live in
- * `server/routes/fuz_forge_repo_cell.ts`.
- *
- * Twin of `crates/fuz_forge_server/src/handlers/repo_write.rs`.
+ * The cell lookups are in `server/routes/fuz_forge_repo_cell.ts`. Twin of
+ * `crates/fuz_forge_server/src/handlers/repo_write.rs`.
  *
  * @module
  */
@@ -85,115 +76,65 @@ import {
 } from '../../action_specs.ts';
 
 /**
- * The `-32603` message `fuz_forge_repo_create` answers a failed on-disk
- * assembly with, on both backends — the seeded form when `seed_from` was
- * set, else the unseeded one.
- *
- * Fixed rather than detailed on purpose: git's stderr for a failed
- * `clone --bare` (or `init --bare`) names the absolute store root, the `.tmp`
- * assembly scheme and the cell UUID that the surrounding transaction is about
- * to roll back — all operator-only. The detail goes to `log.error` here and
- * `tracing::error!` on the Rust twin (`handlers/repo_write.rs`).
+ * The message for a seeded create whose on-disk assembly failed. It is fixed because git's
+ * stderr names the store's path and the cell id, which only the operator should see, so
+ * the detail goes to the log. The Rust twin answers with the same text, as it does for
+ * each message below.
  */
 export const REPO_CREATE_SEED_FAILED_MESSAGE = 'repo create failed: seed clone failed';
-/** The unseeded twin of `REPO_CREATE_SEED_FAILED_MESSAGE`. */
+/** The unseeded form of `REPO_CREATE_SEED_FAILED_MESSAGE`. */
 export const REPO_CREATE_ASSEMBLY_FAILED_MESSAGE = 'repo create failed: repo assembly failed';
 
-/**
- * The 503 messages `fuz_forge_repo_create` answers a storage step past the
- * assembly's time budget with, on both backends (the same-named constants in
- * `handlers/repo_write.rs`).
- */
+/** The 503 message for a seeded create that ran past `REPO_ASSEMBLY_TIMEOUT_MS`. */
 export const REPO_CREATE_SEED_TIMED_OUT_MESSAGE = 'repo create failed: seed clone timed out';
-/** See `REPO_CREATE_SEED_TIMED_OUT_MESSAGE`. */
+/** The unseeded form of `REPO_CREATE_SEED_TIMED_OUT_MESSAGE`. */
 export const REPO_CREATE_ASSEMBLY_TIMED_OUT_MESSAGE = 'repo create failed: repo assembly timed out';
 
 /**
- * The `-32603` messages `fuz_forge_repo_rotate_secret` answers a disk failure
- * with, on both backends (the same-named constants in
- * `handlers/repo_write.rs`): the installed scripts could not be read, so
- * nothing changed; the rewrite failed and the old scripts were restored; or
- * the restore failed too.
+ * The message for a rotation that couldn't read the installed hook scripts, and so changed
+ * nothing.
  */
 export const ROTATE_SECRET_UNREADABLE_MESSAGE =
 	'rotate-secret failed; hook scripts unreadable, nothing changed';
-/** See `ROTATE_SECRET_UNREADABLE_MESSAGE`. */
+/** The message for a rotation that couldn't write the new scripts and restored the old ones. */
 export const ROTATE_SECRET_REVERTED_MESSAGE = 'rotate-secret failed; reverted to old secret';
-/** See `ROTATE_SECRET_UNREADABLE_MESSAGE`. */
+/** The message for a rotation that couldn't write the new scripts nor restore the old ones. */
 export const ROTATE_SECRET_PARTIAL_MESSAGE =
 	'rotate-secret partially applied: hook scripts on disk may not match cell.hook_secret_hash; manual reconciliation required';
 
-/**
- * Deps for `assemble_repo`.
- */
 interface AssembleRepoDeps {
-	/**
-	 * Storage capabilities the bare-repo and hook writes run through — and the
-	 * `spawn_collect` the seeded-tip read borrows off it.
-	 */
 	storage: RepoStorageDeps;
-	/**
-	 * Runtime env access — the repo store root, the hook callback base URL, and
-	 * the `PATH` `read_default_branch_tip`'s `git_env` locks its subprocess to.
-	 */
 	runtime: RuntimeDeps;
-	/**
-	 * The request transaction's query deps, so the seeded-tip write rolls back
-	 * with the create.
-	 */
+	/** The request's transaction, so that the seeded-tip write rolls back with the create. */
 	tx_deps: QueryDeps;
 }
 
-/**
- * Options for `assemble_repo`. Twin of the Rust `AssembleRepoOptions` struct
- * (`handlers/repo_write.rs`), which carves the same assembly differently in
- * three places: it carries the subprocess `PATH`, the repo store root and the
- * hook callback base its app resolves once at startup, where this side derives
- * all three from `runtime`; it carries the INSERT's `created_at` because its
- * `assemble_repo` returns the `updated_at` string and so needs the fallback
- * stamp in the bag, where this side's `assemble_repo` returns the row (or
- * `null`) and leaves the create to pick between the row `query_cell_update`
- * wrote and the INSERT row it already holds; and it takes `cell_data` as a
- * separate `&mut Value` parameter rather than a field on the bag.
- */
 interface AssembleRepoOptions {
-	/**
-	 * The created cell's id — the on-disk bare-repo dir name and the hook
-	 * scripts' repo id.
-	 */
+	/** Names the repo's directory, and is the repo id its hook scripts send. */
 	cell_id: Uuid;
 	/** The canonical seed URL, or `null` for an unseeded create. */
 	seed_from: string | null;
 	default_branch: string;
-	/**
-	 * Per-repo shared secret the installed hooks authenticate their callback
-	 * with — the plaintext the scripts embed; the cell holds its digest.
-	 */
+	/** The plaintext secret, for the hook scripts. The cell holds its digest. */
 	hook_secret: string;
-	/** The cell data the create wrote — also the base the seeded-tip write sends. */
+	/** The data the create wrote, which the seeded-tip write sends again with its `head_sha`. */
 	cell_data: RepoCellData;
 }
 
 /**
- * Assemble a created repo's on-disk state and, for a seeded repo, read its
- * default-branch tip back into the cell.
+ * Build a created repo on disk and, for a seeded one, record its default-branch tip in the
+ * cell.
  *
- * Everything that can still fail after the cell INSERT lives here, so every
- * failure past it takes the same unwind at the callsite: the disk dir is
- * removed, the cell rolls back with the transaction, and the wire gets the
- * fixed message. That includes the seeded-tip cell UPDATE — a DB failure there
- * outside this boundary would roll the cell back and leave `<id>.git` on disk
- * forever, under a `-32603` naming the SQL step. The Rust twin's
- * `assemble_repo` (`handlers/repo_write.rs`) draws the same boundary.
+ * Every step that can fail after the cell insert belongs in here, the tip's cell write
+ * included, so that one `catch` at the callsite removes the directory and answers the
+ * fixed message. A step outside it would leave the directory on disk after the cell rolls
+ * back. The Rust twin draws the same boundary.
  *
- * @param deps - storage, runtime, and transaction-scoped query deps
- * @param options - the created cell's id plus the create input the assembly reads
- * @returns the row the seeded-tip write returned, or `null` for an unseeded
- * repo, a seed carrying no branch by that name, or a raced delete
+ * @returns the cell with its tip, or `null` when there is none to record: an unseeded
+ *   repo, or a seed without a branch of that name
  * @mutates `options.cell_data` - sets `head_sha` when a seeded tip resolves
- * @throws Error when any storage step, the seeded-tip read, or the seeded-tip
- * cell write fails, so the caller's `catch` owns the disk unwind and the fixed
- * message
+ * @throws RepoStorageTimeoutError when a step runs out of time
+ * @throws Error when a step fails otherwise
  */
 const assemble_repo = async (
 	deps: AssembleRepoDeps,
@@ -213,19 +154,11 @@ const assemble_repo = async (
 		callback_url_base: build_callback_url_base(runtime)
 	});
 	if (!seed_from) return null;
-	// A seeded repo already has history, so read its default-branch tip into
-	// the cell now — the same read `fuz_forge_repo_resync` performs, against
-	// the same on-disk repo. Without it a freshly mirrored repo browses with an
-	// EMPTY commit log (`fuz_forge_repo_log` takes the never-pushed shortcut on
-	// a null `head_sha`) until an operator resyncs, while `_refs` / `_tree` /
-	// `_blob` all work — mirroring is the forge's first use case, so that split
-	// is a defect, not a nicety.
+	// `fuz_forge_repo_log` answers an empty first page while `head_sha` is null, so without
+	// this a seeded repo would show no commits until its first push or a resync.
 	//
-	// `no_such_ref` is NOT a failure: the upstream may simply carry no branch
-	// by this name (a `master` upstream cloned into a `main` repo), which is
-	// the same null tip an unseeded create has. Only a real subprocess failure
-	// throws — from inside this boundary, so it unwinds the disk and answers
-	// the fixed seed message like any other step.
+	// `no_such_ref` is no failure: the upstream may have no branch by this name, as when a
+	// `master` upstream seeds a `main` repo.
 	const tip = await read_default_branch_tip(
 		{ spawn_collect: storage.spawn_collect, runtime },
 		{ repo_path: repo_path(runtime, cell_id), default_branch }
@@ -236,36 +169,16 @@ const assemble_repo = async (
 	}
 	if (!tip.ok) return null;
 	cell_data.head_sha = tip.sha;
-	// Keep the row the response is built from in step with the write,
-	// `updated_at` included — the update stamps it, so returning the pre-update
-	// row would hand the client a repo whose `updated_at` a following
-	// `fuz_forge_repo_get` could contradict.
-	//
-	// Today the two stamps are equal, and deliberately so: both writes run in
-	// one transaction and Postgres `NOW()` is transaction-scoped, so the
-	// INSERT's `created_at` and this UPDATE's `updated_at` are the same instant.
-	// Reading back the updated row is defensive — it holds if the create is ever
-	// split across transactions, or if either write moves to `clock_timestamp()`.
-	// Same note on the Rust twin's `update_repo_cell_data_returning_updated_at`.
+	// the updated row, so that the response agrees with a `fuz_forge_repo_get` that follows
 	return query_cell_update(tx_deps, cell_id, {
 		data: cell_data
 	});
 };
 
-/**
- * Mutation RPC actions for forge repos.
- *
- * Handler logic is transport-agnostic: receives validated input and a
- * minimum `ctx` with `notify`/`signal` (plus extra fields when invoked via
- * HTTP RPC that the handler can ignore). fuz_forge-specific deps (runtime,
- * spawn_collect) are closed over from `FuzForgeRoutesDeps`.
- */
+/** Create the mutation RPC actions for hosted repos. */
 export const create_fuz_forge_repo_write_rpc_actions = (
 	fuz_forge_deps: FuzForgeRoutesDeps
 ): Array<RpcAction> => {
-	// No `query_deps`: every mutation runs inside the dispatcher transaction
-	// and reads/writes through `ctx.db`, so the pool-level db would deadlock
-	// against the held connection on a single-connection driver.
 	const { runtime, spawn_collect, seed_from_allow_private_hosts, log } = fuz_forge_deps;
 
 	return [
@@ -281,36 +194,23 @@ export const create_fuz_forge_repo_write_rpc_actions = (
 						'forge subprocess unavailable'
 					)
 				};
-				// `side_effects: true` wraps this in `db.transaction`; route all
-				// DB calls through `ctx.db` so a single-connection driver doesn't
-				// deadlock against the held connection.
 				const tx_deps: QueryDeps = { db: ctx.db };
-				// The input schema's check admitted the seed URL but left it
-				// verbatim (the schema stays a plain string in the generated
-				// attack surface). Re-serialize it here, before
-				// anything reads it: the WHATWG parser and git disagree on
-				// spellings like `https://host\user:pw@evil/x`, so only the
-				// canonical form guarantees the host validated is the host git
-				// dials. This is what lands on the cell and in `git clone`.
+				// The schema admits the seed URL but leaves it as spelled. Only the canonical form
+				// is used from here on, because the WHATWG parser and git disagree on spellings
+				// like `https://host\user:pw@evil/x`: in the canonical form, the host that was
+				// checked is the host git dials.
 				//
-				// Ahead of the slug parse, matching the Rust handler's order, so
-				// the refusal a caller gets for a bad seed *and* a bad slug is
-				// the seed's `-32602` on both backends.
+				// Checked before the slug, as on the Rust twin, so that both backends refuse a
+				// request that is bad in both ways with the same error.
 				let seed_from: string | null = null;
 				if (input.seed_from !== undefined) {
 					seed_from = seed_from_url_canonical(input.seed_from);
 					if (seed_from === null) {
-						// Unreachable — the schema `check` already ran — but the
-						// canonical form is load-bearing, so don't assert it.
+						// unreachable, since the schema's check already ran
 						throw jsonrpc_errors.validation_error(`invalid seed_from: ${SEED_FROM_URL_MESSAGE}`);
 					}
-					// Host policy, last of the three seed gates (grammar →
-					// canonicalize → host). The check runs on the canonical host,
-					// so the address judged is the address git dials. It lives
-					// here rather than on the input schema because the schema is
-					// env-free and this gate is operator-configurable; the Rust
-					// twin folds it into `require_seed_from_url`, which can read
-					// the flag off the app.
+					// On the canonical host, which is the one git dials. It isn't in the schema
+					// because the operator can turn it off.
 					if (
 						!seed_from_allow_private_hosts &&
 						seed_from_host_is_private(new URL(seed_from).hostname)
@@ -320,8 +220,7 @@ export const create_fuz_forge_repo_write_rpc_actions = (
 				}
 
 				const { default_branch } = input;
-				// The spec types `slug` as a bounded string; enforce the real
-				// `org/repo` shape here (lowercase-canonicalized on success).
+				// the spec only bounds the length, so the `org/repo` shape is checked here
 				const slug_parsed = parse(RepoSlug, input.slug);
 				if (!slug_parsed.ok) {
 					throw jsonrpc_errors.validation_error(
@@ -331,26 +230,18 @@ export const create_fuz_forge_repo_write_rpc_actions = (
 				const slug = slug_parsed.value;
 				const name = repo_name_from_slug(slug);
 
-				// Friendly duplicate error. The `repos/<slug>` unique path index
-				// is the authoritative guard (it also closes the TOCTOU race),
-				// but a 409 reads better than a raw constraint violation.
+				// for a readable error: the unique index on the path is what settles a race
 				const existing = await query_cell_get_by_path(tx_deps, repo_cell_path(slug));
 				if (existing) throw jsonrpc_errors.conflict(`repo slug already exists: ${slug}`);
 
 				const hook_secret = crypto.randomUUID();
 				const seed_completed_at = seed_from ? to_iso8601_seconds(new Date()) : null;
-				// `head_sha` starts null and stays null for an unseeded create —
-				// an empty repo has no tip until the first push. A *seeded*
-				// create resolves the cloned default-branch tip below, after the
-				// bare repo is on disk.
 				const cell_data: RepoCellData = {
 					slug,
 					name,
 					default_branch,
 					seed_from,
 					seed_completed_at,
-					// The cell keeps the digest; the plaintext goes only into the
-					// hook scripts `assemble_repo` installs.
 					hook_secret_hash: hash_hook_secret(hook_secret),
 					head_sha: null,
 					last_pushed_at: null,
@@ -358,32 +249,20 @@ export const create_fuz_forge_repo_write_rpc_actions = (
 					last_push_username: null
 				};
 
-				// Set by the seeded-tip write in `assemble_repo`, when there is
-				// one; the response is built from it so the client sees the same
-				// row a following `fuz_forge_repo_get` returns.
 				let seeded_cell: CellRow | null = null;
 
-				// Create the cell first so its DB-generated `id` becomes the
-				// on-disk bare-repo dir name and the hook scripts' repo id. A
-				// throw past this point rolls the cell back with the surrounding
-				// transaction; the filesystem isn't transactional, so disk state
-				// is unwound explicitly in the catch.
+				// The cell comes first because its id names the directory and goes into the hook
+				// scripts. A throw from here on rolls the cell back with the transaction, and the
+				// `catch` removes the directory.
 				const cell = await query_cell_create(tx_deps, {
 					path: repo_cell_path(slug),
 					data: cell_data,
-					// `kind` is the write-once top-level `cell.kind` column — not a
-					// `data` field (a `kind` inside `data` is rejected upstream).
 					kind: 'repo',
-					// Cells are owned by the acting actor (the `created_by` FK
-					// references `actor`, not `account`), matching the package's
-					// own cell-create actions.
+					// an actor id, not an account id
 					created_by: ctx.auth.actor.id
 				});
 
 				try {
-					// Everything that can still fail after the cell INSERT lives
-					// behind `assemble_repo`, so every failure past it takes the
-					// one unwind in the `catch` below.
 					seeded_cell = await assemble_repo(
 						{
 							storage: {
@@ -396,15 +275,11 @@ export const create_fuz_forge_repo_write_rpc_actions = (
 						{ cell_id: cell.id, seed_from, default_branch, hook_secret, cell_data }
 					);
 				} catch (err) {
-					// Best-effort disk unwind; the cell insert rolls back when
-					// this throw aborts the transaction.
 					await remove_repo_dir(runtime, cell.id);
 					const detail = to_error_message(err);
 					log.error(`[fuz_forge_repo_create] failed for slug=${slug}: ${detail}`);
-					// The detail is operator-only: git's stderr names the store
-					// root, the `.tmp` assembly scheme and the cell UUID that is
-					// about to roll back. The wire gets the fixed message both
-					// backends answer with; only a timeout is a 503.
+					// `detail` goes to the log alone, for the reason
+					// `REPO_CREATE_SEED_FAILED_MESSAGE` gives
 					if (err instanceof RepoStorageTimeoutError) {
 						throw jsonrpc_errors.service_unavailable(
 							seed_from
@@ -419,8 +294,7 @@ export const create_fuz_forge_repo_write_rpc_actions = (
 
 				const output = repo_cell_to_output(seeded_cell ?? cell);
 				if (!output) {
-					// Unreachable — we just built `cell_data` — but keep the 500
-					// path honest rather than asserting non-null.
+					// unreachable, since `cell_data` was built above
 					throw jsonrpc_errors.internal_error('repo create produced a malformed cell');
 				}
 				return { repo: output };
@@ -435,10 +309,6 @@ export const create_fuz_forge_repo_write_rpc_actions = (
 					'fuz_forge_repo_resync',
 					'forge subprocess unavailable'
 				);
-				// `side_effects: true` wraps the handler in `db.transaction`,
-				// so every DB call inside must route through `ctx.db` —
-				// reading or writing via the pool would deadlock against
-				// the held connection on single-connection drivers.
 				const tx_deps: QueryDeps = { db: ctx.db };
 				const {
 					cell,
@@ -456,9 +326,7 @@ export const create_fuz_forge_repo_write_rpc_actions = (
 					{ repo_path: resync_repo_path, default_branch: data.default_branch }
 				);
 				if (!tip.ok && tip.reason !== 'no_such_ref') {
-					// Don't blow away a known-good head_sha based on a
-					// transient subprocess failure — leave the cell alone
-					// and surface the error so the operator can retry.
+					// git failing says nothing about the tip, so the known `head_sha` stays
 					throw subprocess_failed_error(
 						log,
 						'fuz_forge_repo_resync',
@@ -470,8 +338,7 @@ export const create_fuz_forge_repo_write_rpc_actions = (
 				const previous_head_sha = data.head_sha;
 				const head_sha = tip.ok ? tip.sha : null;
 				if (head_sha !== previous_head_sha) {
-					// Spread the RAW cell object, not the narrow — keys outside
-					// `RepoCellData` survive the write-back (Rust twin does the same).
+					// over the raw object, so that keys `RepoCellData` doesn't name survive
 					const next_data: JsonObject = { ...raw_data, head_sha };
 					await query_cell_update(tx_deps, cell.id, { data: next_data });
 				}
@@ -503,12 +370,11 @@ export const create_fuz_forge_repo_write_rpc_actions = (
 				const new_secret = crypto.randomUUID();
 				const callback_url_base = build_callback_url_base(runtime);
 
-				// The cell holds only the old secret's digest, so a failed rewrite
-				// is rolled back from the scripts' text, read before anything
-				// changes.
+				// The cell holds only the old secret's digest, so undoing a failed rewrite takes
+				// the old scripts' text, read before anything changes.
 				let snapshot: HookSnapshot;
-				// The rewrite and the restore each get a budget of their own, so a
-				// rewrite that used its whole budget can still be undone.
+				// each call gets a budget of its own, so a rewrite that used up its time can still
+				// be undone
 				const within_hook_budget = (): RepoStorageDeps => ({
 					...storage,
 					spawn_collect: spawn_collect_within(storage.spawn_collect, HOOK_WRITE_TIMEOUT_MS)
@@ -522,15 +388,11 @@ export const create_fuz_forge_repo_write_rpc_actions = (
 					throw jsonrpc_errors.internal_error(ROTATE_SECRET_UNREADABLE_MESSAGE);
 				}
 
-				// Stage the new digest in the dispatcher's transaction
-				// (`side_effects: true` wraps the handler in db.transaction).
-				// Any throw below this point rolls the cell back automatically;
-				// the explicit disk-side recovery just keeps the on-disk
-				// scripts consistent with the rolled-back cell.
-				// Raw spread, same reason as resync, minus any legacy plaintext
-				// `hook_secret`: a cell that held one and was given a digest by
-				// hand would otherwise carry the old plaintext through every
-				// later rotation.
+				// Written before the scripts, so that a failure to write it leaves them alone. A
+				// throw further down rolls it back.
+				//
+				// The raw object is spread, as in resync, less a plaintext `hook_secret` that an
+				// older cell may still carry.
 				const { hook_secret: _legacy_plaintext, ...kept_data } = raw_data;
 				const next_data: JsonObject = {
 					...kept_data,

@@ -15,20 +15,18 @@ import { FACT_MIGRATION_NS } from '@fuzdev/fuz_app/db/fact_ddl.ts';
 import { FUZ_FORGE_API_TOKEN_POLICY_SCHEMA } from './fuz_forge_api_token_policy_schema.ts';
 
 /**
- * fuz_forge domain tables a between-test reset clears, **beyond** the
- * auth-namespace wipe. Children first (FK-safe). Single source of truth for
- * both the cross-process `_testing_reset` `reset_state` (`server/testing_server_build.ts`)
- * and the in-process `describe_db` truncation (`src/test/db_fixture.ts`, which
- * appends `auth_integration_truncate_tables`).
+ * The forge's domain tables, which a between-test reset truncates beyond the auth tables.
+ * Truncate them with `CASCADE`: `fact_holder` isn't listed, and is emptied through its
+ * reference to `fact`. The policy table isn't either, since clearing `api_token` empties
+ * it.
  */
 export const fuz_forge_domain_truncate_tables = [
-	// Unified `fuz_cell` tables (children first; no hub).
+	// cells
 	'cell_field',
 	'cell_member',
 	'cell_grant',
 	'cell',
-	// Fact substrate. The file store is cell-primary — file bytes are facts,
-	// file metadata is cells, so there's no separate file table to truncate.
+	// facts
 	'memo',
 	'fact_ref',
 	'fact'

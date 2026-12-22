@@ -1,22 +1,9 @@
 /**
- * Scoped-token RPC handlers.
+ * RPC handlers for scoped API tokens.
  *
- * `fuz_forge_token_create_scoped` / `fuz_forge_token_policy_list`. The create
- * maps the wire `template` discriminated union onto a policy doc via the shared
- * `policy_from_template` and writes the `api_token` +
- * `fuz_forge_api_token_policy` rows in one transaction; the list reads the
- * calling account's policy rows back.
- *
- * Both mount at the single JSON-RPC 2.0 endpoint (`/rpc`, composed under
- * `/api` to become `/api/rpc`); the same handler closures are reused by the
- * WebSocket dispatcher. Action spec definitions live in `action_specs.ts`
- * (shared with the frontend typed client) — this module provides the
- * server-side handlers.
- *
- * The factory takes the spine's revoking-action deps: the create writes a
- * `token_create` audit row and, past the account's token cap, evicts its
- * oldest tokens and closes their live connections after the commit, as the
- * spine's `account_token_create` does.
+ * Minting follows the spine's `account_token_create`: it writes a `token_create` audit
+ * row, and past the account's token cap it deletes the oldest tokens and closes their live
+ * connections once the transaction commits.
  *
  * Twin of `crates/fuz_forge_server/src/handlers/token.rs`.
  *
@@ -58,14 +45,10 @@ import {
 } from '../../action_specs.ts';
 
 /**
- * Scoped-token RPC actions.
+ * Create the scoped-token RPC actions.
  *
- * Handler logic is transport-agnostic: receives validated input and a
- * minimum `ctx` with `notify`/`signal` (plus extra fields when invoked via
- * HTTP RPC that the handler can ignore).
- *
- * @param deps - the audit emitter for the mint's row, and the closer an
- *   evicted token's live connections close through after the commit
+ * @param deps - the audit emitter, and the closer for the live connections of an evicted
+ *   token
  */
 export const create_fuz_forge_token_rpc_actions = (
 	deps: RevokingActionFactoryDeps
@@ -74,14 +57,9 @@ export const create_fuz_forge_token_rpc_actions = (
 		rpc_action(
 			fuz_forge_token_create_scoped_action_spec,
 			async (input, ctx): Promise<FuzForgeTokenCreateScopedOutput> => {
-				// Build the policy doc from the template. Pure function over
-				// the validated `FuzForgeTokenTemplateInput`.
 				const policy = policy_from_template(input.template);
 
-				// Cap policy size at the column-level limit. Templates produce
-				// tiny documents in practice; this is a defensive guard against
-				// a future template variant or qualifier expansion blowing the
-				// jsonb column up.
+				// the `jsonb` column sets no limit of its own
 				if (policy !== null) {
 					const serialized_bytes = new TextEncoder().encode(JSON.stringify(policy)).length;
 					if (serialized_bytes > MAX_POLICY_BYTES) {
@@ -91,22 +69,14 @@ export const create_fuz_forge_token_rpc_actions = (
 					}
 				}
 
-				// The spine-level scope for this token, derived from the same
-				// template. Two layers govern a forge token and they are not
-				// redundant: `api_token.scope` covers RPC methods and the non-RPC
-				// *spine* surfaces (db-admin, bare-fact, audit stream, WS), while
-				// the `fuz_forge_api_token_policy` row below covers forge's own
-				// resource-bound REST surfaces (`files.read:<filename>`,
-				// `forge.push:<repo_id>`) which the spine has no vocabulary for.
+				// A token has two authorities. The spine's scope covers the RPC methods and the
+				// spine's own surfaces, and the policy row covers the forge's files and repos,
+				// which the spine can't name.
 				//
-				// The mapping is mechanical, and the file/forge templates land on an
-				// *empty* method set on purpose: those tokens grant no RPC, and this
-				// empty set is the *only* thing that denies it. The policy row does
-				// not — its `rpc` grant is a mint-time record with no checker, so a
-				// file token whose scope came back `full` would call every method on
-				// the server with nothing else in the way. It also keeps them out of
-				// the db-admin browser, which an unscoped `api_token` row would not.
-				// Mirrors the Rust twin in `crates/fuz_forge_server/src/handlers/token.rs`.
+				// A file or repo template gets a scope of no methods, and that is all that denies
+				// its token RPC: nothing checks the policy's `rpc` field. With the `full` scope, a
+				// token minted to read one file could call every method its account may. The Rust
+				// twin maps the templates the same way.
 				const token_scope: TokenScope =
 					input.template.kind === 'admin'
 						? token_scope_full()
@@ -114,15 +84,13 @@ export const create_fuz_forge_token_rpc_actions = (
 							? token_scope_methods(input.template.methods)
 							: token_scope_methods([]);
 
-				// Same transaction for both writes (`side_effects: true` wraps the
-				// handler in db.transaction). Token creation MUST roll back if
-				// the policy insert fails — otherwise an "admin token" leaks.
+				// The token and its policy row commit together or not at all. Without the row, the
+				// token would be refused by the forge's own surfaces and listed as unscoped.
 				const tx_deps: QueryDeps = { db: ctx.db };
-				// The session that authorized this was read before the
-				// transaction, as in the spine's `account_token_create`: a delete
-				// or a password change committed since mints nothing, and one
-				// still to commit waits on the account lock and then revokes
-				// the token.
+				// The session was checked before this transaction began. A password change or an
+				// account delete that has committed since must mint nothing, so the session is
+				// read again under the account lock. One that commits later waits for the lock and
+				// then revokes this token too.
 				const session_hash = ctx.session_hash;
 				if (
 					!(await query_account_lock_live(tx_deps, ctx.auth.account.id)) ||
@@ -134,8 +102,6 @@ export const create_fuz_forge_token_rpc_actions = (
 					});
 				}
 				const { token, id: token_id, token_hash } = generate_api_token();
-				// `lifetime` is required — an omitted lifetime is a 400 upstream,
-				// never an eternal token. Mirrors the spine's `account_token_create`.
 				const expires_at = token_lifetime_to_expires_at(input.lifetime);
 				await query_create_api_token(
 					tx_deps,
@@ -155,9 +121,7 @@ export const create_fuz_forge_token_rpc_actions = (
 					});
 				}
 
-				// The account's tokens count toward one cap, however they were
-				// minted. The evicted rows are deleted here; their connections
-				// close only after the commit, as the spine's mint closes them.
+				// the rows are deleted now, and their connections close after the commit
 				const evicted = await query_api_token_enforce_limit(
 					tx_deps,
 					ctx.auth.account.id,

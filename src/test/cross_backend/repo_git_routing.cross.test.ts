@@ -45,9 +45,9 @@
  * `fuzfd` answers its router 404. Pinning a status here would pin that
  * structural difference, not the contract. The observed answers today: Rust
  * returns its 404 for every off-grammar spelling; TS returns its generic 401
- * wherever its wider route regex still matches (the one-segment `foo.git`, and
- * every charset case) and its fallback where it doesn't (the suffix-less and
- * three-segment URLs) — a 404 under the test spawn, which serves no static, and
+ * wherever its wider route regex still matches (the one-segment `foo.git`, three
+ * or more segments, and every charset case) and its fallback where it doesn't
+ * (the suffix-less URL) — a 404 under the test spawn, which serves no static, and
  * the SPA where a TS server serves the build. Keeping the TS regex wider than the
  * grammar, with the grammar check in-handler, is deliberate: narrowing it would
  * hand `foo.git` to the SPA too, a worse answer than a 401.
@@ -284,10 +284,10 @@ describe('git smart-HTTP clone-URL grammar (cross-process, both backends)', () =
 		const fixture = await setup_test();
 		await create_repo(fixture, 'ttt/git_url_threesegment');
 
-		// Same on the other side of the grammar. Neither backend routes it —
-		// Rust's `/{org}/{repo}/…` is two segments, and Hono's `.+\.git` stops
-		// spanning at two once the app registers more than one route — so the
-		// case guards against either router being widened later.
+		// Same on the other side of the grammar. The TS route regex matches it, so
+		// the handler refuses it with the generic 401; Rust's `/{org}/{repo}/…` is
+		// two segments and doesn't route it. The case guards against either being
+		// widened later.
 		const res = await fetch_info_refs(fixture, 'ttt/git_url_threesegment/extra.git');
 		await assert_not_a_git_response(res, 'three-segment slug');
 	});

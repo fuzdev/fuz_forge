@@ -109,7 +109,8 @@ request carrying `Origin` or `Referer` is refused token auth on every surface,
 so browsers must use a cookie session. The reverse proxy forwards
 `Authorization` on every path; scope is enforced by the backend.
 
-Every git refusal is the same 401 with a `Basic` challenge. A password without
+Every git auth refusal is the same 401 with a `Basic` challenge; a foreign
+`Origin` or `Host` gets the app's 403 first. A password without
 an API token's shape is refused before any database read. A database read that
 fails is not a refusal: git gets a 500, or a 503 when no database connection
 can be checked out, so an outage never looks like a revoked token. The file
@@ -303,7 +304,8 @@ redirects for that URL.
 `fuz_forge_repo_rotate_secret` has no CLI: it mints a new hook secret, rewrites
 both hooks, and updates the cell's digest inside the dispatcher's transaction.
 It reads the installed hooks first; if the rewrite fails, those bytes are put
-back and the transaction rolls back.
+back and the transaction rolls back. A commit refused after the rewrite leaves
+the new scripts in place, and pushes are refused until the next rotation.
 
 ## Not built
 

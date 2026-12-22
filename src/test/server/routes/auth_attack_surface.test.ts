@@ -60,8 +60,8 @@ describe_standard_attack_surface_tests({
 		// is inside the dispatcher. Verified via rpc_endpoints surface assertions.
 		'GET /api/rpc',
 		'POST /api/rpc',
-		// Forge smart-HTTP endpoints. HTTP Basic + admin role +
-		// username-match enforced in-handler in `repo_git.ts`. Surface
+		// Forge smart-HTTP endpoints. HTTP Basic (an API token as the
+		// password) + admin role enforced in-handler in `repo_git_auth.ts`. Surface
 		// marks them as `auth.account === 'none'` because the standard
 		// auth middleware doesn't fire on app-root paths.
 		'GET /:slug_with_git{.+\\.git}/info/refs',

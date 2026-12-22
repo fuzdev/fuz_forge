@@ -1,16 +1,8 @@
 /**
- * Read-side RPC handlers for forge repos.
+ * Read-side RPC handlers for hosted repos.
  *
- * `fuz_forge_repo_list` / `_get` / `_log` / `_commit` / `_refs` / `_tree` /
- * `_blob`. All seven mount at the single JSON-RPC 2.0 endpoint (`/rpc`,
- * composed under `/api` to become `/api/rpc`); the same handler closures are
- * reused by the WebSocket dispatcher. Action spec definitions live in
- * `action_specs.ts` (shared with the frontend typed client) — this module
- * provides the server-side handlers.
- *
- * The repo-cell shape, its lookups and the on-disk path resolver live in
- * `server/routes/fuz_forge_repo_cell.ts`; the git subprocess and record
- * parsing are delegated to `server/git/read.ts`.
+ * The cell lookups are in `server/routes/fuz_forge_repo_cell.ts`, and running git and
+ * parsing its output in `server/git/read.ts`.
  *
  * Twin of `crates/fuz_forge_server/src/handlers/repo_read.rs`.
  *
@@ -62,14 +54,7 @@ import {
 	type FuzForgeRepoBlobOutput
 } from '../../action_specs.ts';
 
-/**
- * Read-only RPC actions for forge repos.
- *
- * Handler logic is transport-agnostic: receives validated input and a
- * minimum `ctx` with `notify`/`signal` (plus extra fields when invoked via
- * HTTP RPC that the handler can ignore). fuz_forge-specific deps (runtime,
- * query_deps) are closed over from `FuzForgeRoutesDeps`.
- */
+/** Create the read-only RPC actions for hosted repos. */
 export const create_fuz_forge_repo_read_rpc_actions = (
 	fuz_forge_deps: FuzForgeRoutesDeps
 ): Array<RpcAction> => {
@@ -77,50 +62,19 @@ export const create_fuz_forge_repo_read_rpc_actions = (
 
 	return [
 		rpc_action(fuz_forge_repo_list_action_spec, async (input: FuzForgeRepoListInput) => {
-			// Repo cells are the globally-pathed `repos/<slug>` cells with
-			// the top-level `cell.kind = 'repo'`; list them by kind (no hub).
 			const cells = await query_addressed_cells_by_kind(query_deps, 'repo');
-			// Filters run client-side (post-narrow). Admin-only forge has
-			// low repo counts, so a JS-side filter is fine for v1; revisit
-			// with an indexed query if counts grow past O(100).
-			//
-			// The two `since` fields carry **different grammars on purpose**,
-			// and each is identical across the backends.
-			//
-			// `fuz_forge_repo_list`'s is the shared UTC ISO 8601 datetime —
-			// `RepoListSince` (the UTC ISO 8601 regex plus the year ≥ 1 and
-			// 64-char bounds Postgres needs) on the input schema here,
-			// `require_iso8601_datetime` on Rust — so an off-grammar value is
-			// `-32602` on both before any store sees it. It has to be: the
-			// filter is then resolved by each backend's own parser
-			// (`Date.parse` below, a `timestamptz` cast there), and those
-			// disagree on Postgres's special words — `yesterday` / `today` /
-			// `now` / `epoch` / `infinity` all parse there and are `NaN`
-			// here, so an ungated `{since: 'yesterday'}` would filter on Rust
-			// and list everything here. The grammar makes that unreachable; the schema
-			// having already run, `Date.parse` below cannot return `NaN`.
-			//
-			// `fuz_forge_repo_log`'s is git's **approxidate**: the raw string
-			// goes to `git log --since=` on both backends, which is identical
-			// by construction and much wider (`2 weeks ago`). Wider, not
-			// laxer — git never *fails* on a spelling it doesn't recognize,
-			// but it does not ignore it either: `git rev-parse --since=garbage`
-			// resolves to `--max-age=<now>`, so a garbage window silently
-			// drops every past commit. That is the trade `repo_list` refuses
-			// to make, which is why its own `since` is the strict grammar
-			// above. Twin: `handlers/repo_read.rs`.
+			// Filtered here and not in SQL, since a forge holds few repos. `since` is a UTC ISO
+			// 8601 datetime by its schema (`RepoListSince`), so `Date.parse` can't return `NaN`.
+			// The `since` of `fuz_forge_repo_log` is git's own grammar.
 			const since_ms = input.since ? Date.parse(input.since) : null;
-			// `slug_prefix` is an exact, CASE-SENSITIVE prefix on `data.slug`
-			// (lowercase-canonical, so callers use lowercase prefixes; an
-			// uppercase prefix matches nothing — see action_specs.ts).
+			// case-sensitive: slugs are stored lowercase, so a prefix with an uppercase letter
+			// matches none
 			const slug_prefix = input.slug_prefix;
 			const repos: Array<FuzForgeRepoOutput> = [];
 			for (const cell of cells) {
 				const output = repo_cell_to_output(cell);
 				if (!output) {
-					// Malformed cell: log and skip so the list keeps making
-					// progress instead of failing wholesale. Same posture
-					// as the planner uses on cell-narrowing failure.
+					// skipped, so that one bad cell doesn't fail the whole list
 					log.warn(`[fuz_forge_repo_list] skipping malformed cell ${cell.id} (path=${cell.path})`);
 					continue;
 				}
@@ -137,9 +91,7 @@ export const create_fuz_forge_repo_read_rpc_actions = (
 			const cell = await lookup_repo_cell(query_deps, input);
 			const output = repo_cell_to_output(cell);
 			if (!output) {
-				// Cell exists but its `data` doesn't match `RepoCellData` —
-				// treat as not-found to match list-side skip semantics and
-				// avoid leaking the malformed shape to clients.
+				// a miss, as the list skips it, and the client isn't told the cell is malformed
 				log.warn(`[fuz_forge_repo_get] malformed cell ${cell.id} (path=${cell.path})`);
 				throw jsonrpc_errors.not_found('repo');
 			}
@@ -162,21 +114,14 @@ export const create_fuz_forge_repo_read_rpc_actions = (
 					id: input.id
 				});
 				const ref = input.ref ?? data.default_branch;
-				// Empty repo / branch not yet pushed: skip the subprocess for
-				// the no-cursor case (first page). With a cursor, defer to
-				// `read_log` so a stale cursor still surfaces as no_such_ref
-				// → empty page with `next_cursor: null`.
+				// The default branch has no known tip, so the first page is empty without asking
+				// git, whichever branch `ref` names.
 				if (!data.head_sha && input.cursor === undefined) {
 					return { commits: [], next_cursor: null, ref };
 				}
 
-				// Clamp the page size here (mirrors the Rust handler); `read_log`
-				// then honors `limit + 1` verbatim so the pagination probe isn't
-				// re-clamped away at the MAX_LOG_LIMIT boundary.
 				const limit = Math.min(input.limit ?? DEFAULT_LOG_LIMIT, MAX_LOG_LIMIT);
-				// Request `limit + 1` so the trailing extra signals "more
-				// pages exist" without a second round-trip. Sliced off
-				// before returning to the client.
+				// one past the page, so that a longer result means there are more pages
 				const result = await read_log(
 					{ spawn_collect: sc, runtime },
 					{
@@ -185,12 +130,8 @@ export const create_fuz_forge_repo_read_rpc_actions = (
 						cursor: input.cursor,
 						limit: limit + 1,
 						author: input.author,
-						// `since` is git's approxidate here, not the ISO 8601
-						// grammar `fuz_forge_repo_list` holds its own `since` to —
-						// see the note there. Identical on both backends by
-						// construction: the raw string reaches `git log --since=`
-						// verbatim. An unrecognized spelling never errors, but it
-						// resolves to *now* rather than to no filter.
+						// git reads a spelling it doesn't know as now, which leaves out every past
+						// commit, and reports no error
 						since: input.since,
 						path: input.path
 					}
@@ -199,10 +140,7 @@ export const create_fuz_forge_repo_read_rpc_actions = (
 					if (result.reason === 'no_such_ref') {
 						return { commits: [], next_cursor: null, ref };
 					}
-					// An `author` pattern git's regex compiler refuses is a
-					// client-input miss, so it answers `-32602` with a fixed
-					// message rather than the 503 every other stderr produces.
-					// Same code, same words on the Rust twin (`read_log`).
+					// the caller's mistake, not a failure of git, so no 503
 					if (result.reason === 'invalid_pattern') {
 						throw jsonrpc_errors.invalid_params(INVALID_AUTHOR_PATTERN_MESSAGE);
 					}
@@ -340,10 +278,8 @@ export const create_fuz_forge_repo_read_rpc_actions = (
 					{ repo_path: blob_repo_path, ref: input.ref, path: input.path }
 				);
 				if (!result.ok) {
-					// Propagate distinct 404 reasons so the client can tell
-					// "branch gone" from "file gone" from "path resolved to a
-					// tree" — sibling handlers (`fuz_forge_repo_tree`,
-					// `fuz_forge_repo_commit`) make the same distinction.
+					// separate misses, so a client can tell a missing ref from a missing path from a
+					// directory
 					if (result.reason === 'no_such_ref') throw jsonrpc_errors.not_found('ref');
 					if (result.reason === 'no_such_path') throw jsonrpc_errors.not_found('path');
 					if (result.reason === 'not_a_blob') throw jsonrpc_errors.not_found('blob');
