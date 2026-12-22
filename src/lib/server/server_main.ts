@@ -1,18 +1,9 @@
 /**
- * Entry point for the fuz_forge TS server.
+ * Entry point of the TS reference server, on Node. `npm run dev:server` runs it alone, and
+ * `gro dev` runs it beside Vite. Production runs the Rust `fuzfd` instead.
  *
- * The TS server is the reference twin, run directly rather than compiled:
- * `gro dev` runs this module beside Vite (`gro_plugin_server` in
- * `gro.config.ts`), and `npm run dev:server` runs it alone. Production serves
- * the Rust `fuzfd` binary instead, which reads its env from the process
- * environment and takes no `--env_file`.
- *
- * Serves the app and `/api/ws` with `@hono/node-server`, over a `ws` server.
- * Reads its env from the process environment; `--env_file <path>` loads a file
- * beneath it first, never overriding a variable already set.
- *
- * Run with:
- *   gro run src/lib/server/server_main.ts --env_file .env.development
+ * `--env_file <path>` loads a file beneath the process env: a variable that is already set
+ * wins.
  *
  * @module
  */
@@ -32,9 +23,8 @@ import { create_shutdown_handler } from './shutdown_signals.ts';
 import { spawn_collect, spawn_streaming } from './subprocess.ts';
 
 /**
- * Load the env file, if one is named, start the server, and bind SIGINT and
- * SIGTERM to a graceful shutdown — the listener stops, the app closes, and the
- * process exits (`create_shutdown_handler`).
+ * Load the env file, if one is named, start the server, and bind SIGINT and SIGTERM to a
+ * graceful shutdown (`create_shutdown_handler`).
  */
 const main = async (): Promise<void> => {
 	const runtime = create_node_runtime();

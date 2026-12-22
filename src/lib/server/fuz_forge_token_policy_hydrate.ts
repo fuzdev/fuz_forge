@@ -1,28 +1,3 @@
-/**
- * Reading a request's scoped-token policy, and the gates that resolve a
- * credential's authority over a forge surface from it.
- *
- * Twin of `crates/fuz_forge_server/src/token_policy/hydrate.rs`: a route that
- * gates on the policy reads it in-handler (`load_request_authority`), at the
- * point the Rust `request_policy` runs, after the route's own gates — so a
- * route that never reads it costs no lookup.
- *
- * The policy governs forge's **resource-bound** surfaces only —
- * `files.read:<filename>`, `forge.push:<repo_id>` — which the spine has
- * no vocabulary for. The RPC method surface and the non-RPC spine
- * surfaces (WS upgrade among them) are the spine's, gated by
- * `api_token.scope`; `fuz_forge_token_create_scoped` derives that scope
- * from the same template it builds the policy from, so the two layers
- * always agree about a given token. The git smart-HTTP routes read the policy
- * row themselves (`check_repo_capability`), answering a failed read with
- * their generic refusal's 500.
- *
- * Session and daemon-token callers never resolve to an API token, so their
- * policy is `null` (unscoped) without touching the database.
- *
- * @module
- */
-
 import type { Logger } from '@fuzdev/fuz_util/log.ts';
 import type { QueryDeps } from '@fuzdev/fuz_app/db/query_deps.ts';
 import {
@@ -55,33 +30,20 @@ export interface HydratePolicyDeps {
 }
 
 /**
- * Read the scoped-token policy of a request's credential, `null` (unscoped)
- * when the credential is no API token or the token has no policy row; a row
- * that exists but doesn't parse is `DENY_ALL_POLICY`, never `null`
- * (`query_token_policy_by_id`).
+ * Read the scoped-token policy of a request's credential. It is `null` when the credential
+ * is not an API token (no read is made) or when the token has no policy row. A row that
+ * doesn't parse is `DENY_ALL_POLICY`.
  *
- * A failed pool **checkout** (`DbCheckoutError`) or a timed-out read (`57014`,
- * `55P03`) is rethrown: the database is
- * unavailable, and the route pipeline answers the flat 503
- * `{error: 'service_unavailable'}` every other checkout site gives. Any other
- * read failure is logged and falls through unscoped; underlying role checks
- * still apply, so a transient blip never widens access.
+ * A read that fails because the database is unavailable is rethrown, and the request
+ * answers 503. Any other failure is logged and answers `null`, as if the token had no
+ * policy. That widens nothing: the mint gives every token with a policy a `methods` scope,
+ * and a token without a policy is held to its scope (`token_scope_admits_forge_surface`). A
+ * token with both a policy and a `full` scope would be widened, so the mint must never make
+ * one.
  *
- * What makes that soft-fail safe on the resource-bound surfaces is the other
- * axis: with the policy absent, `token_scope_admits_forge_surface` falls to
- * `api_token.scope`, and every token `fuz_forge_token_create_scoped` writes a
- * policy row for carries a `methods` scope by construction, which admits no
- * non-RPC surface — so a blip refuses those tokens rather than widening them.
- * Only a policy-row token whose scope were `full` would widen, and the mint
- * never writes that pair (the `admin` template takes the `full` scope and
- * writes no row).
+ * Twin of the Rust `hydrate_policy` (`token_policy/hydrate.rs`).
  *
- * Twin of the Rust `hydrate_policy`.
- *
- * @param deps - query deps (pool-level db) and the logger for a failed read
- * @param credential - the credential the auth middleware resolved
- * @returns the policy, or `null` when unscoped
- * @throws Error when the lookup's pool checkout fails or its read times out
+ * @throws Error when the read fails with an `is_db_unavailable_error`
  */
 export const hydrate_policy = async (
 	deps: HydratePolicyDeps,
@@ -109,12 +71,9 @@ export interface RequestAuthority {
 }
 
 /**
- * Resolve a request's authority over the forge surfaces (`hydrate_policy`
- * with the credential's scope).
+ * Resolve a request's authority over the forge surfaces.
  *
- * @param deps - query deps (pool-level db) and the logger for a failed read
- * @param credential - the credential the auth middleware resolved
- * @throws DbCheckoutError when the policy lookup's pool checkout fails
+ * @throws Error as `hydrate_policy` does
  */
 export const load_request_authority = async (
 	deps: HydratePolicyDeps,
@@ -128,21 +87,14 @@ export const load_request_authority = async (
 export const ERROR_FORBIDDEN = 'forbidden';
 
 /**
- * Refuse a forge surface to a credential the resource policy does not govern.
+ * Refuse a forge surface to a credential that `token_scope_admits_forge_surface` doesn't
+ * admit. An anonymous caller passes, so the route's `auth` must refuse it.
  *
- * Returns `null` to allow (caller proceeds), or the spine's flat
- * `{error: 'token_scope_required', required_scope}` at 403 to deny.
+ * Alone, it is for a route that filters by `policy_check` rather than refusing, as the file
+ * list does. A route on one resource calls `enforce_capability`, which includes it.
  *
- * The scope half of the two-axis rule, on its own, because one file-store route
- * needs it without the capability half: `GET /` filters rather than 403s, so it
- * cannot go through `enforce_capability`, and a token with no policy row
- * has nothing to filter *by*. Sharing the branch is what keeps the two routes
- * from drifting — and what lets the surface census pin a single source line for
- * the whole surface.
- *
- * @param authority - the request's authority (`load_request_authority`)
- * @param surface - the forge surface being reached, reported in the denial
- * @returns `null` to proceed, or the 403 denial
+ * @param surface - named in the refusal as `required_scope`
+ * @returns `null` to proceed, or the 403 `token_scope_required`
  */
 export const enforce_surface = (
 	authority: RequestAuthority,
@@ -153,29 +105,16 @@ export const enforce_surface = (
 };
 
 /**
- * Enforce a capability against the request's authority over this surface.
+ * Refuse a request whose credential doesn't have `capability`. An anonymous caller passes,
+ * so the route's `auth` must refuse it.
  *
- * Returns `null` to allow (caller proceeds), or a 403 to deny. The single
- * funnel for the file store's per-file routes, so both per-token axes are
- * resolved in one place and neither can be applied without the other:
+ * A token with a policy is answered by the policy, with a 403 `forbidden` that names the
+ * capability in `required`. Any other credential is answered by its scope, through
+ * `enforce_surface`. `server/fuz_forge_token_surfaces.ts` says why it splits that way. The
+ * git routes apply the same rule in `check_repo_capability`.
  *
- * - A token **with** a policy row is governed by it — `policy_check` decides,
- *   and a denial is the resource-bound `{error: 'forbidden', required:
- *   '<capability>'}`.
- * - A token **without** one is governed by its spine scope, via
- *   `enforce_surface`. A narrowed token is refused with the spine's flat
- *   `{error: 'token_scope_required', required_scope}`, because the caller's
- *   problem is its scope and not the filename it asked for.
- *
- * See `fuz_forge_token_surfaces.ts` for why it splits that way. The git
- * smart-HTTP routes resolve the same two axes through `check_repo_capability`
- * — same rule, but their locked-down posture collapses every denial into one
- * generic 401 rather than either body above.
- *
- * @param authority - the request's authority (`load_request_authority`)
- * @param capability - the resource-bound capability the route requires
- * @param surface - the forge surface the capability belongs to
- * @returns `null` to proceed, or the 403 denial
+ * @param surface - the surface the capability belongs to
+ * @returns `null` to proceed, or the 403
  */
 export const enforce_capability = (
 	authority: RequestAuthority,

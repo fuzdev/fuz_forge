@@ -1,17 +1,3 @@
-/**
- * Graceful shutdown on SIGINT / SIGTERM for the TS server.
- *
- * The server entry, `server/server_main.ts`, binds the handler to the
- * process's signals and exit. The order mirrors fuz_app's cross-process test
- * binary: stop accepting connections, close the app (`ServerApp.close`, which
- * closes every live WebSocket and audit stream — they would otherwise hold
- * the listener's drain open — then the database), and wait for the close,
- * then, on a clean close, the listener's drain, before exiting, up to
- * `SHUTDOWN_TIMEOUT_MS`.
- *
- * @module
- */
-
 import {
 	DEFAULT_SHUTDOWN_DRAIN_TIMEOUT_MS,
 	shutdown_gave_up,
@@ -19,18 +5,13 @@ import {
 } from '@fuzdev/fuz_app/server/shutdown_drain.ts';
 
 /**
- * How long a shutdown may run before the process exits `1` anyway — a
- * backstop past the app server's drain bound
- * (`DEFAULT_SHUTDOWN_DRAIN_TIMEOUT_MS`, which the forge leaves at its
- * default), not a bound of its own. The drain bound starts only once the
- * orphan-temp sweep has stopped and the daemon-token file is removed, so a backstop
- * equal to it would fire first, cutting off the drain's give-up log and the
- * exit it decides. Within the bound the app server reports what it gave up on
- * and the handler exits `1`, as the Rust server's one drain bound covers its
- * connections, upkeep and audit writes, and a give-up there exits `1`
- * (`StartupError::ShutdownGivenUp`). Past this backstop is what no bound
- * covers: a sweep pass that never ends, a pool close waiting on a checked-out
- * client.
+ * How long a shutdown may run before the process exits `1` regardless. It is a backstop for
+ * what the app server's drain bound doesn't cover, such as a sweep pass that never ends or
+ * a pool close waiting on a checked-out client.
+ *
+ * It must stay longer than that bound, which the forge leaves at
+ * `DEFAULT_SHUTDOWN_DRAIN_TIMEOUT_MS`. The bound starts only once the sweep has stopped, so
+ * a backstop equal to it would fire first and cut off the log of what the drain gave up on.
  */
 export const SHUTDOWN_TIMEOUT_MS = 2 * DEFAULT_SHUTDOWN_DRAIN_TIMEOUT_MS;
 
@@ -47,9 +28,7 @@ export interface ShutdownHandlerOptions {
 	/** Exit the process with `code`. */
 	exit: (code: number) => void;
 	/**
-	 * Bound on the whole shutdown, in milliseconds — a stuck sweep pass, or a
-	 * pool close waiting on a checked-out client, would otherwise hold it open
-	 * until a second signal.
+	 * Bound on the whole shutdown, in milliseconds.
 	 * @default SHUTDOWN_TIMEOUT_MS
 	 */
 	timeout_ms?: number;
@@ -70,18 +49,14 @@ const settle = async <T>(step: () => Promise<T>): Promise<PromiseSettledResult<T
 /**
  * Create the handler a server entry binds to SIGINT and SIGTERM.
  *
- * The first signal stops the listener and closes the app — both started
- * before either is awaited, a synchronous throw from one never keeping the
- * other from running. A close that failed, or whose drain gave up on anything
- * (`shutdown_gave_up`, logged by the app server), exits `1` at once without
- * waiting for the listener's drain, which a given-up request's connection
- * would hold open — as the Rust server's main and fuz_app's test binary do.
- * Otherwise the handler waits for the listener, then exits `0`, or `1` after
- * logging when its stop failed. A shutdown still running after `timeout_ms`
- * logs and exits `1`; a signal that arrives while the shutdown is still
- * running exits `1` at once.
+ * The first signal starts `stop_listening` and `close` together, then exits `0` once both
+ * finish. It exits `1` when either fails, when the drain gave up on work still running, or
+ * after `timeout_ms`. A failed close or a give-up exits without waiting for the listener,
+ * whose drain a given-up request would hold open.
  *
- * @returns the signal handler; never rejects
+ * A second signal during the shutdown exits `1` at once.
+ *
+ * @returns the signal handler, which never rejects
  */
 export const create_shutdown_handler = (options: ShutdownHandlerOptions): (() => Promise<void>) => {
 	const { stop_listening, close, exit, timeout_ms = SHUTDOWN_TIMEOUT_MS } = options;

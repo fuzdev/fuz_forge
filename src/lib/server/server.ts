@@ -1,26 +1,7 @@
 /**
- * Runtime-agnostic Hono app factory for fuz_forge.
- *
- * This module creates the core Hono application without any runtime-specific code.
- * The entry (`server/server_main.ts`) and the cross-process test binaries
- * (over `server/testing_server_build.ts`) import this and provide:
- * - the `RuntimeDeps` implementation
- * - serve_static middleware (from @hono/node-server, or @hono/bun)
- * - the WebSocket upgrade helper (`upgradeWebSocket` from @hono/node-server,
- *   or @hono/bun)
- * - the HTTP server (@hono/node-server, or `Bun.serve`)
- *
- * Architecture:
- * - Frontend: SvelteKit build output (prerendered HTML/CSS/JS in `./build/`)
- * - Backend: This Hono app (routes, middleware, database)
- * - Static: Served by runtime-specific serve_static middleware
- *
- * `create_app` is a thin orchestrator; the cohesive setup stages it sequences
- * live in `server/app_assembly.ts`, and the subprocess primitives in
- * `server/subprocess.ts`.
- *
- * Routes are defined as data via the route spec system (fuz_app/routes/route_spec).
- * The attack surface is generated from the specs — always accurate, always complete.
+ * The TS server's Hono app, assembled without runtime-specific code. The entry
+ * (`server/server_main.ts`) and the cross-process test binaries pass in their runtime's
+ * pieces as `ServerDeps`.
  *
  * @module
  */
@@ -68,85 +49,50 @@ import {
 	type FinalRpcActionsFactory
 } from './app_assembly.ts';
 
-/**
- * Dependencies for creating the Hono app.
- *
- * Runtime adapters provide these based on the target runtime.
- */
+/** What the runtime supplies to `create_app`. */
 export interface ServerDeps {
-	/** RuntimeDeps for runtime operations (env, fs, etc). */
 	runtime: RuntimeDeps;
-	/** Runtime-specific static file middleware factory. */
 	serve_static: ServeStaticFactory;
-	/** Extract the raw TCP connection IP from the Hono context. Adapter-specific. */
+	/**
+	 * The TCP peer's address, `undefined` when the runtime has none. Never answer from a
+	 * forwarded header: the `/internal/*` callbacks admit only a loopback peer by it.
+	 */
 	get_connection_ip: (c: Context) => string | undefined;
 	/**
-	 * The runtime's Hono WebSocket upgrade helper, passed through to
-	 * `create_app_server`, which mounts `/api/ws` (`build_ws_endpoint_specs`)
-	 * with it. On Node the entry also hands `serve()` the `ws` server that
-	 * upgrades the sockets. Required: every entry serves realtime, as the
-	 * Rust twin always mounts its WS route.
+	 * The runtime's Hono WebSocket upgrade helper, which `/api/ws` is mounted with. On
+	 * Node, `serve()` must also be given the `ws` server that upgrades the sockets.
 	 */
 	upgrade_websocket: UpgradeWebSocket;
 	/**
-	 * Streaming subprocess primitive. Required for the forge smart-HTTP
-	 * routes; omit to run without forge push/fetch support (the routes
-	 * 503 if the primitive isn't wired).
+	 * Streaming subprocess primitive, for git push and fetch. Omitted, a git request that
+	 * passes auth answers 503.
 	 */
 	spawn_streaming?: SpawnStreaming;
 	/**
-	 * Buffered subprocess primitive. Required by every forge repo action
-	 * that shells out to git — the five subprocess reads and all three
-	 * mutations. Omit to run without them; those handlers 503 and every
-	 * create fails before touching disk. `FuzForgeRoutesDeps.spawn_collect`
-	 * enumerates the actions and the two 503 wordings.
+	 * Buffered subprocess primitive, for the repo actions that run git
+	 * (`FuzForgeRoutesDeps.spawn_collect`). Omitted, they answer 503.
 	 */
 	spawn_collect?: SpawnCollect;
 	/**
-	 * Test-only assembly seams. **Production never sets this** — its presence
-	 * switches `create_app` into the cross-process test posture: a fast stub
-	 * password hasher, a daemon-token file (so `_testing_reset` has a keeper
-	 * credential channel), every rate limiter disabled unless a gate turns it
-	 * on — `FUZ_LOGIN_RATE_LIMIT_ENABLED` the auth limiters,
-	 * `FUZ_ACTION_RATE_LIMIT_ENABLED` (with an optional
-	 * `FUZ_ACTION_RATE_LIMIT_MAX_ATTEMPTS` cap) the action limiters, both set
-	 * by the login-security cross projects — `await_pending_effects` on, and the
-	 * injected `_testing_*` actions.
-	 *
-	 * Grouped into one labeled field (rather than flat optionals on `ServerDeps`)
-	 * so the test boundary is unmistakable and the production deps above stay
-	 * clean. The Rust backend segregates the same concerns at the crate
-	 * boundary instead (`testing_fuz_forge_server` + `fuz_testing`), which is
-	 * that language's idiom — these shapes deliberately do not mirror.
+	 * Test-only assembly seams, **never set in production**. They swap in a fast password
+	 * hasher, write a daemon-token file, add the `_testing_*` actions, await each
+	 * response's pending effects, and turn every rate limiter off unless its env gate turns
+	 * it on (`resolve_testing_login_rate_limiter_mode`,
+	 * `resolve_testing_action_rate_limiters`).
 	 */
 	testing?: ServerTestingOptions;
 }
 
-/**
- * Test-only knobs for `ServerDeps.testing`. `build_fuz_forge_testing_app`
- * (`server/testing_server_build.ts`) is the only caller — the shared core of
- * the Node and Bun cross-process test binaries.
- */
+/** The test-only seams of `ServerDeps.testing`. */
 export interface ServerTestingOptions {
-	/**
-	 * Fast deterministic password hasher (e.g. `stub_password_deps`) so
-	 * per-test bootstrap/login round-trips don't pay the Argon2 cost.
-	 * Production uses `argon2_password_deps`.
-	 */
+	/** A fast password hasher, so a test's bootstrap and login don't pay for Argon2. */
 	password: PasswordHashDeps;
 	/**
-	 * Where the daemon-token file holds the keeper token — the
-	 * `_testing_reset` action gates on the daemon-token credential and the
-	 * harness reads this file to authenticate the keeper channel. The test
-	 * binary points it at `{backend_root}/run/daemon_token`.
+	 * Where to write the keeper's daemon token. The test harness reads it to call
+	 * `_testing_reset`, which admits no other credential.
 	 */
 	daemon_token_path: string;
-	/**
-	 * Factory for the `_testing_*` RPC actions, invoked after the backend is
-	 * constructed so it can close over `deps`. The test binary returns
-	 * fuz_app's `create_testing_actions` bundle with a `reset_state` callback
-	 * truncating fuz_forge domain state.
-	 */
+	/** Builds the `_testing_*` RPC actions, once the backend they close over exists. */
 	extra_rpc_actions_factory: (
 		deps: AppDeps,
 		options: {
@@ -155,59 +101,42 @@ export interface ServerTestingOptions {
 		}
 	) => ReadonlyArray<RpcAction>;
 	/**
-	 * Factory for the `_testing_*` actions that must be built **from** the
-	 * assembled mount rather than alongside it — `_testing_action_manifest`,
-	 * which dumps the live method set and so has to see every action mounted
-	 * above it. Both mounts (HTTP RPC + WS) call it with their own list, so
-	 * each serves a manifest of itself. Twin of the Rust
-	 * `RunAppOptions.final_action_specs_factory`.
+	 * Builds the test actions that report on the assembled mount, appended to it last. Twin
+	 * of the Rust `RunAppOptions.final_action_specs_factory`.
 	 */
 	final_rpc_actions_factory: FinalRpcActionsFactory;
 }
 
-/**
- * Result of creating the app.
- */
+/** The assembled server. */
 export interface ServerApp {
-	/** The configured Hono app. */
 	app: Hono;
-	/** Validated environment configuration. */
 	env: ServerEnv;
-	/** Database instance (for cleanup). */
+	/** The server's database, which `close` closes. */
 	db: Db;
-	/** Generated attack surface for testing and auditing. */
+	/** The attack surface, generated from the mounted specs. */
 	surface: AppSurface;
 	/**
-	 * Graceful shutdown — ends the orphan-temp sweep and (when wired)
-	 * removes the daemon-token file, then closes the app server: it stops the auth
-	 * cleanup schedule, closes every live WebSocket and audit stream, releases
-	 * what assembly acquired (the rate limiters it built, the listeners it
-	 * registered on the audit emitter, the members it added to the connection
-	 * closer), and closes the DB pool; a sweep pass in progress finishes
-	 * first, and the cleanup pass, the requests and the audit writes are
-	 * waited for within the app server's drain bound. Resolves the app
-	 * server's `ShutdownDrainGivenUp` — what that drain gave up on, every count
-	 * `0` when it drained everything; rejects, after closing the app server,
-	 * when the daemon-token file can't be removed. Safe to call more than once: the sweep
-	 * and the token file's removal tolerate a repeat, and the app server's close resolves
-	 * the same report again. The server entry (`server/server_main.ts`) calls
-	 * it on SIGINT / SIGTERM, as the cross-process test binary does on
-	 * shutdown — after the listener stops accepting connections and before
-	 * awaiting its drain — and each exits `1` on a give-up.
+	 * Shut the app down: stop the orphan-temp sweep, remove the test mode's daemon-token
+	 * file, then close the app server, which ends every WebSocket and audit stream, waits
+	 * for work in flight up to its drain bound, and closes the database.
+	 *
+	 * Stop the listener from accepting before calling this, but wait for the listener to
+	 * drain only afterward, since open sockets hold that drain.
+	 *
+	 * It resolves what the drain gave up on, every count `0` when it finished everything
+	 * (`shutdown_gave_up` tells them apart). It rejects when the token file can't be
+	 * removed, after closing the app server all the same, or when the app server's close
+	 * fails. Calling it again is safe.
 	 */
 	close: () => Promise<ShutdownDrainGivenUp>;
 }
 
 /**
- * Create the Hono application.
+ * Create the server's app: connect and migrate the database, prepare the fact store, and
+ * mount every route. The caller serves the app and handles signals.
  *
- * This is the main entry point for creating a runtime-agnostic server.
- * Called by the server entry (`server/server_main.ts`) and, through
- * `server/testing_server_build.ts`, the cross-process test binaries.
- *
- * The body is a thin call-list over the setup stages in
- * `server/app_assembly.ts`; the call order (config → messaging → backend →
- * fact store → testing → assemble) is load-bearing.
+ * The env is validated first (`resolve_server_config`), so an invalid one throws or exits
+ * the process before the database is touched.
  */
 export const create_app = async (deps: ServerDeps): Promise<ServerApp> => {
 	const {
@@ -305,14 +234,7 @@ export const create_app = async (deps: ServerDeps): Promise<ServerApp> => {
 		allow_origin_wildcards,
 		// every path is origin-checked but `/internal/*`, as on the Rust stack
 		origin_carve_outs: [...FUZ_FORGE_ORIGIN_CARVE_OUTS],
-		// Disable the spine's *global* `bodyLimit` — it sits at `app.use('*')` and
-		// would clip the streaming file route (and, for a chunked upload, buffer
-		// the whole body into RAM to count it). The generic 1 MiB cap instead
-		// covers every path but the file store and git smart-HTTP, through the
-		// body-cap middleware in `transform_middleware` below, and those two
-		// enforce their own caps in-handler. Mirrors the Rust forge: the
-		// file-store + git groups own their caps; every other group and the
-		// fallback keep the 1 MiB `DEFAULT_BODY_LIMIT_BYTES`.
+		// off: `generic_body_cap_middleware`, below, caps every path but the file store and git
 		max_body_size: null,
 		proxy: {
 			trusted_proxies: ['127.0.0.1', '::1'],
@@ -333,16 +255,7 @@ export const create_app = async (deps: ServerDeps): Promise<ServerApp> => {
 		await_pending_effects,
 		bootstrap: bootstrap_options,
 		transform_middleware: (api_middleware) => [
-			// Generic 1 MiB body cap over every path but the file store and git
-			// smart-HTTP (they stream + enforce their own caps). Replaces the
-			// disabled global `bodyLimit` so a >1 MiB POST to `/api/rpc`, a probe,
-			// or an unrouted path still rejects with the canonical
-			// `{error: payload_too_large}` 413. First in the chain so it fires
-			// ahead of the origin check and auth, matching the spine's bodyLimit
-			// order — and the Rust twin's cap-outside-origin layering, whose
-			// stack fallback is capped and checked like any group, so an unrouted
-			// path answers the same 413 / 403 on both backends
-			// (`body_limit.cross.test.ts`, `origin_scope.cross.test.ts`).
+			// first, so that the cap answers before the origin check and auth
 			generic_body_cap_middleware(),
 			...api_middleware
 		],
@@ -392,7 +305,7 @@ export const create_app = async (deps: ServerDeps): Promise<ServerApp> => {
 		// transaction commits — and registers its revocation guard on that
 		// closer, which repeats that close when the audit row is announced
 		// (covering a revocation emitted by code holding no closer). Twin of the
-		// Rust `router.rs` `register_revocation_guard`.
+		// Rust `fuz_auth::register_revocation_guard`.
 		ws_endpoints: build_ws_endpoint_specs(connection_registry),
 		upgrade_websocket,
 		env_schema: ServerEnv,

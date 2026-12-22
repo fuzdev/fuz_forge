@@ -1,31 +1,3 @@
-/**
- * Scoped-token policy enforcement: capability checks, capability
- * string formatter, and template-to-policy builders.
- *
- * Single source of truth for "does this token permit this action" — over the
- * forge's **resource-bound** surfaces, and only those. Three call sites reach
- * `policy_check`: the file store's per-file gate (`enforce_capability`), git
- * smart-HTTP (`check_repo_capability`), and the file-store list route, which
- * calls it directly per entry because it filters rather than refuses. The RPC
- * dispatcher and the WS upgrade do not — the spine's `api_token.scope` owns
- * both, so a policy document's `rpc` grant is a mint-time record with no
- * checker (see `policy_from_template`).
- *
- * A `null` policy passes every check, which is this axis **abstaining**, not
- * granting. Which axis governs a request depends on the token; that rule lives
- * in `fuz_forge_token_surfaces.ts` and every gate goes through it.
- *
- * **Discipline:** a new resource-bound surface MUST call `policy_check`.
- * `scoped_token_deny_all_coverage.db.test.ts` iterates the file-store routes
- * under a synthetic deny-all policy and demands a 403 from every per-file
- * route — except the list, which filters to the empty readable set and so
- * answers 200 with no entries. Refuse-vs-filter is the route's contract, not
- * an exemption from the discipline. `repo_git.scoped_token.db.test.ts` does
- * the same for git.
- *
- * @module
- */
-
 import type { Logger } from '@fuzdev/fuz_util/log.ts';
 
 import type { FuzForgeTokenTemplateInput } from '../action_specs.ts';
@@ -38,17 +10,10 @@ import {
 } from './fuz_forge_token_policy_schema.ts';
 
 /**
- * A capability to be checked against a token policy.
+ * An operation on one repo or file, checked against a token's policy.
  *
- * Discriminated by `kind`. Each variant carries the minimal identifying
- * data for that capability — `repo_id` for forge ops, `filename` for
- * file store ops.
- *
- * **There is no `rpc` variant**, and its absence is the design: the spine's
- * `api_token.scope` gates RPC methods inside `perform_action`, so the forge has
- * no say there. A variant would be a checker nothing calls in front of a
- * decision this layer doesn't make — the same "declared but never reached"
- * shape the surface censuses exist to catch.
+ * RPC methods have no variant because the spine gates them by `api_token.scope` before a
+ * handler runs, so a check here would decide nothing.
  */
 export type FuzForgeCapability =
 	| { kind: 'forge.push'; repo_id: string }
@@ -58,12 +23,8 @@ export type FuzForgeCapability =
 	| { kind: 'files.delete'; filename: string };
 
 /**
- * Check whether a `ResourceMap` allows the given resource id.
- *
- * `null`/`undefined` map → denied. `'*'` → allowed.
- * Otherwise look up the key (value may be `true` or an empty
- * qualifier object — both pass; the per-key qualifier semantics
- * are reserved for v2).
+ * Whether `map` allows `id`. An absent map denies, and a key allows whichever value it has,
+ * since neither value carries a qualifier yet.
  */
 const resource_map_allows = (
 	map: FuzForgeTokenPolicyResourceMap | undefined,
@@ -71,26 +32,22 @@ const resource_map_allows = (
 ): boolean => {
 	if (map === undefined) return false;
 	if (map === '*') return true;
+	// own keys only: `id in map` would allow a file named `constructor`
 	return Object.hasOwn(map, id);
 };
 
 /**
- * Check a capability against a token policy.
+ * Whether a token's policy allows a capability. What the policy doesn't list is denied.
+ * `server/fuz_forge_token_surfaces.ts` has the rule for when the policy is what decides.
  *
- * Returns `true` to allow, `false` to deny. A `null` policy passes
- * unconditionally — but **that is not the authority decision**, it is only
- * this axis abstaining. A token with no policy row has never been granted
- * anything *here*, so the question falls through to its spine scope; see
- * `token_scope_admits_forge_surface`, which is what callers must use.
- *
- * The check is intentionally strict: anything not explicitly
- * allowed is denied. No deny rules; no precedence; no inheritance.
+ * **A `null` policy passes.** It means the token has no policy, not that the token may act,
+ * so a gate must also ask `token_scope_admits_forge_surface`, as `enforce_capability` does.
  */
 export const policy_check = (
 	policy: FuzForgeTokenPolicy | null,
 	capability: FuzForgeCapability
 ): boolean => {
-	if (policy === null) return true; // this axis abstains — see the doc above
+	if (policy === null) return true;
 	switch (capability.kind) {
 		case 'forge.push':
 			return resource_map_allows(policy.forge?.push, capability.repo_id);
@@ -106,20 +63,13 @@ export const policy_check = (
 };
 
 /**
- * Read a stored `fuz_forge_api_token_policy.policy` document, failing closed.
+ * Read a stored policy document, answering `DENY_ALL_POLICY` for one that doesn't parse. It
+ * never answers `null`: the row exists, so the token is scoped, and `null` would pass every
+ * `policy_check`. Twin of the Rust `policy_from_stored` (`token_policy/check.rs`).
  *
- * The one place either backend turns stored JSON into a policy, so the
- * decision is made once: a document that fails `FuzForgeTokenPolicy`
- * resolves to `DENY_ALL_POLICY`, never to `null`. The row exists, so the
- * token *is* scoped, and reading it as unscoped — which is what `null` means
- * to `policy_check` — is the one outcome that would widen it. A readable
- * document is returned as stored, so an own `__proto__` grant survives the read
- * as it does in the Rust twin `policy_from_stored` (`token_policy/check.rs`).
- *
- * @param stored - the document as the driver returned it: a plain JSON value (jsonb, pre-parsed but unvalidated), so getters are unreachable, as from `JSON.parse`
- * @param api_token_id - named in the log line, so an unreadable row is traceable to its token
- * @param log - where the parse failure is recorded
- * @returns the validated policy, or the deny-all document
+ * @param stored - the `policy` column as the driver parsed it, returned as is when it is
+ * valid
+ * @param api_token_id - named in the line logged when it isn't
  */
 export const policy_from_stored = (
 	stored: unknown,
@@ -139,12 +89,8 @@ export const policy_from_stored = (
 };
 
 /**
- * Format a capability as a stable string for surfacing in 403
- * responses (`{required: '<string>'}`) and audit logs.
- *
- * Shape: `<section>.<op>:<resource_id>`. Stable across versions — CLIs can
- * parse it. The spine emits the `rpc:<method>` form for its own per-method
- * gate (`token_scope_method_capability`); nothing here does.
+ * Format a capability as `<section>.<op>:<resource_id>`, such as `files.read:<filename>`.
+ * Refusals report it as `required`, and clients may parse it, so keep the format.
  */
 export const capability_string = (capability: FuzForgeCapability): string => {
 	switch (capability.kind) {
@@ -159,39 +105,18 @@ export const capability_string = (capability: FuzForgeCapability): string => {
 };
 
 /**
- * Build a `ResourceMap` from an explicit string list, or pass
- * `'*'` through.
+ * Build the resource map that allows `ids`.
  *
- * Always produces `true` values in the record (the canonical
- * "no qualifiers" shape — `{}` is equivalent but verbose). De-dups
- * via Set so duplicate user input doesn't bloat the document.
- *
- * Built with `Object.fromEntries` rather than keyed assignment, because
- * `record['__proto__'] = true` invokes the `Object.prototype.__proto__` setter
- * instead of creating an own property — and since `true` is not an object the
- * setter silently no-ops, dropping the grant. A filename of exactly `__proto__`
- * passes `FILE_KEY_CHARSET`, so that was reachable, and it diverged from the
- * Rust twin's `BTreeMap` (which stores the key like any other). `fromEntries`
- * defines own properties, so the key survives and the prototype is untouched.
- * Reads are safe too: `resource_map_allows` uses `Object.hasOwn`, and
- * `policy_from_stored` returns the stored document rather than a parsed copy,
- * which would drop the `__proto__` key.
+ * Keep `Object.fromEntries` rather than assigning by key: `record['__proto__'] = true` sets
+ * nothing, so the grant on a file of that name, which the file store admits, would be lost.
  */
 const build_resource_map = (ids: '*' | ReadonlyArray<string>): FuzForgeTokenPolicyResourceMap =>
 	ids === '*' ? '*' : Object.fromEntries([...new Set(ids)].map((id) => [id, true as const]));
 
 /**
- * Build a `FuzForgeTokenPolicy` document from a template selection.
- *
- * Pure function — no I/O, no auth check. Called by the
- * `fuz_forge_token_create_scoped` handler after the template + params
- * have been validated. The `admin` template returns `null` to signal
- * "no policy row needed"; every other template produces a populated
- * policy.
- *
- * The handler is responsible for ensuring the issuer is privileged
- * to mint the requested template (v1: issuer must hold global
- * `admin` role).
+ * Build the policy document for a mint template, or `null` for `admin`, whose token gets no
+ * policy row. It checks nothing: the caller has validated the template and that the issuer
+ * may mint it.
  */
 export const policy_from_template = (
 	template: FuzForgeTokenTemplateInput

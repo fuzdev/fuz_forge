@@ -1,58 +1,9 @@
-/**
- * Schema for the scoped-token policy document.
- *
- * A policy is a strict allow-only JSON document. Tokens with
- * `policy = null` (no row in `fuz_forge_api_token_policy`) are unscoped —
- * they pass every `policy_check` unchanged. Tokens with a
- * policy are denied any capability not explicitly allowed.
- *
- * **Grammar (v1):**
- *
- * - `version: 1` — schema version literal; future grammar changes
- *   bump this and a migration runs.
- * - `forge.push` / `forge.pull` — per-repo push/pull allowlist.
- *   Values: `'*'` (any repo) or `{<repo_id>: true | {}}` (explicit
- *   allowlist; the per-key object reserves space for v2 qualifiers
- *   like `{branches: ['main']}` without a schema break).
- * - `files.read` / `files.write` / `files.delete` — per-filename
- *   file store allowlist. Same shape as forge.
- * - `rpc` — the methods the `rpc_subset` template named. `'*'` (any method) or
- *   `{<method_name>: true | {}}`. **A record, not a grant** — unlike the two
- *   above, nothing checks it: the spine's `api_token.scope`, derived from the
- *   same template at mint, is what gates RPC. It is stored so the row says what
- *   the token was minted for. `FuzForgeCapability` has no `rpc` variant, and
- *   adding one would put a second gate in front of a decision this layer does
- *   not make.
- *
- * **Semantics:**
- *
- * - Allow-only. Anything not explicitly listed is denied (the checked grants —
- *   `forge` and `files`).
- * - Wildcards via literal `'*'`. No glob patterns.
- * - Per-key payload is the object value — `true` is shorthand for
- *   "no qualifiers"; `{}` is the canonical empty-qualifier form
- *   (semantically identical to `true` in v1).
- * - Per-token expiry only — there is no per-capability expiry.
- *   The whole token (and its policy) expires via the existing
- *   `api_token.expires_at` column.
- *
- * Cap serialized policy at 4 KB on write to keep jsonb queries
- * cheap. Enforce in the create-token handler, not here — keeping
- * the schema pure.
- *
- * @module
- */
-
 import { literal, object, optional, record, union, type Infer } from '@fuzdev/fuz_schema/schema.ts';
 
 /**
- * Per-resource allowlist: either `'*'` (any) or a record from
- * resource id (repo id, filename, RPC method) to either `true` or an
- * empty qualifier object.
- *
- * The per-key object is intentionally empty in v1; the shape exists
- * so v2 can add qualifiers (e.g. `branches: ['main']`) without
- * breaking the schema.
+ * The resources an operation is allowed on: `'*'` for any, or a record keyed by resource id
+ * (a repo id, a filename or an RPC method). Ids match exactly, with no glob patterns.
+ * `true` and `{}` mean the same; the object leaves room for qualifiers.
  */
 export const FuzForgeTokenPolicyResourceMap = union([
 	literal('*'),
@@ -60,18 +11,14 @@ export const FuzForgeTokenPolicyResourceMap = union([
 ]);
 export type FuzForgeTokenPolicyResourceMap = Infer<typeof FuzForgeTokenPolicyResourceMap>;
 
-/**
- * Forge-section grammar: per-operation per-repo allowlist.
- */
+/** Forge-section grammar: per-operation per-repo allowlist. */
 export const FuzForgeTokenPolicyForge = object({
 	push: optional(FuzForgeTokenPolicyResourceMap),
 	pull: optional(FuzForgeTokenPolicyResourceMap)
 });
 export type FuzForgeTokenPolicyForge = Infer<typeof FuzForgeTokenPolicyForge>;
 
-/**
- * File-store-section grammar: per-operation per-filename allowlist.
- */
+/** File-store-section grammar: per-operation per-filename allowlist. */
 export const FuzForgeTokenPolicyFiles = object({
 	read: optional(FuzForgeTokenPolicyResourceMap),
 	write: optional(FuzForgeTokenPolicyResourceMap),
@@ -80,50 +27,38 @@ export const FuzForgeTokenPolicyFiles = object({
 export type FuzForgeTokenPolicyFiles = Infer<typeof FuzForgeTokenPolicyFiles>;
 
 /**
- * The full policy document. Stored as `policy` in
- * `fuz_forge_api_token_policy`. Validated on write by the create-scoped-
- * token handler and again on read by `policy_from_stored`, which resolves a
- * document that fails this schema to `DENY_ALL_POLICY` rather than
- * trusting the stored shape — the column is otherwise readonly to consumers,
- * so the read-side check is defense-in-depth against a hand-edited row or a
- * grammar bump.
+ * A scoped token's policy document, stored in `fuz_forge_api_token_policy`. It only allows:
+ * an operation or a resource it doesn't list is denied. An unknown key fails the whole
+ * document, so change the grammar together with its Rust twin (`token_policy/types.rs`).
  *
- * The `rpc` field reuses `FuzForgeTokenPolicyResourceMap` directly —
- * RPC method allowlists share the exact same shape as forge / files
- * (a `'*'` literal or a record keyed by resource id with `true` /
- * empty-qualifier values) — though only forge / files are ever checked
- * against it; see the `rpc` note above.
+ * A token with no row has no policy, which is not a denial:
+ * `server/fuz_forge_token_surfaces.ts` says what governs such a token.
  */
 export const FuzForgeTokenPolicy = object({
 	version: literal(1),
 	forge: optional(FuzForgeTokenPolicyForge),
 	files: optional(FuzForgeTokenPolicyFiles),
+	/**
+	 * The methods the `rpc_subset` template named, kept as a record. **Nothing checks it**:
+	 * the spine gates RPC by `api_token.scope`, which the mint derives from the same
+	 * template.
+	 */
 	rpc: optional(FuzForgeTokenPolicyResourceMap)
 });
 export type FuzForgeTokenPolicy = Infer<typeof FuzForgeTokenPolicy>;
 
 /**
- * The policy a stored document that cannot be read resolves to: a bare
- * `{version: 1}`, which grants nothing.
+ * The policy that a stored document which doesn't parse resolves to. It grants nothing,
+ * where `null` would pass every `policy_check`.
  *
- * A row in `fuz_forge_api_token_policy` says its token is *scoped*, so a
- * document that fails `FuzForgeTokenPolicy` must not be treated as an
- * absent row — that is the one outcome that would widen the token, since
- * `policy_check(null, …)` abstains. Both backends substitute this instead, so
- * an unreadable policy denies every resource-bound capability and lists
- * nothing. Twin of the Rust `DENY_ALL_POLICY` (`token_policy/types.rs`), which is a
- * `const` there; frozen here so a caller handed the fallback can't widen it
- * for every later caller by writing a grant onto the shared object.
+ * Frozen because every caller gets this one object, so a grant written onto it would widen
+ * them all. Twin of the Rust `DENY_ALL_POLICY` (`token_policy/types.rs`).
  */
 export const DENY_ALL_POLICY: FuzForgeTokenPolicy = Object.freeze({ version: 1 });
 
 /**
- * Maximum serialized policy size, in bytes.
- *
- * Enforced at write time in the create-scoped-token handler — past
- * 4 KB, jsonb queries get progressively more expensive and the UX
- * for a single-operator forge has no honest need for larger
- * policies (the templates produce documents in the hundreds of
- * bytes range at most).
+ * The largest policy `fuz_forge_token_create_scoped` stores, in bytes of serialized JSON. A
+ * files template that names enough files goes over it, and the mint is refused. Twin of the
+ * Rust `MAX_POLICY_BYTES` (`token_policy/types.rs`).
  */
 export const MAX_POLICY_BYTES = 4 * 1024;

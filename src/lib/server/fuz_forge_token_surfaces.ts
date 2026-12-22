@@ -1,63 +1,27 @@
 /**
- * fuz_forge's non-RPC surface names, and the rule that decides which of the
- * forge's two per-token authority axes governs a request.
+ * The forge's non-RPC surfaces, and the rule for what authorizes an API token on one.
  *
- * A narrowed api token (`{kind: 'methods', methods: [...]}`) may call the RPC
- * methods it names and — by token scoping's RPC-only rule — reach no non-RPC
- * surface. The spine enforces that over the surfaces the spine mounts; it
- * cannot see a consumer's. So every bearer-reachable surface fuz_forge authors,
- * or re-auths into bearer reach, names itself here, and
- * `fuz_forge_token_surfaces.census.test.ts` asserts the set is exactly these.
+ * A token can carry two controls:
  *
- * **The name decides nothing.** The rule is all-or-nothing, so a capability
- * string only labels *which* surface refused, in the `required_scope` a denial
- * reports back. That is why fuz_app leaves the identifier half of
- * `RouteAuth.required_scope` open: no registration, no upstream release. These
- * constants exist so a typo is a compile error rather than a silently
- * mis-labelled denial, not because the spine needs to recognize them.
+ * - **Its policy** (`policy_check`) names repos and files. `fuz_forge_token_create_scoped`
+ *   stores one for every template but `admin`.
+ * - **Its scope** (`api_token.scope`, the spine's) names RPC methods. On the surfaces below
+ *   it is all or nothing: only a `full` scope is admitted.
  *
- * `surface:db_admin` deliberately **reuses the spine's own name** for the same
- * table browser fuz_app ships and fuz_forge re-auths. Matching is the desirable
- * case — one surface, one label, whichever backend refused.
+ * **The policy governs a token that has one, and the scope governs a token that doesn't.**
+ * The other arrangements fail:
  *
- * ## Which axis governs, and why it depends on the token
+ * - Requiring the scope of a token with a policy would refuse every token the policy
+ *   templates mint, since the mint gives them a scope that reaches no non-RPC surface.
+ * - Checking only the policy would let a token that the spine's `account_token_create`
+ *   narrowed to a few RPC methods reach every file and repo. It has no policy, and a `null`
+ *   policy passes `policy_check`.
  *
- * Two per-token controls sit on the same requests:
+ * The file store and git apply the rule per request (`token_scope_admits_forge_surface`),
+ * because it depends on a database row. No template mints a token for the table browser, so
+ * `server/routes/db.ts` declares its surface on the route instead, as `required_scope`.
  *
- * - **The forge policy** (`fuz_forge_api_token_policy` / `policy_check`) —
- *   *which repos, which filenames?* Resource-bound, the vocabulary the spine
- *   deliberately has none for, written by `fuz_forge_token_create_scoped`.
- * - **Token scope** (spine, `api_token.scope`) — all-or-nothing over non-RPC
- *   surfaces, `NOT NULL`, so a bearer credential always has an answer.
- *
- * They are not layers to stack. **A token has exactly one of them as its
- * authority over a forge surface**, and which one depends on how it was minted:
- *
- * - Minted by `fuz_forge_token_create_scoped` → it has a policy row, and the
- *   policy governs. Its spine scope is `Methods` by construction (the file /
- *   forge templates derive `Methods(∅)`, since they grant no RPC), so consulting
- *   the scope here would refuse every token the forge's own scoped-mint
- *   feature exists to issue.
- * - Minted by the spine's `account_token_create` → **no policy row**, and the
- *   scope governs. `policy_check(null, …)` returns `true`, which is this axis
- *   abstaining rather than granting; without the scope consulted, a token
- *   narrowed to a couple of RPC methods reached the file store and git with
- *   full resource authority.
- *
- * `token_scope_admits_forge_surface` is that rule, and every forge surface
- * gate goes through it.
- *
- * ## Why these surfaces are not `auth.required_scope` route declarations
- *
- * Because the decision is conditional on a DB row, a declarative whole-surface
- * refusal cannot express it — and would be the wrong gate anyway. Rule 3 is
- * blunt precisely because its surfaces have **no identity a token can name**:
- * nothing mints a token *for* the db-admin browser, which is why
- * `server/routes/db.ts` does declare `surface:db_admin` and is right to. The
- * file store and git smart-HTTP are the opposite shape — the forge's policy
- * vocabulary names them (`files.read:<filename>`, `forge.push:<repo_id>`) and
- * its templates mint tokens for them — so a blanket refusal would refuse what
- * the minter deliberately allowed.
+ * A surface's name decides nothing. It labels a refusal.
  *
  * @module
  */
@@ -67,39 +31,24 @@ import { token_scope_admits_non_rpc, type TokenScope } from '@fuzdev/fuz_app/aut
 import type { FuzForgeTokenPolicy } from './fuz_forge_token_policy_schema.ts';
 
 /**
- * The db-admin table browser (`/api/db/*`) — fuz_app's `create_db_route_specs`,
- * re-authed to admin + session-only for the dashboard. Paginated rows of every
- * browsable table, plus row `DELETE`. The channel gate now refuses every
- * bearer before this scope is consulted; the declaration stays as the dormant
- * second fence should the channel gate ever re-widen.
- *
- * The one forge surface gated declaratively, because it is the one no token is
- * ever minted *for*.
+ * The table browser (`/api/db/*`), under the spine's own name for it. Its routes admit only
+ * sessions, so the declared scope refuses nothing today; it would still refuse a narrowed
+ * token if they came to admit tokens.
  */
 export const SURFACE_DB_ADMIN = 'surface:db_admin';
 
-/**
- * The file store (`/api/fuz_forge/files/*`) — upload, list, download, delete
- * over the cell + fact substrate.
- */
+/** The file store (`/api/fuz_forge/files/*`). */
 export const SURFACE_FILE_STORE = 'surface:file_store';
 
 /**
- * Git smart-HTTP (`/<slug>.git/*`) — mounted at app root, outside the `/api/*`
- * middleware chain, authenticating an api token as the HTTP Basic password.
- *
- * Unlike the two above this name never reaches the wire: the locked-down git
- * posture answers every failure with one generic 401, so nothing enumerates via
- * a distinct denial shape. It labels the refusal in the server log.
+ * Git smart-HTTP (`/<slug>.git/*`). This name shows only in the server log, because the
+ * git routes answer every auth refusal with the same 401.
  */
 export const SURFACE_GIT_HTTP = 'surface:git_http';
 
 /**
- * Every non-RPC surface fuz_forge exposes to a bearer credential.
- *
- * The census reconciles this against the live route mount and the live gate
- * sites, so adding a surface without a decision fails the suite rather than
- * shipping ungated.
+ * Every `SURFACE_*` name. A new non-RPC surface that admits API tokens needs a name here
+ * and a gate that uses it.
  */
 export const FUZ_FORGE_TOKEN_SURFACES = [
 	SURFACE_DB_ADMIN,
@@ -110,26 +59,12 @@ export const FUZ_FORGE_TOKEN_SURFACES = [
 export type FuzForgeTokenSurface = (typeof FUZ_FORGE_TOKEN_SURFACES)[number];
 
 /**
- * May this credential reach a forge surface the resource policy says nothing
- * about?
+ * Whether a credential may go on to the capability check on a forge surface. One with a
+ * policy may, and `policy_check` then decides; one without needs a `full` scope.
  *
- * The default-deny half of the rule in this module's docs. Returns `true` when
- * a policy row exists — the policy is that token's authority and
- * `policy_check` has already answered — and otherwise falls through to the
- * spine scope, where a narrowed token is refused.
- *
- * Session and daemon-token credentials resolve to a `full` scope by
- * construction, so they pass unchanged; so does a grandfathered bearer token,
- * whose backfilled scope is `full`. What newly fails is the case that had no
- * gate at all: a bearer token minted through the spine's `account_token_create`
- * with a narrowed scope and no policy row.
- *
- * `scope` is `null` for an anonymous caller, who holds no credential to
- * narrow — the surrounding role gate is what refuses them.
- *
- * @param policy - the request's forge policy, or `null` when the token has no row
- * @param scope - the credential's scope (`resolved_auth_scope`), or `null` when anonymous
- * @returns `true` to let the capability check stand, `false` to refuse the surface
+ * @param policy - `null` when the credential has no policy row
+ * @param scope - `full` for a session or a daemon token, and `null` for an anonymous
+ * caller, who passes and is left to the role gate
  */
 export const token_scope_admits_forge_surface = (
 	policy: FuzForgeTokenPolicy | null,

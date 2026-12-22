@@ -1,20 +1,3 @@
-/**
- * Environment loader for backend server.
- *
- * Runtime-agnostic: uses `RuntimeDeps` for environment access.
- * Validates against the shared schema and fails fast on invalid configuration.
- *
- * Lazy loading: env is only validated when first accessed via `load_env`, so
- * the module can be imported without triggering validation.
- *
- * The validated env is cached in a module-level singleton with no reset
- * hatch, deliberately: a process reads its environment once at boot and the
- * server has no reload path, so a second `load_env` returning something other
- * than the first would be a bug rather than a feature.
- *
- * @module
- */
-
 import {
 	load_env as load_env_generic,
 	EnvValidationError,
@@ -27,12 +10,13 @@ import { ServerEnv } from './schema.ts';
 let cached_env: ServerEnv | null = null;
 
 /**
- * Load and validate environment variables.
+ * Load the server env from `runtime`, printing what is wrong with an invalid one before it
+ * throws.
  *
- * Results are cached after first call. Throws on validation failure.
+ * The first env that validates is kept for the life of the process: every later call
+ * returns it, whatever `runtime` it is given.
  *
- * @param runtime - runtime with env_get capability
- * @returns validated environment configuration
+ * @throws EnvValidationError when the env doesn't match `ServerEnv`
  */
 export const load_env = (runtime: Pick<RuntimeDeps, 'env_get'>): ServerEnv => {
 	if (cached_env) return cached_env;
