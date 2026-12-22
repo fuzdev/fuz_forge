@@ -30,11 +30,10 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use crate::common::{bare_db, boot_forge, forge_env, seed_admin_token};
-use axum::body::Body;
-use axum::http::{Request, header};
+use axum::http::header;
 use fuz_auth::RateLimiterMode;
 use fuz_forge_server::FuzForgeEnv;
-use fuz_testing::TestDir;
+use fuz_testing::{TestDir, response_json, rpc_request};
 use serde_json::{Value, json};
 
 /// The host-policy refusal's wire message — `SEED_FROM_HOST_MESSAGE` in
@@ -101,19 +100,13 @@ impl Booted {
     /// One JSON-RPC call over the composed router, bearer-authenticated as the
     /// admin. Returns the parsed envelope.
     async fn rpc(&self, method: &str, params: Value) -> Value {
-        let body = json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params});
-        let request = Request::builder()
-            .method("POST")
-            .uri("/api/rpc")
-            .header(header::CONTENT_TYPE, "application/json")
-            .header(header::AUTHORIZATION, format!("Bearer {}", self.token))
-            .body(Body::from(body.to_string()))
-            .expect("the request builds");
+        let bearer = format!("Bearer {}", self.token);
+        let request = rpc_request(&[(header::AUTHORIZATION, &bearer)], method, &params);
         let response = self
             .router
             .send_for_testing(request, fuz_http::TEST_PEER)
             .await;
-        serde_json::from_slice(response.body()).expect("a JSON-RPC envelope")
+        response_json(response).await.1
     }
 
     /// `fuz_forge_repo_create` with `params`.

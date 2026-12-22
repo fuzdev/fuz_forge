@@ -28,10 +28,11 @@
     reason = "test helpers outside `#[test]` fns panic on a failed setup or check"
 )]
 
-use crate::common::files::{Booted, body_json, boot};
+use crate::common::files::{Booted, boot};
 use axum::body::{Body, Bytes};
 use axum::http::StatusCode;
 use futures::StreamExt as _;
+use fuz_testing::execute_sql;
 use serde_json::{Value, json};
 
 /// Soft-delete the live cell at `files/<filename>`, as a delete writes it.
@@ -74,10 +75,8 @@ impl Booted {
     }
 
     async fn upload(&self, filename: &str, bytes: &'static [u8]) -> (StatusCode, Value) {
-        let response = self
-            .request("POST", filename, Body::from(Bytes::from_static(bytes)))
-            .await;
-        (response.status(), body_json(response).await)
+        self.request("POST", filename, Body::from(Bytes::from_static(bytes)))
+            .await
     }
 }
 
@@ -93,19 +92,14 @@ async fn an_upload_whose_file_is_deleted_while_it_streams_creates_it() {
     let pool = booted.pool.pool().clone();
     let body = futures::stream::once(async { Ok::<_, std::io::Error>(Bytes::from_static(b"sec")) })
         .chain(futures::stream::once(async move {
-            pool.get()
-                .await
-                .expect("pool.get")
-                .execute(DELETE_SQL, &[&path("gone.txt")])
-                .await
-                .expect("delete the cell");
+            execute_sql(&pool, DELETE_SQL, &[&path("gone.txt")]).await;
             Ok(Bytes::from_static(b"ond"))
         }));
-    let response = booted
+    let (status, body) = booted
         .request("POST", "gone.txt", Body::from_stream(body))
         .await;
-    assert_eq!(response.status(), StatusCode::OK);
-    assert_eq!(body_json(response).await["status"], json!("created"));
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["status"], json!("created"));
     assert_eq!(
         booted.cells_at("gone.txt").await,
         vec![(false, blake3_of(b"first")), (true, blake3_of(b"second"))]
@@ -173,15 +167,15 @@ async fn a_delete_that_loses_to_a_concurrent_delete_is_a_miss() {
     let booted = boot(crate::common::bare_postgres_db().await).await;
     let (status, _) = booted.upload("once.txt", b"bytes").await;
     assert_eq!(status, StatusCode::OK);
-    let (played, response, _) = fuz_testing::race!(
+    let (played, (status, body), _) = fuz_testing::race!(
         booted.pool.pool(),
         first: |tx| async { tx.execute(DELETE_SQL, &[&path("once.txt")]).await },
         second: booted.request("DELETE", "once.txt", Body::empty()).await
     );
     assert_eq!(played.expect("the competing delete"), 1);
-    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    assert_eq!(status, StatusCode::NOT_FOUND);
     assert_eq!(
-        body_json(response).await,
+        body,
         json!({"error": "file_not_found", "message": "File not found"})
     );
 }
@@ -195,21 +189,18 @@ async fn a_delete_that_loses_to_a_concurrent_delete_is_a_miss() {
 #[ignore = "postgres-only: a trigger stands in for two lost races"]
 async fn an_upload_that_loses_the_path_twice_answers_409() {
     let booted = boot(crate::common::bare_postgres_db().await).await;
-    booted
-        .pool
-        .get()
-        .await
-        .expect("pool.get")
-        .batch_execute(
-            "CREATE FUNCTION path_taken() RETURNS trigger LANGUAGE plpgsql AS $$
-             BEGIN
-               RAISE unique_violation USING MESSAGE = 'duplicate key value violates unique constraint \"idx_cell_path_unique\"';
-             END $$;
-             CREATE TRIGGER path_taken BEFORE INSERT ON cell
-               FOR EACH ROW WHEN (NEW.path = 'files/taken.txt') EXECUTE FUNCTION path_taken();",
-        )
-        .await
-        .expect("install the trigger");
+    execute_sql(
+        &booted.pool,
+        "CREATE FUNCTION path_taken() RETURNS trigger LANGUAGE plpgsql AS $$
+         BEGIN
+           RAISE unique_violation
+             USING MESSAGE = 'duplicate key value violates unique constraint \"idx_cell_path_unique\"';
+         END $$;
+         CREATE TRIGGER path_taken BEFORE INSERT ON cell
+           FOR EACH ROW WHEN (NEW.path = 'files/taken.txt') EXECUTE FUNCTION path_taken();",
+        &[],
+    )
+    .await;
     let (status, body) = booted.upload("taken.txt", b"mine").await;
     assert_eq!(status, StatusCode::CONFLICT, "{body}");
     assert_eq!(body, json!({"error": "cell_path_taken"}));

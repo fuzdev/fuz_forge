@@ -636,15 +636,9 @@ mod tests {
                 .extensions_mut()
                 .insert(ConnectInfo(peer("127.0.0.1")));
             let response = router.clone().oneshot(request).await.expect("infallible");
-            assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE, "{uri}");
-            let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
-                .await
-                .expect("a body");
-            assert_eq!(
-                serde_json::from_slice::<Value>(&bytes).expect("JSON"),
-                json!({"error": "service_unavailable"}),
-                "{uri}"
-            );
+            let (status, body) = fuz_testing::response_json(response).await;
+            assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{uri}");
+            assert_eq!(body, json!({"error": "service_unavailable"}), "{uri}");
         }
     }
 }

@@ -74,9 +74,8 @@ async fn publish_then_install_tool_over_forge_storage() {
     // → fuz_forge).
     let pool = bare_db().await;
 
-    // Boot the router in-process. `build_router` runs the migration chain
-    // internally; production `Argon2idHasher` is fine (api-token auth is
-    // blake3-hashed + seeded directly, so no password hashing happens here).
+    // Boot the router in-process; `build_router` runs the migration chain
+    // internally.
     let env = FuzForgeEnv {
         fact_store_path: Some(facts_dir),
         repo_path: None,

@@ -815,11 +815,9 @@ mod tests {
             "test",
             &FactError::Pool(deadpool_postgres::PoolError::Closed),
         );
-        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
-        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
-            .await
-            .expect("a body");
-        assert_eq!(&bytes[..], br#"{"error":"service_unavailable"}"#);
+        let (status, body) = fuz_testing::response_text(response).await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(body, r#"{"error":"service_unavailable"}"#);
 
         let response =
             internal_error_response_with_source("test", &FactError::Internal("x".to_owned()));

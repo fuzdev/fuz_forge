@@ -176,30 +176,16 @@ mod tests {
     //! alone — a `require_auth` that skipped `check_origin` would pass every
     //! cross case behind the stack.
 
-    use std::sync::Arc;
-
     use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 
     use super::require_auth;
 
-    /// A gate over a pool that never connects — `create_pool` only parses the
-    /// URL, so a request the origin check refuses never reaches it.
+    /// A gate over a pool that never connects, so a request it refuses was
+    /// refused before anything read the database.
     fn gate() -> fuz_auth::AuthGate {
         fuz_auth::AuthGate {
-            pool: fuz_db::create_pool(
-                "postgres://route_auth@127.0.0.1:1/none",
-                &fuz_db::PoolOptions::default(),
-            )
-            .expect("a lazy pool"),
-            keyring: Arc::new(
-                fuz_auth::Keyring::new(&"k".repeat(fuz_auth::keyring::MIN_KEY_LENGTH))
-                    .expect("a keyring"),
-            ),
-            daemon_token_state: None,
             session_cookie_name: crate::router::FUZ_FORGE_SESSION_COOKIE_NAME,
-            allowed_origins: fuz_http::AllowedOrigins::parse("http://localhost:*")
-                .expect("an allowlist"),
-            background_writes: Arc::default(),
+            ..fuz_testing::testing_auth_gate(fuz_testing::unreachable_pool())
         }
     }
 
@@ -207,11 +193,7 @@ mod tests {
         let response = require_auth(&gate(), headers, fuz_http::UNRESOLVED_CLIENT_IP)
             .await
             .expect_err("no credential resolves here");
-        let status = response.status();
-        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
-            .await
-            .expect("a body");
-        (status, serde_json::from_slice(&bytes).expect("a JSON body"))
+        fuz_testing::response_json(response).await
     }
 
     #[tokio::test]
@@ -235,7 +217,7 @@ mod tests {
         let mut allowed = HeaderMap::new();
         allowed.insert(
             header::ORIGIN,
-            HeaderValue::from_static("http://localhost:5173"),
+            HeaderValue::from_static(fuz_testing::TESTING_ALLOWED_ORIGIN),
         );
         for headers in [HeaderMap::new(), allowed] {
             let (status, body) = status_and_body(&headers).await;
@@ -264,9 +246,7 @@ mod tests {
                 .and_then(|v| v.to_str().ok()),
             Some("application/json")
         );
-        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
-            .await
-            .expect("a body");
-        assert_eq!(&bytes[..], br#"{"error":"service_unavailable"}"#);
+        let (_, body) = fuz_testing::response_text(response).await;
+        assert_eq!(body, r#"{"error":"service_unavailable"}"#);
     }
 }

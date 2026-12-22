@@ -27,7 +27,7 @@ use std::time::Duration;
 
 use crate::common::{bare_postgres_db, boot_forge, forge_env};
 use fuz_forge_server::broadcasts::methods::FUZ_FORGE_REPO_UPDATED;
-use fuz_testing::TestDir;
+use fuz_testing::{TestDir, execute_sql, query_scalar};
 use serde_json::{Value, json};
 use tokio::io::AsyncWriteExt;
 use tokio::net::TcpStream;
@@ -65,11 +65,7 @@ async fn a_receive_callback_dropped_mid_commit_still_broadcasts() {
     )
     .await;
 
-    let client = pool.get().await.expect("pool.get");
-    client
-        .batch_execute(SLOW_CELL_COMMIT_SQL)
-        .await
-        .expect("install the slow-commit trigger");
+    execute_sql(&pool, SLOW_CELL_COMMIT_SQL, &[]).await;
     let data = json!({
         "slug": "fuzdev/past_commit",
         "name": "past_commit",
@@ -77,15 +73,13 @@ async fn a_receive_callback_dropped_mid_commit_still_broadcasts() {
         // the digest `handlers::hash_hook_secret` stores
         "hook_secret_hash": fuz_crypto::ContentHash::blake3(SECRET.as_bytes()).to_hex(),
     });
-    let cell_id: uuid::Uuid = client
-        .query_one(
-            "INSERT INTO cell (path, data, kind) \
-             VALUES ('repos/fuzdev/past_commit', $1::text::jsonb, 'repo') RETURNING id",
-            &[&data.to_string()],
-        )
-        .await
-        .expect("insert the repo cell")
-        .get(0);
+    let cell_id: uuid::Uuid = query_scalar(
+        &pool,
+        "INSERT INTO cell (path, data, kind) \
+         VALUES ('repos/fuzdev/past_commit', $1::text::jsonb, 'repo') RETURNING id",
+        &[&data.to_string()],
+    )
+    .await;
 
     // a recording socket on the forge's realtime registry — where the
     // broadcast fans out to the admin WebSockets
@@ -148,14 +142,12 @@ async fn a_receive_callback_dropped_mid_commit_still_broadcasts() {
     tokio::time::timeout(STEP_TIMEOUT, app.backend.background_writes().drain())
         .await
         .expect("the tracker drains");
-    let head_sha: Option<String> = client
-        .query_one(
-            "SELECT data->>'head_sha' FROM cell WHERE id = $1",
-            &[&cell_id],
-        )
-        .await
-        .expect("read the cell")
-        .get(0);
+    let head_sha: Option<String> = query_scalar(
+        &pool,
+        "SELECT data->>'head_sha' FROM cell WHERE id = $1",
+        &[&cell_id],
+    )
+    .await;
     assert_eq!(head_sha.as_deref(), Some(NEW_SHA), "the write committed");
 }
 
@@ -166,19 +158,14 @@ async fn a_receive_callback_dropped_mid_commit_still_broadcasts() {
 async fn until_commit_sleeps(pool: &fuz_db::Pool) {
     tokio::time::timeout(STEP_TIMEOUT, async {
         loop {
-            let in_flight: i64 = pool
-                .get()
-                .await
-                .expect("pool.get")
-                .query_one(
-                    "SELECT count(*) FROM pg_stat_activity \
-                     WHERE datname = current_database() AND state = 'active' \
-                     AND wait_event = 'PgSleep'",
-                    &[],
-                )
-                .await
-                .expect("read pg_stat_activity")
-                .get(0);
+            let in_flight: i64 = query_scalar(
+                pool,
+                "SELECT count(*) FROM pg_stat_activity \
+                 WHERE datname = current_database() AND state = 'active' \
+                 AND wait_event = 'PgSleep'",
+                &[],
+            )
+            .await;
             if in_flight > 0 {
                 return;
             }

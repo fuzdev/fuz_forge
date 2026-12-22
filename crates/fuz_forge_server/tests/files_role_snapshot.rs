@@ -21,15 +21,11 @@
     reason = "test helpers outside `#[test]` fns panic on a failed setup or check"
 )]
 
-use crate::common::COOKIE_KEYS;
-use crate::common::files::{Booted, body_json, boot};
+use crate::common::files::{Booted, boot, forge_cookie};
 use axum::body::{Body, Bytes};
 use axum::http::StatusCode;
 use futures::StreamExt as _;
-use fuz_forge_server::router::FUZ_FORGE_SESSION_COOKIE_NAME;
-use fuz_testing::{
-    grant_role, grant_scoped_role, mint_session_cookie, seed_account_actor, seed_extra_actor,
-};
+use fuz_testing::{grant_role, grant_scoped_role, seed_account_actor, seed_extra_actor};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -118,11 +114,11 @@ impl Booted {
 #[tokio::test]
 async fn an_upload_across_a_revoke_of_the_admitting_grant_is_refused() {
     let booted = boot(crate::common::bare_db().await).await;
-    let response = booted
+    let (status, body) = booted
         .request("POST", "revoked.txt", booted.body_revoking(booted.grant_id))
         .await;
-    assert_eq!(response.status(), StatusCode::FORBIDDEN);
-    assert_eq!(body_json(response).await, json!({"error": "role_revoked"}));
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(body, json!({"error": "role_revoked"}));
     assert_eq!(
         booted.cell_live("revoked.txt").await,
         None,
@@ -142,13 +138,13 @@ async fn an_upload_across_a_revoke_of_the_admitting_grant_is_refused() {
 async fn an_unchanged_upload_across_a_revoke_of_the_admitting_grant_is_refused() {
     let booted = boot(crate::common::bare_db().await).await;
     // the bytes `body_revoking` sends
-    let first = booted.request("POST", "same.txt", Body::from("ab")).await;
-    assert_eq!(first.status(), StatusCode::OK);
-    let response = booted
+    let (status, _) = booted.request("POST", "same.txt", Body::from("ab")).await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, body) = booted
         .request("POST", "same.txt", booted.body_revoking(booted.grant_id))
         .await;
-    assert_eq!(response.status(), StatusCode::FORBIDDEN);
-    assert_eq!(body_json(response).await, json!({"error": "role_revoked"}));
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(body, json!({"error": "role_revoked"}));
     assert_eq!(booted.cell_live("same.txt").await, Some(true));
     assert_eq!(
         booted.refusal_rows().await,
@@ -163,11 +159,11 @@ async fn an_unchanged_upload_across_a_revoke_of_the_admitting_grant_is_refused()
 async fn an_upload_across_a_revoke_of_another_grant_of_the_acting_actor_is_refused() {
     let booted = boot(crate::common::bare_db().await).await;
     let other_grant_id = grant_role(&booted.pool, booted.actor_id, OTHER_ROLE).await;
-    let response = booted
+    let (status, body) = booted
         .request("POST", "revoked.txt", booted.body_revoking(other_grant_id))
         .await;
-    assert_eq!(response.status(), StatusCode::FORBIDDEN);
-    assert_eq!(body_json(response).await, json!({"error": "role_revoked"}));
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(body, json!({"error": "role_revoked"}));
     assert_eq!(
         booted.cell_live("revoked.txt").await,
         None,
@@ -190,27 +186,27 @@ async fn a_persona_without_admin_is_refused_though_a_sibling_holds_it() {
     let as_persona = |filename: &str| format!("{filename}?acting={persona_id}");
     let as_admin = |filename: &str| format!("{filename}?acting={}", booted.actor_id);
 
-    let refused = booted
+    let (status, body) = booted
         .request("POST", &as_persona("persona.txt"), Body::from("bytes"))
         .await;
-    assert_eq!(refused.status(), StatusCode::FORBIDDEN);
+    assert_eq!(status, StatusCode::FORBIDDEN);
     assert_eq!(
-        body_json(refused).await,
+        body,
         json!({"error": "insufficient_permissions", "required_roles": ["admin"]})
     );
     assert_eq!(booted.cell_live("persona.txt").await, None);
 
-    let uploaded = booted
+    let (status, _) = booted
         .request("POST", &as_admin("kept.txt"), Body::from("bytes"))
         .await;
-    assert_eq!(uploaded.status(), StatusCode::OK, "the admin sibling acts");
+    assert_eq!(status, StatusCode::OK, "the admin sibling acts");
 
-    let refused = booted
+    let (status, body) = booted
         .request("DELETE", &as_persona("kept.txt"), Body::empty())
         .await;
-    assert_eq!(refused.status(), StatusCode::FORBIDDEN);
+    assert_eq!(status, StatusCode::FORBIDDEN);
     assert_eq!(
-        body_json(refused).await,
+        body,
         json!({"error": "insufficient_permissions", "required_roles": ["admin"]})
     );
     assert_eq!(booted.cell_live("kept.txt").await, Some(true));
@@ -226,10 +222,10 @@ async fn an_upload_with_its_grant_standing_commits() {
         Ok::<_, std::io::Error>(Bytes::from_static(b"a")),
         Ok(Bytes::from_static(b"b")),
     ]);
-    let response = booted
+    let (status, _) = booted
         .request("POST", "kept.txt", Body::from_stream(body))
         .await;
-    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(status, StatusCode::OK);
     assert_eq!(booted.cell_live("kept.txt").await, Some(true));
     assert_eq!(booted.refusal_rows().await, Vec::new());
 }
@@ -241,14 +237,14 @@ async fn an_upload_with_its_grant_standing_commits() {
 #[ignore = "postgres-only: observes a lock wait"]
 async fn a_delete_across_a_revoke_of_the_admitting_grant_is_refused() {
     let booted = boot(crate::common::bare_postgres_db().await).await;
-    let uploaded = booted
+    let (status, _) = booted
         .request("POST", "kept.txt", Body::from("kept bytes"))
         .await;
-    assert_eq!(uploaded.status(), StatusCode::OK);
+    assert_eq!(status, StatusCode::OK);
 
     let (account_id, grant_id, revoker_id) =
         (booted.account_id, booted.grant_id, booted.revoker_id);
-    let (played, response, _) = fuz_testing::race!(
+    let (played, (status, body), _) = fuz_testing::race!(
         booted.pool.pool(),
         first: |tx| async {
             tx.query(LOCK_ACCOUNT_SQL, &[&account_id]).await?;
@@ -257,8 +253,8 @@ async fn a_delete_across_a_revoke_of_the_admitting_grant_is_refused() {
         second: booted.request("DELETE", "kept.txt", Body::empty()).await
     );
     played.expect("the revoke");
-    assert_eq!(response.status(), StatusCode::FORBIDDEN);
-    assert_eq!(body_json(response).await, json!({"error": "role_revoked"}));
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(body, json!({"error": "role_revoked"}));
     assert_eq!(
         booted.cell_live("kept.txt").await,
         Some(true),
@@ -276,10 +272,10 @@ async fn a_delete_across_a_revoke_of_the_admitting_grant_is_refused() {
 #[tokio::test]
 async fn a_scoped_admin_grant_alone_is_refused() {
     let booted = boot(crate::common::bare_db().await).await;
-    let uploaded = booted
+    let (status, _) = booted
         .request("POST", "kept.txt", Body::from("bytes"))
         .await;
-    assert_eq!(uploaded.status(), StatusCode::OK);
+    assert_eq!(status, StatusCode::OK);
 
     let (account_id, actor_id) = seed_account_actor(&booted.pool, "files_scoped_admin").await;
     grant_scoped_role(
@@ -290,28 +286,21 @@ async fn a_scoped_admin_grant_alone_is_refused() {
         Uuid::new_v4(),
     )
     .await;
-    let keyring = fuz_auth::Keyring::new(COOKIE_KEYS).expect("a keyring");
-    let cookie = mint_session_cookie(
-        &booted.pool,
-        &keyring,
-        account_id,
-        FUZ_FORGE_SESSION_COOKIE_NAME,
-    )
-    .await;
+    let cookie = forge_cookie(&booted.pool, account_id).await;
     let insufficient = json!({"error": "insufficient_permissions", "required_roles": ["admin"]});
 
-    let refused = booted
+    let (status, body) = booted
         .request_as(&cookie, "POST", "scoped.txt", Body::from("bytes"))
         .await;
-    assert_eq!(refused.status(), StatusCode::FORBIDDEN);
-    assert_eq!(body_json(refused).await, insufficient);
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(body, insufficient);
     assert_eq!(booted.cell_live("scoped.txt").await, None);
 
-    let refused = booted
+    let (status, body) = booted
         .request_as(&cookie, "DELETE", "kept.txt", Body::empty())
         .await;
-    assert_eq!(refused.status(), StatusCode::FORBIDDEN);
-    assert_eq!(body_json(refused).await, insufficient);
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(body, insufficient);
     assert_eq!(booted.cell_live("kept.txt").await, Some(true));
 }
 
@@ -321,19 +310,18 @@ async fn a_scoped_admin_grant_alone_is_refused() {
 #[tokio::test]
 async fn an_omitted_acting_on_a_two_actor_account_is_actor_required() {
     let booted = boot(crate::common::bare_db().await).await;
-    let uploaded = booted
+    let (status, _) = booted
         .request("POST", "kept.txt", Body::from("bytes"))
         .await;
-    assert_eq!(uploaded.status(), StatusCode::OK);
+    assert_eq!(status, StatusCode::OK);
     let persona_id = seed_extra_actor(&booted.pool, booted.account_id, "persona").await;
 
     for (method, filename, body) in [
         ("POST", "unpicked.txt", Body::from("bytes")),
         ("DELETE", "kept.txt", Body::empty()),
     ] {
-        let response = booted.request(method, filename, body).await;
-        assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{method}");
-        let body = body_json(response).await;
+        let (status, body) = booted.request(method, filename, body).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{method}");
         assert_eq!(body["error"], json!("actor_required"), "{method}: {body}");
         let mut available: Vec<String> = body["available"]
             .as_array()

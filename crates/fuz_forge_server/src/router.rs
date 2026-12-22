@@ -258,24 +258,25 @@ mod tests {
 
     use crate::env::FuzForgeEnv;
 
-    /// The forge env over `origins` (no database: boot-only), with the
-    /// wildcard opt-in as given.
-    fn env_over(origins: &str, allow_origin_wildcards: bool) -> FuzForgeEnv {
-        FuzForgeEnv::from_vars(&|k| match k {
-            "FUZ_ALLOWED_ORIGINS" => Some(origins.to_owned()),
-            "FUZ_TRUSTED_PROXIES" => Some(",".to_owned()),
-            "FUZ_ALLOW_ORIGIN_WILDCARDS" => allow_origin_wildcards.then(|| "true".to_owned()),
-            _ => None,
+    /// The boot-only env (no database), over the spine's `testing_server_vars`
+    /// with `overrides` read first.
+    fn env_over(overrides: &[(&str, &str)]) -> FuzForgeEnv {
+        let vars = fuz_testing::testing_server_vars(None);
+        FuzForgeEnv::from_vars(&|k| {
+            overrides
+                .iter()
+                .find(|(name, _)| *name == k)
+                .map(|(_, value)| (*value).to_owned())
+                .or_else(|| vars(k))
         })
         .expect("the env parses")
     }
 
+    const WILDCARD: (&str, &str) = ("FUZ_ALLOWED_ORIGINS", "http://localhost:*");
+
     fn options() -> super::BuildRouterOptions {
         super::BuildRouterOptions {
-            backend: fuz_actions::server::SpineBackendOptions::production(
-                std::sync::Arc::new(fuz_auth::Argon2idHasher::new()),
-                fuz_auth::AuthCleanupSchedule::Off,
-            ),
+            backend: fuz_testing::testing_boot_options(fuz_auth::RateLimiterMode::Enforced),
             extra_action_specs_factory: None,
             final_action_specs_factory: None,
             action_rate_limiters: fuz_auth::RateLimiterMode::Enforced,
@@ -284,7 +285,7 @@ mod tests {
     }
 
     async fn send(path: &str, origin: Option<&str>) -> (StatusCode, String) {
-        let built = super::build_router(&env_over("http://localhost:5173", false), options())
+        let built = super::build_router(&env_over(&[]), options())
             .await
             .expect("boot-only builds without a database");
         let super::BuiltRouter::BootOnly(router) = built else {
@@ -296,16 +297,14 @@ mod tests {
         }
         let request = builder.body(Body::empty()).expect("the request builds");
         let response = router.send_for_testing(request, fuz_http::TEST_PEER).await;
-        let status = response.status();
-        let body = response.into_body();
-        (status, String::from_utf8_lossy(&body).into_owned())
+        fuz_testing::response_text(response).await
     }
 
     /// The boot-only branch refuses a wildcard allowlist without the opt-in,
     /// as the full boot does, before any database exists — and boots with it.
     #[tokio::test]
     async fn without_a_database_a_wildcard_origin_still_needs_the_opt_in() {
-        let refused = super::build_router(&env_over("http://localhost:*", false), options()).await;
+        let refused = super::build_router(&env_over(&[WILDCARD]), options()).await;
         let message = match refused {
             Err(fuz_actions::server::StartupError::Config(message)) => message,
             Err(other) => other.to_string(),
@@ -315,7 +314,11 @@ mod tests {
             message.starts_with("FUZ_ALLOWED_ORIGINS holds a wildcard entry"),
             "{message:?}"
         );
-        let built = super::build_router(&env_over("http://localhost:*", true), options()).await;
+        let built = super::build_router(
+            &env_over(&[WILDCARD, ("FUZ_ALLOW_ORIGIN_WILDCARDS", "true")]),
+            options(),
+        )
+        .await;
         assert!(matches!(built, Ok(super::BuiltRouter::BootOnly(_))));
     }
 
@@ -353,11 +356,12 @@ mod gates {
     use axum::http::{Request, StatusCode, header};
     use fuz_http::{DEFAULT_BODY_LIMIT_BYTES, GatedRouter};
 
+    use fuz_testing::TESTING_ALLOWED_ORIGIN;
+
     use super::FUZ_FORGE_BACKEND_SPEC;
     use crate::app::FuzForgeApp;
     use crate::env::FuzForgeEnv;
 
-    const ALLOWED_ORIGIN: &str = "http://localhost:5173";
     const FOREIGN_ORIGIN: &str = "https://elsewhere.example";
     const FORBIDDEN_ORIGIN: &str = r#"{"error":"forbidden_origin"}"#;
     const PAYLOAD_TOO_LARGE: &str = r#"{"error":"payload_too_large"}"#;
@@ -365,13 +369,10 @@ mod gates {
     /// The forge's full router over an inert core, composed as `build_router`
     /// composes it, the limiters enforced.
     fn full_router() -> GatedRouter {
-        let env = FuzForgeEnv::from_vars(&|k| match k {
-            "FUZ_ALLOWED_ORIGINS" => Some(ALLOWED_ORIGIN.to_owned()),
-            "FUZ_TRUSTED_PROXIES" => Some(",".to_owned()),
-            _ => None,
-        })
-        .expect("the env parses");
-        let backend = fuz_testing::inert_app_backend(&FUZ_FORGE_BACKEND_SPEC, ALLOWED_ORIGIN);
+        let env = FuzForgeEnv::from_vars(&fuz_testing::testing_server_vars(None))
+            .expect("the env parses");
+        let backend =
+            fuz_testing::inert_app_backend(&FUZ_FORGE_BACKEND_SPEC, TESTING_ALLOWED_ORIGIN);
         let ready = fuz_http::ready_router(fuz_http::ReadyRouteState {
             pool: backend.pool.clone(),
             expected: std::sync::Arc::new(
@@ -420,10 +421,7 @@ mod gates {
         }
         let request = builder.body(Body::empty()).expect("the request builds");
         let response = router.send_for_testing(request, fuz_http::TEST_PEER).await;
-        (
-            response.status(),
-            String::from_utf8_lossy(response.body()).into_owned(),
-        )
+        fuz_testing::response_text(response).await
     }
 
     /// [`send_with`] with no extra headers.
@@ -497,12 +495,19 @@ mod gates {
     async fn an_allowed_origin_without_a_credential_is_unauthenticated() {
         let router = full_router();
         for uri in ["/api/server/status", "/api/admin/audit/stream"] {
-            for origin in [None, Some(ALLOWED_ORIGIN)] {
+            for origin in [None, Some(TESTING_ALLOWED_ORIGIN)] {
                 let (status, body) = send(&router, "GET", uri, origin, None).await;
                 assert_eq!(status, StatusCode::UNAUTHORIZED, "{uri} {origin:?}: {body}");
             }
         }
-        let (status, body) = send(&router, "GET", "/health", Some(ALLOWED_ORIGIN), None).await;
+        let (status, body) = send(
+            &router,
+            "GET",
+            "/health",
+            Some(TESTING_ALLOWED_ORIGIN),
+            None,
+        )
+        .await;
         assert_eq!(status, StatusCode::OK, "{body}");
     }
 

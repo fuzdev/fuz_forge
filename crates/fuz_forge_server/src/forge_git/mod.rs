@@ -419,19 +419,12 @@ mod tests {
                     .oneshot(request.body(Body::empty()).expect("a request"))
                     .await
                     .expect("infallible");
-                let status = response.status();
                 let challenge = response
                     .headers()
                     .get(header::WWW_AUTHENTICATE)
                     .map(|v| v.to_str().expect("ascii").to_owned());
-                let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
-                    .await
-                    .expect("a body");
-                out.push((
-                    status,
-                    challenge,
-                    String::from_utf8(bytes.to_vec()).expect("utf-8"),
-                ));
+                let (status, body) = fuz_testing::response_text(response).await;
+                out.push((status, challenge, body));
             }
             out
         }

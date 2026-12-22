@@ -1,26 +1,24 @@
 //! A booted forge over a test database, driven in-process, with an admin
 //! holding a session — what the file-store suites send their requests to.
 
-use std::net::SocketAddr;
-
-use axum::Router;
 use axum::body::Body;
-use axum::extract::ConnectInfo;
-use axum::http::{Request, header};
-use axum::response::Response;
+use axum::http::{Request, StatusCode, header};
 use fuz_forge_server::app::FuzForgeApp;
 use fuz_forge_server::router::FUZ_FORGE_SESSION_COOKIE_NAME;
-use fuz_testing::{TestDb, TestDir, grant_role, mint_session_cookie, seed_account_actor};
+use fuz_http::{GatedRouter, TEST_PEER};
+use fuz_testing::{
+    TestDb, TestDir, grant_role, mint_session_cookie, response_json, seed_account_actor,
+    seed_actor, testing_keyring,
+};
 use serde_json::Value;
-use tower::ServiceExt as _;
 use uuid::Uuid;
 
-use super::{COOKIE_KEYS, boot_forge, forge_env};
+use super::{boot_forge, forge_env};
 
 /// A forge over `pool`, driven in-process, with an admin holding a session.
 pub struct Booted {
     pub pool: TestDb,
-    pub router: Router,
+    pub router: GatedRouter,
     pub app: FuzForgeApp,
     pub account_id: Uuid,
     pub actor_id: Uuid,
@@ -43,13 +41,11 @@ pub async fn boot(pool: TestDb) -> Booted {
 
     let (account_id, actor_id) = seed_account_actor(&pool, "files_admin").await;
     let grant_id = grant_role(&pool, actor_id, fuz_auth::ROLE_ADMIN).await;
-    let (_, revoker_id) = seed_account_actor(&pool, "files_revoker").await;
-    let keyring = fuz_auth::Keyring::new(COOKIE_KEYS).expect("a keyring");
-    let cookie =
-        mint_session_cookie(&pool, &keyring, account_id, FUZ_FORGE_SESSION_COOKIE_NAME).await;
+    let revoker_id = seed_actor(&pool, "files_revoker").await;
+    let cookie = forge_cookie(&pool, account_id).await;
     Booted {
         pool,
-        router: router.into_router_for_testing(),
+        router,
         app,
         account_id,
         actor_id,
@@ -60,10 +56,16 @@ pub async fn boot(pool: TestDb) -> Booted {
     }
 }
 
+/// A session of `account_id`'s, as the booted forge's `Cookie` value.
+pub async fn forge_cookie(pool: &TestDb, account_id: Uuid) -> String {
+    let keyring = testing_keyring();
+    mint_session_cookie(pool, &keyring, account_id, FUZ_FORGE_SESSION_COOKIE_NAME).await
+}
+
 impl Booted {
     /// `target` is the filename, with an `?acting=` query when the account has
-    /// several actors.
-    pub async fn request(&self, method: &str, target: &str, body: Body) -> Response {
+    /// several actors. Every answer is JSON.
+    pub async fn request(&self, method: &str, target: &str, body: Body) -> (StatusCode, Value) {
         self.request_as(&self.cookie, method, target, body).await
     }
 
@@ -74,8 +76,8 @@ impl Booted {
         method: &str,
         target: &str,
         body: Body,
-    ) -> Response {
-        let mut req = Request::builder()
+    ) -> (StatusCode, Value) {
+        let request = Request::builder()
             .method(method)
             .uri(format!("/api/fuz_forge/files/{target}"))
             .header(header::HOST, "127.0.0.1")
@@ -83,17 +85,7 @@ impl Booted {
             .header(header::CONTENT_TYPE, "application/octet-stream")
             .body(body)
             .expect("request builds");
-        // `serve_with_shutdown` inserts the peer; a `oneshot` has no connection
-        req.extensions_mut().insert(ConnectInfo(
-            "127.0.0.1:40000"
-                .parse::<SocketAddr>()
-                .expect("peer parses"),
-        ));
-        self.router
-            .clone()
-            .oneshot(req)
-            .await
-            .expect("router responds")
+        response_json(self.router.send_for_testing(request, TEST_PEER).await).await
     }
 
     pub async fn cell_live(&self, filename: &str) -> Option<bool> {
@@ -109,12 +101,4 @@ impl Booted {
             .expect("read the cell")
             .map(|row| row.get(0))
     }
-}
-
-/// A response's JSON body.
-pub async fn body_json(response: Response) -> Value {
-    let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
-        .await
-        .expect("a body");
-    serde_json::from_slice(&bytes).expect("a JSON body")
 }

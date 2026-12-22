@@ -19,7 +19,7 @@
 )]
 
 use crate::common::{bare_db, boot_forge, forge_env, seed_admin_token};
-use fuz_testing::TestDir;
+use fuz_testing::{TestDir, execute_sql, query_scalar};
 
 const SLUG: &str = "fuzdev/tombstone";
 
@@ -55,18 +55,13 @@ async fn boot() -> Booted {
     // A repo cell at `repos/<slug>` plus the bare repo its id names on disk, so
     // an authorized request reaches `git http-backend` and gets a real
     // advertisement rather than a 500.
-    let cell_id: uuid::Uuid = pool
-        .get()
-        .await
-        .expect("pool.get")
-        .query_one(
-            "INSERT INTO cell (path, data, kind) \
-             VALUES ($1, '{}'::jsonb, 'repo') RETURNING id",
-            &[&format!("repos/{SLUG}")],
-        )
-        .await
-        .expect("insert cell")
-        .get(0);
+    let cell_id: uuid::Uuid = query_scalar(
+        &pool,
+        "INSERT INTO cell (path, data, kind) \
+         VALUES ($1, '{}'::jsonb, 'repo') RETURNING id",
+        &[&format!("repos/{SLUG}")],
+    )
+    .await;
     let bare = repo_root.join(format!("{cell_id}.git"));
     let git = |args: &[&str]| {
         assert!(
@@ -174,13 +169,7 @@ impl Booted {
 
     /// Run one DDL statement against the test database.
     async fn ddl(&self, sql: &str) {
-        self.pool
-            .get()
-            .await
-            .expect("pool.get")
-            .batch_execute(sql)
-            .await
-            .expect(sql);
+        execute_sql(&self.pool, sql, &[]).await;
     }
 }
 

@@ -15,7 +15,6 @@
 pub mod files;
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
 use fuz_auth::{RateLimiterMode, TokenScopeDocument};
 use fuz_forge_server::FuzForgeEnv;
@@ -24,50 +23,42 @@ use fuz_forge_server::router::{
     BuildRouterOptions, BuiltRouter, build_router, fuz_forge_migration_namespaces,
 };
 use fuz_testing::{
-    TestDb, TestEngine, TestingDbOptions, fresh_test_db, grant_role, mint_api_token,
-    seed_account_actor,
+    TestDb, TestEngine, TestingDbOptions, grant_role, mint_api_token, query_scalar,
+    seed_account_actor, testing_boot_options, testing_server_vars,
 };
 use uuid::Uuid;
 
-/// A bare database: no migrations, no scratch DDL.
-const BARE_DB: TestingDbOptions<'static> = TestingDbOptions {
+/// The suites' database: the chain `build_router` runs — a fresh bootstrap of
+/// what `fuzfd` migrates on boot (`MIGRATED_DB.open()`).
+pub const MIGRATED_DB: TestingDbOptions<'static> = TestingDbOptions {
     suite: "fuz_forge_server",
-    migrations: &[],
+    migrations: &fuz_forge_migration_namespaces(),
     setup_sql: None,
     engine: TestEngine::Any,
-};
-
-/// [`BARE_DB`] over the chain `build_router` runs — a fresh bootstrap of what
-/// `fuzfd` migrates on boot (`MIGRATED_DB.open()`).
-pub const MIGRATED_DB: TestingDbOptions<'static> = TestingDbOptions {
-    migrations: &fuz_forge_migration_namespaces(),
-    ..BARE_DB
 };
 
 /// A database with nothing in it, for a suite whose `build_router` call runs
 /// the migration chain itself; boot `build_router` over its `url()`.
 pub async fn bare_db() -> TestDb {
-    assert_bare(fresh_test_db(BARE_DB).await).await
+    assert_bare(MIGRATED_DB.bare().open().await).await
 }
 
 /// [`bare_db`] on PostgreSQL alone, for a test observing what only PostgreSQL
 /// has.
 pub async fn bare_postgres_db() -> TestDb {
-    assert_bare(fresh_test_db(BARE_DB.postgres_only()).await).await
+    assert_bare(MIGRATED_DB.postgres_only().bare().open().await).await
 }
 
 /// `db`, checked to hold no migration tracker: the bare form is what makes
 /// these suites the in-crate guard that `build_router` migrates, so nothing
 /// may exist for it to build on.
 async fn assert_bare(db: TestDb) -> TestDb {
-    let tracker: Option<String> = db
-        .get()
-        .await
-        .expect("pool.get")
-        .query_one("SELECT to_regclass('public.schema_version')::text", &[])
-        .await
-        .expect("probe schema_version")
-        .get(0);
+    let tracker: Option<String> = query_scalar(
+        &db,
+        "SELECT to_regclass('public.schema_version')::text",
+        &[],
+    )
+    .await;
     assert!(
         tracker.is_none(),
         "a bare database must hand back an unmigrated schema"
@@ -75,26 +66,13 @@ async fn assert_bare(db: TestDb) -> TestDb {
     db
 }
 
-/// The cookie key a booted forge signs sessions with.
-pub const COOKIE_KEYS: &str = "0123456789abcdef0123456789abcdef";
-
-/// A forge's env over `pool`, every store root under `scratch`. A suite that
-/// differs overrides the field it's about.
+/// A forge's env over `pool`, its base the spine's `testing_server_vars` and
+/// every store root under `scratch`. A suite that differs overrides the field
+/// it's about.
 pub fn forge_env(pool: &TestDb, scratch: &Path) -> FuzForgeEnv {
     FuzForgeEnv {
-        base: fuz_http::BaseServerEnv {
-            database_url: Some(pool.url().to_owned()),
-            cookie_keys: Some(COOKIE_KEYS.to_owned()),
-            host: None,
-            port: None,
-            allowed_origins: fuz_http::AllowedOrigins::parse("http://127.0.0.1")
-                .expect("valid allowlist"),
-            trusted_proxies: Vec::new(),
-            bootstrap_token_path: None,
-            allow_origin_wildcards: false,
-            db_checkout_timeout: fuz_db::DEFAULT_CHECKOUT_TIMEOUT,
-            db_audit_checkout_timeout: fuz_db::DEFAULT_AUDIT_CHECKOUT_TIMEOUT,
-        },
+        base: fuz_http::BaseServerEnv::from_vars(&testing_server_vars(Some(pool.url())))
+            .expect("the base env parses"),
         git_path: "/usr/local/bin:/usr/bin:/bin".to_owned(),
         fact_store_path: Some(scratch.join("facts")),
         repo_path: Some(scratch.join("repos")),
@@ -106,20 +84,17 @@ pub fn forge_env(pool: &TestDb, scratch: &Path) -> FuzForgeEnv {
     }
 }
 
-/// Boot the forge as `fuzfd` does, running its migration chain, with the auth
-/// cleanup off and the action limiters in the given mode.
+/// Boot the forge as `fuzfd` does, running its migration chain, over the spine's
+/// `testing_boot_options` with its limiters enforced, and the action limiters
+/// in the given mode.
 pub async fn boot_forge(
     env: &FuzForgeEnv,
     action_rate_limiters: RateLimiterMode,
 ) -> (fuz_http::GatedRouter, FuzForgeApp) {
-    let hasher: Arc<dyn fuz_auth::PasswordHasher> = Arc::new(fuz_auth::Argon2idHasher::new());
     let BuiltRouter::Live { router, app } = build_router(
         env,
         BuildRouterOptions {
-            backend: fuz_actions::server::SpineBackendOptions::production(
-                hasher,
-                fuz_auth::AuthCleanupSchedule::Off,
-            ),
+            backend: testing_boot_options(RateLimiterMode::Enforced),
             extra_action_specs_factory: None,
             final_action_specs_factory: None,
             action_rate_limiters,
