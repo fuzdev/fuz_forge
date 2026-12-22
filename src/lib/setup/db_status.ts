@@ -1,10 +1,5 @@
 /**
- * The development database's status: connectivity, tables, and migration versions.
- *
- * Prints the same `database status` / `url:` header as `fuzfd db-status` (plus
- * the TS-only `driver:` line), then `format_db_status`'s report. The URL
- * prints without its password or query. When the database can't be reached,
- * the report goes to stderr alone, as with `fuzfd db-status`.
+ * The status of the development database: connectivity, tables, and migration versions.
  *
  * @module
  */
@@ -18,7 +13,6 @@ import { ReportedError, TaskError } from '@fuzdev/gro/task_error.ts';
 import { fuz_forge_migration_namespaces } from '../server/db/fuz_forge_schema.ts';
 import { DEV_ENV_PATH } from './env_file.ts';
 
-/** Capabilities for `run_db_status`. */
 export interface DbStatusDeps {
 	/** The project directory, where the env file is read. */
 	project: Pick<DirRead, 'read_text_if_exists'>;
@@ -29,11 +23,14 @@ export interface DbStatusDeps {
 }
 
 /**
- * Report the status of the database `.env.development`'s `DATABASE_URL` names. Read-only.
+ * Prints the status of the database that `.env.development`'s `DATABASE_URL` names, the URL
+ * without its password or query. It writes nothing to the database.
  *
- * @param deps - the env-file read, the connection, and the output sink
+ * When connected, the report is the one `fuzfd db-status` prints, plus a `driver:` line. When
+ * the database can't be reached, the reason goes to stderr alone.
+ *
  * @throws `TaskError` - when `.env.development` has no `DATABASE_URL`
- * @throws `ReportedError` - when the database can't be reached, after reporting why on stderr
+ * @throws `ReportedError` - when the database can't be reached, after reporting why
  */
 export const run_db_status = async (deps: DbStatusDeps): Promise<void> => {
 	const { DATABASE_URL: database_url } = await read_env_vars(deps.project, DEV_ENV_PATH, [

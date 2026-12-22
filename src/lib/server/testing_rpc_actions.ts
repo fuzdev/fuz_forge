@@ -1,24 +1,11 @@
 /**
- * The `_testing_*` RPC actions the cross-process test binaries mount beside
- * the forge's own surface — one list, read by the binary
- * (`testing_server_build.ts`) and by the cross suites that resolve methods off
- * the declared surface (the conformance table, the differential, and the
- * generated auth rows), so a seam can't be mounted in one place and missing
- * from the other.
+ * The `_testing_*` RPC actions that the cross-process test binaries mount beside the forge's
+ * own. The binaries and the cross-backend suites read one list, so the suites can't expect an
+ * action the binary lacks. The Rust test binary registers the same set, in
+ * `crates/testing_fuz_forge_server/src/main.rs`.
  *
- * - `create_fuz_forge_testing_rpc_actions` — fuz_app's `create_testing_actions`
- *   bundle with a `reset_state` truncating the forge's domain tables, the
- *   standalone upstream `_testing_origin_check` and
- *   `_testing_shorten_credential_expiry` seams, and the forge's own
- *   `_testing_await_signal`.
- * - `create_fuz_forge_testing_final_rpc_actions` — `_testing_action_manifest`,
- *   built over the assembled mount (it dumps the live method set).
- *
- * The Rust `testing_fuz_forge_server` registers the same set
- * (`crates/testing_fuz_forge_server/src/main.rs`).
- *
- * **NEVER ships in a release.** Reaches into fuz_app's `testing/cross_backend/`
- * modules, which throw on production-bundle load.
+ * Never ships in a release: it imports fuz_app's `testing/` modules, which throw outside a
+ * development build.
  *
  * @module
  */
@@ -48,28 +35,16 @@ import { fuz_forge_domain_truncate_tables } from './db/fuz_forge_schema.ts';
 import type { FinalRpcActionsFactory } from './app_assembly.ts';
 
 /**
- * `_testing_await_signal` — park until the request's `ctx.signal` aborts,
- * or until `timeout_ms` elapses, and report which happened.
+ * Parks until the request's `ctx.signal` aborts or `timeout_ms` elapses, and reports which.
+ * A `cancel` notification gets no reply, so this is how a test sees from the wire whether one
+ * reached the handler.
  *
- * The seam that makes client cancellation observable from the wire. A
- * `cancel` notification is answered with no frame by contract, so a backend
- * that drops it looks identical on the socket to one that honors it; the
- * only difference a test can see is whether the *cancelled request's* own
- * response says its signal fired. This action is that difference, and the
- * cross-backend `ws_cancel.cross.test.ts` asserts one expectation over both
- * backends against it. Twin of the Rust
- * `create_testing_await_signal_action_spec` in
+ * It isn't gated on the daemon token as the rest of the `_testing_*` family is. The WS
+ * transport it exists to exercise authenticates its upgrade with a session cookie and can't
+ * send that token. It reads and writes nothing, so any account may call it.
+ *
+ * Twin of `create_testing_await_signal_action_spec` in
  * `crates/testing_fuz_forge_server/src/main.rs`.
- *
- * **Auth diverges from the rest of the `_testing_*` family on purpose.**
- * The others gate on the daemon-token credential, but the cross-process WS
- * transport authenticates its upgrade with a session cookie and has no way
- * to present a bearer token, so a daemon-token spec is unreachable over the
- * transport this action exists to exercise. It takes the weakest gate that
- * still admits that socket — account-grain, any credential — which on the
- * forge means admin anyway, since the WS upgrade is
- * `require_role(ROLE_ADMIN)`. It reads and writes nothing; the fence that
- * matters is the binary, which never ships.
  */
 const testing_await_signal_action_spec = {
 	method: '_testing_await_signal',
@@ -86,13 +61,7 @@ const testing_await_signal_action_spec = {
 		"Test seam: awaits the request's abort signal against a timeout and reports whether the signal fired. Makes a client `cancel` notification's effect observable on the wire."
 } satisfies RequestResponseActionSpec;
 
-/**
- * Race `signal`'s abort against `timeout_ms`.
- *
- * @param signal - the handler's per-request abort signal
- * @param timeout_ms - how long to wait before giving up
- * @returns `true` when the signal fired first, `false` on timeout
- */
+/** Resolves to `true` when `signal` aborts, or `false` once `timeout_ms` elapses first. */
 const await_abort_signal = (signal: AbortSignal, timeout_ms: number): Promise<boolean> =>
 	new Promise((resolve) => {
 		if (signal.aborted) {
@@ -110,7 +79,6 @@ const await_abort_signal = (signal: AbortSignal, timeout_ms: number): Promise<bo
 		signal.addEventListener('abort', on_abort, { once: true });
 	});
 
-/** Options for `create_fuz_forge_testing_rpc_actions`. */
 export interface FuzForgeTestingRpcActionsOptions {
 	/**
 	 * The daemon-token state the daemon-token middleware reads —
@@ -122,12 +90,8 @@ export interface FuzForgeTestingRpcActionsOptions {
 }
 
 /**
- * The `_testing_*` actions the test binaries mount on both transports
- * (HTTP RPC + `/api/ws`), ahead of `create_fuz_forge_testing_final_rpc_actions`.
- *
- * @param deps - the backend deps the seams close over
- * @param options - the daemon-token state and session cookie name
- * @returns the seams, in mount order
+ * The actions both mounts carry, HTTP RPC and `/api/ws`, apart from the manifest that
+ * `create_fuz_forge_testing_final_rpc_actions` adds.
  */
 export const create_fuz_forge_testing_rpc_actions = (
 	deps: AppDeps,
@@ -146,12 +110,12 @@ export const create_fuz_forge_testing_rpc_actions = (
 	}),
 	// `_testing_origin_check` — the origin allowlist conformance probe the
 	// shared backdoor suite drives; standalone upstream rather than in the
-	// bundle. Twin of the Rust binary's `create_testing_origin_check_action_spec`.
+	// bundle. Twin of `fuz_testing`'s `create_testing_origin_check_action_spec`.
 	create_testing_origin_check_action(),
 	// `_testing_credential_read` — read the session cookie, the bearer token and
 	// the daemon token out of a list of header lines, so the credential
 	// conformance table runs row by row against this server's header grammar;
-	// standalone upstream too. Twin of the Rust binary's
+	// standalone upstream too. Twin of `fuz_testing`'s
 	// `create_testing_credential_read_action_spec`.
 	create_testing_credential_read_action({
 		keyring: deps.keyring,
@@ -159,7 +123,7 @@ export const create_fuz_forge_testing_rpc_actions = (
 	}),
 	// `_testing_shorten_credential_expiry` — pull an account's session and
 	// token expiry in, for the credential-deadline close; also standalone
-	// upstream. Twin of the Rust binary's
+	// upstream. Twin of `fuz_testing`'s
 	// `create_testing_shorten_credential_expiry_action_spec`.
 	create_testing_shorten_credential_expiry_action(),
 	rpc_action(testing_await_signal_action_spec, async ({ timeout_ms }, ctx) => ({
@@ -168,11 +132,9 @@ export const create_fuz_forge_testing_rpc_actions = (
 ];
 
 /**
- * `_testing_action_manifest`, built over an assembled mount: it dumps the live
- * method set, so it must see every action mounted above it. Each mount (HTTP
- * RPC + WS) calls this with its own list, so the manifest an endpoint serves
- * describes that endpoint. Twin of the Rust binary's
- * `final_action_specs_factory`.
+ * Builds `_testing_action_manifest`, which lists the methods of the mount it is given.
+ * `build_rpc_endpoint_specs` calls this last, and `/api/ws` serves the same list. Twin of the
+ * `final_action_specs_factory` that the Rust test binary passes.
  */
 export const create_fuz_forge_testing_final_rpc_actions: FinalRpcActionsFactory = (mounted) => [
 	create_testing_action_manifest_action(mounted)

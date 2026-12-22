@@ -1,22 +1,10 @@
 /**
- * fuz_forge domain seam for the cross-process test binary.
+ * Builds the app that the TS cross-process test binaries serve. It is the production
+ * `create_app` with the test seams wired in, since a stand-in could drift from the wire shapes
+ * the cross-backend suites compare.
  *
- * The runtime-neutral orchestration (serve, daemon-info, WS attach, drain)
- * + the Node and Bun adapters live in fuz_app
- * (`@fuzdev/fuz_app/testing/cross_backend/testing_server_{core,node,bun}.ts`).
- * This module keeps only what's fuz_forge-specific: building the production
- * `create_app` with the test seams wired — `stub_password_deps`, daemon-token
- * file, the test rate-limiter gates, and the `_testing_*` seams from
- * `testing_rpc_actions.ts` — the bundle on both mounts, and through the
- * last-position `final_rpc_actions_factory` `_testing_action_manifest`, which
- * has to enumerate the mount it lives on.
- *
- * Reusing the production `create_app` (rather than a parallel test assembly)
- * is deliberate: the cross-backend harness exists to catch wire-shape drift,
- * so the spawned backend must be the real app, not a divergent stand-in.
- *
- * **NEVER ships in a release.** Reaches into fuz_app's `testing/cross_backend/`
- * modules which throw on production-bundle load.
+ * Never ships in a release: it imports fuz_app's `testing/` modules, which throw outside a
+ * development build.
  *
  * @module
  */
@@ -41,21 +29,23 @@ export interface ResolvedFuzForgeTestingConfig {
 	host: string;
 	port: number;
 	/**
-	 * Where the daemon-token file holds the run's token:
-	 * `{FUZ_FORGE_DAEMON_TOKEN_DIR}/run/daemon_token`, exactly where
-	 * `build_test_backend_paths` tells the harness to read it. The Rust test
-	 * binary reads the same env var.
+	 * The file the server writes its daemon token to,
+	 * `{FUZ_FORGE_DAEMON_TOKEN_DIR}/run/daemon_token`, where fuz_app's test harness reads it.
 	 */
 	daemon_token_path: string;
 }
 
-/** The env var naming the harness's per-backend root, the daemon token's `{dir}`. */
+/**
+ * The env var naming the directory the harness gives this backend. The Rust test binary reads
+ * it too.
+ */
 export const FUZ_FORGE_DAEMON_TOKEN_DIR_ENV = 'FUZ_FORGE_DAEMON_TOKEN_DIR';
 
 /**
- * Resolve `{host, port, daemon_token_path}` from the spawned process env.
- * The `BackendConfig.env` (built by `make_default_ts_backend_config`)
- * supplies `HOST` / `PORT` / `FUZ_FORGE_DAEMON_TOKEN_DIR`.
+ * Reads the bind address and the daemon-token path from the env.
+ *
+ * @throws Error if `FUZ_FORGE_DAEMON_TOKEN_DIR` is unset or empty, or `load_env` refuses the
+ * env
  */
 export const resolve_fuz_forge_testing_config = (
 	runtime: RuntimeDeps
@@ -82,27 +72,16 @@ export interface BuildFuzForgeTestingAppOptions {
 	/** Extract the raw TCP connection IP from a Hono context (adapter-specific). */
 	get_connection_ip: (c: Context) => string | undefined;
 	daemon_token_path: string;
-	/**
-	 * Runtime-specific subprocess primitives for the forge git routes. Wired
-	 * so the cross-process `repo_push` suite can drive smart-HTTP push (which
-	 * spawns `git http-backend`) and the repo read RPCs (`git log`/`show`)
-	 * against the spawned binary. The standard suite never exercises these.
-	 */
 	spawn_streaming: SpawnStreaming;
 	spawn_collect: SpawnCollect;
 	/**
-	 * The runtime's WS upgrade helper, passed through to `create_app` — each
-	 * entry passes `BuildTestingAppContext.prepare_websocket()`, whose adapter
-	 * threads the prepared WS server into `serve`. Mounts `/api/ws` so the
-	 * cross-process WS suites can drive the socket.
+	 * The runtime's WS upgrade helper, from the harness's `prepare_websocket`, which sets up the
+	 * socket server that `serve` uses. `create_app` mounts `/api/ws` over it.
 	 */
 	upgrade_websocket: UpgradeWebSocket;
 }
 
-/**
- * Build the fuz_forge test app over the production `create_app` with the
- * test seams wired.
- */
+/** Builds the production app with the test seams wired in. It serves no static files. */
 export const build_fuz_forge_testing_app = async (
 	options: BuildFuzForgeTestingAppOptions
 ): Promise<BuiltTestingApp> => {
@@ -149,7 +128,7 @@ export const build_fuz_forge_testing_app = async (
 				});
 			},
 			// last-position: `_testing_action_manifest` dumps the live method set,
-			// so each mount builds it over its own assembled list
+			// so it is built from the assembled list
 			final_rpc_actions_factory: create_fuz_forge_testing_final_rpc_actions
 		}
 	});

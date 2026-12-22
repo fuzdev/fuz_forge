@@ -1,13 +1,7 @@
 /**
- * Capabilities detection for the fuz_forge admin dashboard.
- *
- * Three probes, each in its own `AsyncSlot`: the public `/health`
- * reachability check, the authenticated `/api/server/status` build report,
- * and the authenticated `/api/db/health` database report. One slot per
- * request is what keeps them independent — a failed probe surfaces its own
- * error, retries on its own, and neither hides nor blocks the other two.
- * The only ordering left is the real dependency: an unreachable backend
- * makes the two authenticated probes pointless, so `init` skips them.
+ * The admin dashboard's probes of the backend: the public `/health`, and the authenticated
+ * `/api/server/status` and `/api/db/health`. Each has its own `AsyncSlot`, so one that fails
+ * shows its own error and is retried by itself.
  *
  * @module
  */
@@ -21,30 +15,21 @@ import {
 } from '@fuzdev/fuz_app/ui/request_error.ts';
 import { probe_backend } from '@fuzdev/fuz_app/ui/backend_probe.svelte.ts';
 
-/**
- * Svelte context for Capabilities.
- */
 export const capabilities_context = create_context<Capabilities>();
 
-/**
- * Success payload of the public `/health` probe.
- */
+/** What a passing `/health` probe reports. */
 export interface BackendInfo {
 	/** Round-trip milliseconds of the `/health` request. */
 	response_time: number;
 }
 
-/**
- * Success payload of the authenticated `/api/server/status` probe.
- */
+/** What `/api/server/status` reports. */
 export interface ServerInfo {
 	version: string | null;
 	uptime_ms: number | null;
 }
 
-/**
- * Success payload of the authenticated `/api/db/health` probe.
- */
+/** What `/api/db/health` reports. */
 export interface DatabaseInfo {
 	type: 'postgres' | null;
 	name: string | null;
@@ -58,65 +43,34 @@ export interface DatabaseInfo {
  */
 const probe_needs_check = <T>(slot: AsyncSlot<T>): boolean => slot.initial || slot.failed;
 
-/**
- * System capabilities detection and tracking.
- *
- * Usage:
- * ```svelte
- * <script>
- *   const capabilities = new Capabilities();
- *   onMount(() => capabilities.init());
- * </script>
- *
- * {#if capabilities.backend.succeeded}
- *   {@render children?()}
- * {:else if capabilities.backend.loading}
- *   <p>Connecting...</p>
- * {:else}
- *   <p>Backend unavailable: {capabilities.backend.error ? format_request_error(capabilities.backend.error, texts) : texts.connection_error()}</p>
- * {/if}
- * ```
- */
+/** The state of the three probes. None runs until `init` or its own `check_*` is called. */
 export class Capabilities {
-	/**
-	 * Backend reachability, via the public `/health` endpoint.
-	 */
+	/** Whether the backend answers, by the public `/health`. */
 	readonly backend = new AsyncSlot<BackendInfo>();
 
-	/**
-	 * Server build details, via the account-authenticated
-	 * `/api/server/status` endpoint.
-	 */
+	/** The server build, from the authenticated `/api/server/status`. */
 	readonly server = new AsyncSlot<ServerInfo>();
 
-	/**
-	 * Database details, via the account-authenticated `/api/db/health`
-	 * endpoint.
-	 */
+	/** The database, from the authenticated `/api/db/health`. */
 	readonly database = new AsyncSlot<DatabaseInfo>();
 
 	/**
-	 * Wall-clock time of the last settled `check_backend`, or `null` before
-	 * the first. `AsyncSlot` tracks status, not when a run resolved, and the
-	 * dashboard shows a "last checked" stamp for a failed attempt as well as
-	 * a successful one.
+	 * When `check_backend` last settled, whether it succeeded or failed, in epoch milliseconds.
+	 * `null` before the first.
 	 */
 	backend_checked_at: number | null = $state(null);
 
-	/** Wall-clock time of the last settled `check_server`. See `backend_checked_at`. */
+	/** When `check_server` last settled, as `backend_checked_at` tells it. */
 	server_checked_at: number | null = $state(null);
 
-	/** Wall-clock time of the last settled `check_database`. See `backend_checked_at`. */
+	/** When `check_database` last settled, as `backend_checked_at` tells it. */
 	database_checked_at: number | null = $state(null);
 
-	/**
-	 * Whether the backend is available and responding.
-	 */
 	readonly backend_available = $derived(this.backend.succeeded);
 
 	/**
-	 * Run every probe that hasn't succeeded yet. Idempotent: an already
-	 * successful or in-flight probe is skipped, a failed one is retried.
+	 * Runs each probe that has never run or whose last run failed. The two authenticated ones
+	 * are left out unless `/health` has passed.
 	 */
 	async init(): Promise<void> {
 		if (probe_needs_check(this.backend)) await this.check_backend();
@@ -130,10 +84,8 @@ export class Capabilities {
 	}
 
 	/**
-	 * Check backend reachability via the public `/health` endpoint — only the
-	 * health reply counts, never a static fallback's HTML. A failed probe is a
-	 * `connection` error: the backend didn't answer as one, and the probe's
-	 * reason rides along as its `message` for a log.
+	 * Probes `/health`. Only the health reply passes, never a static fallback's HTML. Every
+	 * failure is a `connection` error, with the reason in its `message`.
 	 */
 	async check_backend(): Promise<void> {
 		const start = performance.now();
@@ -146,10 +98,6 @@ export class Capabilities {
 		this.backend_checked_at = Date.now();
 	}
 
-	/**
-	 * Fetch server details (version, uptime) from the protected
-	 * `/api/server/status` endpoint.
-	 */
 	async check_server(): Promise<void> {
 		await this.server.run(async (signal) => {
 			const res = await ui_fetch('/api/server/status', { signal });
@@ -160,9 +108,6 @@ export class Capabilities {
 		this.server_checked_at = Date.now();
 	}
 
-	/**
-	 * Check database availability via the protected `/api/db/health` endpoint.
-	 */
 	async check_database(): Promise<void> {
 		await this.database.run(async (signal) => {
 			const res = await ui_fetch('/api/db/health', { signal });

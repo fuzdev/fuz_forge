@@ -1,7 +1,6 @@
 /**
- * Reactive state for the forge-hosted repo list: a one-shot fetch via the
- * typed RPC client. Callers subscribe to the `fuz_forge_repo_updated`
- * broadcast at the component layer to re-fetch on every push.
+ * Reactive state for the list of forge-hosted repos. A push doesn't refetch it: the caller
+ * subscribes to `fuz_forge_repo_updated` and calls `fetch`.
  *
  * @module
  */

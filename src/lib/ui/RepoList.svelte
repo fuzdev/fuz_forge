@@ -10,11 +10,7 @@
 		clone_url_origin
 	}: {
 		repos: Array<FuzForgeRepoOutput>;
-		/**
-		 * Origin for the clone URL — typically `window.location.origin` at
-		 * call sites. The page passes it in so this component stays SSR-safe
-		 * (no `window` access at module scope) and easy to unit-test.
-		 */
+		/** The origin of the clone URLs, passed in so that this component never reads `window`. */
 		clone_url_origin: string;
 	} = $props();
 

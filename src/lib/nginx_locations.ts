@@ -1,14 +1,6 @@
 /**
- * The forge-specific nginx `location` blocks, shared by both deploy configs.
- *
- * `zap.ts` (Debian/systemd) and `zap.forge2.ts` (Alpine/OpenRC) differ only in
- * distro shape — package manager, service manager, nginx include layout — and
- * both document the server block as identical. Holding these blocks in one
- * place is what makes that claim true: hand-duplicated copies drift, and a
- * copy that drops `X-Forwarded-Proto` on the git route has the daemon read
- * HTTPS pushes as plaintext.
- *
- * `{{port}}` stays a literal placeholder for zap's template engine.
+ * The forge's own nginx `location` blocks, written once for `zap.ts` (Debian) and
+ * `zap.forge2.ts` (Alpine) so that their server blocks can't drift apart.
  *
  * @module
  */
@@ -16,49 +8,33 @@
 import { limit_conn_directives } from '@fuzdev/zap/recipe_nginx.ts';
 
 /**
- * The connection caps of the site's proxied locations (the recipe's defaults, which the
- * site recipe writes in `/api`, `/health`, and `/ready`), at the location indent.
+ * The site recipe's default connection caps, which it also writes in `/api`, `/health`, and
+ * `/ready`, at the location indent.
  */
 const LIMIT_CONN = limit_conn_directives()
 	.map((directive) => `        ${directive}`)
 	.join('\n');
 
 /**
- * The file-store upload cap on a deployed host, in bytes: nginx's
- * `client_max_body_size` on the file-store location, and the host's
- * `FUZ_FORGE_FILE_STORE_MAX_BYTES` (both deploy configs append it to the host
- * env), so the edge and the backend refuse at the same size.
+ * The file store's upload cap on a deployed host, in bytes. nginx takes it from the location
+ * block, and the backend from `FUZ_FORGE_FILE_STORE_MAX_BYTES`, which both deploy configs set
+ * to it, so the two refuse at the same size.
  */
 export const FORGE_FILE_STORE_MAX_BYTES = 900 * 1024 * 1024;
 
 /**
- * Build the forge `extra_locations` block for `{debian,alpine}_nginx_spa_site`.
+ * The `extra_locations` text for zap's `debian_nginx_spa_site` and `alpine_nginx_spa_site`: a
+ * 404 for the loopback-only `/internal`, the file store, and git over HTTP. `{{port}}` is left
+ * for zap to fill in.
  *
- * Three blocks the generic SPA recipe doesn't carry: the loopback-only
- * `/internal` 404, the large-body file store, and git smart-HTTP.
+ * The file store and git blocks have no `limit_req`, and `/api`'s doesn't reach them, since
+ * nginx picks both over `location /api`. What bounds them is their body caps, the connection
+ * caps, and the daemon's auth.
  *
- * None of them sets `add_header`, which is load-bearing — nginx drops every
- * inherited `add_header` in a block that declares one of its own, so staying
- * silent is what keeps the server-level security headers applying here.
+ * None of the blocks may set `add_header`. nginx gives a block that sets one none of the
+ * server's, which would drop the security headers there.
  *
- * Neither the file store nor the git route carries `limit_req`, and that is
- * deliberate rather than an omission. nginx selects them over `location /api`
- * (the file store as a `^~` prefix, which also keeps the git regex off its paths;
- * the git route as a regex, which beats any plain prefix), so the `/api` rate
- * limit never applies — which is what you want for a large push or a slow clone,
- * where a request-rate cap would reject legitimate traffic long before it
- * deterred anyone. The git regex matches exactly the daemon's git route shape,
- * `/<org>/<repo>.git/…`, so no other `/api` path escapes the rate limit or the
- * default body cap through it; an `/api/<repo>.git/…` path is the git route for
- * an org named `api`. Their bound is
- * the body-size cap plus the daemon's own auth, which refuses a git Basic
- * password without an API token's shape before any query, so junk credentials
- * cost no database work. The edge bound they do carry is the site's connection caps
- * (`limit_conn_directives`), per address and in total, which count a push or clone for
- * as long as it runs rather than per request.
- *
- * @returns the `extra_locations` text, indented to the server-block level with
- * no leading or trailing blank line.
+ * @returns text indented for the server block, with no blank line at either end
  */
 export const forge_nginx_locations = (): string =>
 	`    # /internal/* is loopback-only on the daemon (post-receive callback,

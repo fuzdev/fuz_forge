@@ -22,7 +22,7 @@ import { all_fuz_forge_action_specs } from './action_specs.ts';
  * identifiers like `admin_specs.account_list_action_spec` resolve to the
  * right module.
  *
- * `include_protocol_actions: true` keeps `heartbeat` / `cancel` in the
+ * `include_protocol_actions: true` keeps `heartbeat` / `cancel` / `peer/ping` in the
  * runtime arrays + typed maps so the registry built from `action_specs`
  * covers every dispatchable method and `ActionInputs[method]` resolves
  * uniformly. The narrow handler-side enums in `action_metatypes.ts`

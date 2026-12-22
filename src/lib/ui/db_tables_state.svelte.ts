@@ -1,9 +1,3 @@
-/**
- * Reactive state for the admin DB tables sidebar.
- *
- * @module
- */
-
 import { AsyncSlot } from '@fuzdev/fuz_app/ui/async_slot.svelte.ts';
 import { ui_fetch } from '@fuzdev/fuz_app/ui/ui_fetch.ts';
 import {

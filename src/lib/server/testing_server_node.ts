@@ -1,22 +1,11 @@
 /**
- * Node spawn entry for the fuz_forge cross-process test binary.
+ * The Node entry of the TS cross-process test binary. Twin of
+ * `server/testing_server_bun.ts`, which binds the Bun runtime.
  *
- * Thin wiring of fuz_app's `create_node_testing_adapter` + `start_testing_server`
- * onto `build_fuz_forge_testing_app`; it serves the real fuz_forge app over HTTP
- * with the test seams (fast hasher, daemon-token file, `_testing_reset`).
- * The TS leg of every `cross_backend_*` vitest project spawns it, as does the
- * cross-impl bench (`src/benchmarks/cross_impl.bench.ts`), where it is the
- * reference backend timed beside Bun (`server/testing_server_bun.ts`) and Rust.
+ * Spawned as `node --conditions=development src/lib/server/testing_server_node.ts`, with the
+ * env a test backend's config supplies. Without the condition, the `testing/` imports throw.
  *
- * `/api/ws` mounts through `@hono/node-server`'s `upgradeWebSocket`: the
- * adapter's `prepare_websocket` builds the `ws` server, its frames capped at
- * twice the endpoint's message limit, and hands it to `serve`.
- *
- * Run with:
- *   node --conditions=development src/lib/server/testing_server_node.ts
- *
- * **Never ships in a release** — reaches into fuz_app's `testing/cross_backend/`
- * modules which throw on production load.
+ * Never ships in a release.
  *
  * @module
  */

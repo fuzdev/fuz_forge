@@ -4,11 +4,8 @@
 	import { format_request_error, type RequestError } from '@fuzdev/fuz_app/ui/request_error.ts';
 
 	/**
-	 * The read-only slice of an `AsyncSlot` this card consumes. Structural,
-	 * not `AsyncSlot<unknown>`: a slot of any payload satisfies it, whereas
-	 * `AsyncSlot<unknown>` accepts an `AsyncSlot<DatabaseInfo>` only through
-	 * method-parameter bivariance and a mutable `data` — unsoundness that
-	 * would let this card call `set` with a value of the wrong type.
+	 * The part of an `AsyncSlot` this card reads. It is structural so that a slot of any payload
+	 * fits, and so that the card can't write to one.
 	 */
 	interface CapabilityStatus {
 		readonly succeeded: boolean;
@@ -30,9 +27,8 @@
 		children
 	}: {
 		name: string;
-		/** The probe's slot — status and error come straight off it. */
 		capability: CapabilityStatus;
-		/** Wall-clock time of the probe's last settled run, or `null` before the first. */
+		/** When the probe last settled, in epoch milliseconds, or `null` before its first run. */
 		checked_at: number | null;
 		subtitle?: string;
 		description?: string;

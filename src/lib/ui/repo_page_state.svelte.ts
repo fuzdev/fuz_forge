@@ -1,13 +1,7 @@
 /**
- * Shared repo-fetch state for the `/admin/repos/[id]/*` route subtree.
- *
- * The route subtree's `+layout.svelte` owns one `RepoPageState`, sets
- * it on `repo_page_state_context`, and triggers fetches on
- * `id` change + on the `fuz_forge_repo_updated` broadcast. Every page below
- * (`+page.svelte` for repo overview, `refs`, `tree/[...rest]`,
- * `blob/[...rest]`, `log`, `c/[sha]`) consumes the same instance via
- * the context so the header (slug, default branch chip, tabs) renders
- * once and stays mounted across navigations.
+ * The repo that the `/admin/repos/[id]/*` pages share. Their `+layout.svelte` owns the one
+ * `RepoPageState`, provides it on `repo_page_state_context`, and fetches it when the `id`
+ * changes and on a push.
  *
  * @module
  */

@@ -1,16 +1,12 @@
-<script lang="ts">
-	/**
-	 * Route-driven tab bar. Renders a horizontal `<nav>` around a snippet
-	 * of `<Tab>` children. Styling lives in `src/routes/style.css` (the
-	 * `.tabs` / `.tab` / `.tab.selected` rules).
-	 *
-	 * Deliberately not `role="tablist"`: ARIA tabs imply in-page state
-	 * switching; here each tab is a real route. Plain `<nav>` + `<a>`
-	 * semantics match the actual interaction.
-	 *
-	 * @module
-	 */
+<!--
+@component
+A bar of `Tab` links between routes, styled by `.tabs` in `src/routes/style.css`.
 
+It is a plain `<nav>` and not a `role="tablist"`, since ARIA tabs switch content in place and
+each of these goes to a route.
+-->
+
+<script lang="ts">
 	import type { Snippet } from 'svelte';
 
 	const { children, label }: { children: Snippet; label?: string } = $props();

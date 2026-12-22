@@ -1,8 +1,6 @@
 /**
- * Path resolution utilities.
- *
- * Filesystem APIs don't expand shell tilde (`~`),
- * so paths from environment variables need explicit resolution.
+ * Where fuz_forge keeps its state, and the tilde expansion that a path from an env var needs,
+ * since filesystem APIs don't do it.
  *
  * @module
  */
@@ -10,10 +8,8 @@
 import type { EnvDeps } from '@fuzdev/fuz_app/runtime/deps.ts';
 
 /**
- * Expand a leading `~` to the given home directory.
- *
- * Only expands `~` at the start of the path (before `/` or end of string).
- * Does not handle `~user` syntax. Returns the path unchanged if `home` is undefined.
+ * Expands a leading `~` or `~/` to `home`. A `~user` path is left as it is, and so is every
+ * path when `home` is undefined or empty.
  */
 export const resolve_tilde = (path: string, home: string | undefined): string => {
 	if (!home || !path.startsWith('~')) return path;
@@ -23,19 +19,15 @@ export const resolve_tilde = (path: string, home: string | undefined): string =>
 };
 
 /**
- * Resolve the fuz_forge home — the single base directory every other
- * fuz_forge state path defaults under (CLI config/token/cache, the server's
- * fact + repo stores). `FUZ_FORGE_HOME` overrides it (tilde-expanded);
- * otherwise it is `${HOME}/.fuz_forge`.
+ * The directory that fuz_forge's state paths default under, the fact and repo stores among
+ * them: `FUZ_FORGE_HOME` with its tilde expanded, or `~/.fuz_forge`. A relative
+ * `FUZ_FORGE_HOME` stays relative, and without `HOME` the `~` stays literal.
  *
- * Mirrors the `FUZ_HOME` / `ZAP_HOME` overrides the sibling `fuz` and `zap`
- * tools already expose. Setting one var (e.g. `FUZ_FORGE_HOME=$PWD/.fuz_forge`)
- * relocates an entire forge environment, so dev and prod never collide on
- * `~/.fuz_forge/`. The bootstrap token path is deliberately *not* derived from
- * this base — an unset `FUZ_BOOTSTRAP_TOKEN_PATH` disables bootstrap, a
- * conscious on/off rather than a defaulted-on path (see `server/server.ts`).
+ * The bootstrap token's path isn't one of them. Leaving `FUZ_BOOTSTRAP_TOKEN_PATH` unset turns
+ * bootstrap off.
  *
- * @returns absolute base dir, or `~/.fuz_forge` literal when `$HOME` is unset
+ * Twin of `FuzForgeEnv::fuz_forge_home` in `crates/fuz_forge_server/src/env.rs`. That one
+ * finds the home without `HOME` too, from the password database.
  */
 export const fuz_forge_home = (deps: Pick<EnvDeps, 'env_get'>): string => {
 	const override = deps.env_get('FUZ_FORGE_HOME');

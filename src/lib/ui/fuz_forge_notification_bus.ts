@@ -1,7 +1,5 @@
 /**
- * Typed subscribe/dispatch bus for backend-initiated notifications.
- * Static `receive` handlers in `ui/fuz_forge_action_handlers.ts` call `dispatch`;
- * components subscribe via `on` (returns unsubscribe).
+ * The typed bus behind `FuzForgeApp.on_notification`.
  *
  * @module
  */
@@ -21,7 +19,7 @@ export type FuzForgeNotificationHandler<M extends FuzForgeNotificationMethod> = 
 	input: ActionInputs[M]
 ) => void;
 
-/** Fan-out callback. Errors from individual subscribers are logged and swallowed. */
+/** Calls every subscriber to `method`. One that throws is logged, and the rest still run. */
 export type FuzForgeNotificationDispatch = <M extends FuzForgeNotificationMethod>(
 	method: M,
 	input: ActionInputs[M]
@@ -33,7 +31,6 @@ export interface FuzForgeNotificationBus {
 		method: M,
 		handler: FuzForgeNotificationHandler<M>
 	) => () => void;
-	/** Fan out to every subscriber for `method`. */
 	dispatch: FuzForgeNotificationDispatch;
 }
 

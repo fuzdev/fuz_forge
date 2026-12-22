@@ -26,9 +26,8 @@
 	const commit = $derived(commit_slot.data?.commit ?? null);
 	const diff = $derived(commit_slot.data?.diff ?? null);
 
-	// Show committer when ANY of name / email / date differ from author —
-	// email-only changes are real (git-config flips between
-	// `commit -s` and `commit --amend --reset-author=no`).
+	// Show committer when ANY of name / email / date differ from author. The
+	// date alone can differ, as after amending one's own commit.
 	const committer_differs = $derived.by(() => {
 		if (!commit) return false;
 		return (

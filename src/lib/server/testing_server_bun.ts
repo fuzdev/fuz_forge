@@ -1,24 +1,12 @@
 /**
- * Bun spawn entry for the fuz_forge cross-process test binary.
+ * The Bun entry of the TS cross-process test binary, for timing the backend under JSC beside
+ * Node's V8. Twin of `server/testing_server_node.ts`, which binds the Node runtime.
  *
- * Thin wiring of fuz_app's `create_bun_testing_adapter` + `start_testing_server`
- * onto `build_fuz_forge_testing_app` — the Bun twin of
- * `server/testing_server_node.ts`, differing only in which runtime adapter + Hono
- * middleware it binds. Spawned by the cross-impl bench
- * (`src/benchmarks/cross_impl.bench.ts`) so the TS reference backend can be timed
- * under Bun JSC beside Node V8.
+ * Spawned as `bun run src/lib/server/testing_server_bun.ts`, with the env a test backend's
+ * config supplies.
  *
- * Bun implements `node:child_process`, so the git-route subprocess primitives
- * are `server/subprocess.ts`'s own (`spawn_streaming` / `spawn_collect`) — no
- * Bun-specific spawn shim is needed. `Bun.serve` is
- * built in; the static middleware comes from the `@hono/bun` dev dep, the Bun
- * counterpart of Node's `@hono/node-server`.
- *
- * Run with:
- *   bun run src/lib/server/testing_server_bun.ts
- *
- * **Never ships in a release** — reaches into fuz_app's `testing/cross_backend/`
- * modules which throw on production load.
+ * Never ships in a release: it imports fuz_app's `testing/` modules, which throw outside a
+ * development build.
  *
  * @module
  */

@@ -231,7 +231,7 @@ beside the ordinary extras one (Rust `RunAppOptions.final_action_specs_factory`,
 TS `ServerTestingOptions.final_rpc_actions_factory`); production passes none.
 The spawned binaries are `src/lib/server/testing_server_node.ts` (over
 `testing_server_build.ts`) and the `crates/testing_fuz_forge_server` crate;
-each header lists its seams. The TS seams are one list in
+the crate's header lists its seams, and the TS ones are one list in
 `src/lib/server/testing_rpc_actions.ts`, which the binary mounts and
 `cross_backend/fuz_forge_rpc_mount.ts` builds the suites' live mount from
 (`fuz_forge_live_rpc_endpoints`, beside the declared

@@ -1,16 +1,7 @@
 /**
- * Reactive state for the per-repo log view.
- *
- * Owns:
- * - first-page + next-page `AsyncSlot`s (split so a `Load more` failure
- *   doesn't blow away accumulated rows);
- * - the accumulated `commits` array, `next_cursor`, and server-echoed
- *   `active_ref` (none derivable from a single slot — pagination spans
- *   slots);
- * - the applied-filter snapshot used to build subsequent requests.
- *
- * Filter form bindings stay in the component (transient UI state); this
- * class only sees the committed values via `apply_filters`.
+ * Reactive state for the per-repo log view: the commits loaded so far, and the filters the
+ * next fetch sends. The first page and the next have an `AsyncSlot` each, so a failed "load
+ * more" keeps the rows already shown.
  *
  * @module
  */
@@ -42,10 +33,7 @@ export class RepoLogState {
 
 	commits: Array<FuzForgeRepoCommitSummary> = $state.raw([]);
 	next_cursor: string | null = $state.raw(null);
-	/**
-	 * Echoed back from the server — when filters omit `ref`, this is the
-	 * repo's `default_branch`.
-	 */
+	/** The ref the log is of, which is the default branch when the filters name none. */
 	active_ref: string = $state.raw('');
 
 	#id: string = '';

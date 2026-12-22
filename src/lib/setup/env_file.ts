@@ -1,9 +1,3 @@
-/**
- * The env files the operator tasks create and read.
- *
- * @module
- */
-
 import {
 	setup_env_file,
 	type SetupEnvResult,
@@ -23,24 +17,16 @@ export type EnvFileDir = Pick<DirRead, 'stat' | 'read_text' | 'read_text_if_exis
 	Pick<DirWrite, 'write' | 'rename'> &
 	DirRemove;
 
-/**
- * The committed template of an env file.
- *
- * @param env_path - the env file
- * @returns its `.example` beside it
- */
+/** The committed template of an env file: its `.example` beside it. */
 export const to_env_example_path = (env_path: string): string => `${env_path}.example`;
 
 /**
- * Create `env_path` from its example with generated secrets, or backfill the
- * empty generated values of an existing one, which is never overwritten.
+ * Creates `env_path` from its example with a generated `SECRET_FUZ_COOKIE_KEYS`, or fills in
+ * that secret in an existing file where it's empty. It never overwrites a value that is set.
  *
- * @param project - the project directory, which `env_path` is relative to
- * @param env_path - the env file, whose example is read only when it's absent
- * @param log - takes `setup_env_file`'s status line
- * @returns what `setup_env_file` did
- * @throws `TaskError` - when neither file exists
- * @mutates filesystem - writes `env_path` at mode `0o600`
+ * @param env_path - relative to `project`
+ * @throws `TaskError` - when neither the file nor its example exists
+ * @mutates filesystem - when it writes `env_path`, leaves it at mode `0o600`
  */
 export const ensure_env_file = async (
 	project: EnvFileDir,

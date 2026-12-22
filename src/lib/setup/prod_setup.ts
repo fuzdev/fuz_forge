@@ -1,11 +1,9 @@
 /**
- * Production operator setup: creates the forge target's `.env.production` from
- * its example with generated secrets, and reports the values that need manual
- * input. Idempotent, so re-running validates and shows what's still needed.
+ * Production operator setup, for the forge target's `.env.production`.
  *
- * `.env.production` is the operator deploy env: `zap` resolves the config's
- * `zap.env('NAME')` references from it. The host's runtime env is rendered on
- * the host by `zap`, not copied from this file.
+ * That file is the operator's deploy env: `zap` resolves the config's `zap.env('NAME')`
+ * references from it. The host's runtime env is rendered on the host by `zap`, not copied from
+ * this file.
  *
  * @module
  */
@@ -22,7 +20,6 @@ const REQUIRED_MANUAL: ReadonlyArray<{ key: string; description: string }> = [
 	{ key: 'DEPLOY_CERTBOT_EMAIL', description: "Email for Let's Encrypt certificates" }
 ];
 
-/** Capabilities for the production setup flow. */
 export interface ProdSetupDeps {
 	/** The project directory, where `.env.production` is created and read. */
 	project: EnvFileDir;
@@ -30,11 +27,7 @@ export interface ProdSetupDeps {
 	log: SetupFlowLogger;
 }
 
-/**
- * Print each required manual value's state.
- *
- * @returns how many are still unset
- */
+/** Prints each required manual value's state, and returns how many are unset. */
 const validate_required = async ({ project, log }: ProdSetupDeps): Promise<number> => {
 	log.print('Required values:');
 	const values = await read_env_vars(
@@ -56,11 +49,13 @@ const validate_required = async ({ project, log }: ProdSetupDeps): Promise<numbe
 };
 
 /**
- * Create and validate `.env.production`, printing what's still needed.
+ * Creates `.env.production` from its example when it's missing, with a generated secret, and
+ * prints which required values are still unset. An unset value isn't an error, so run it again
+ * to check.
  *
- * @param deps - the project directory and the output sink
  * @throws `TaskError` - when `.env.production` and its example are both missing
- * @mutates filesystem - writes `.env.production`
+ * @mutates filesystem - writes `.env.production` when it is missing or its generated secret is
+ * empty
  */
 export const run_prod_setup = async (deps: ProdSetupDeps): Promise<void> => {
 	const { project, log } = deps;

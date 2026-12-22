@@ -1,16 +1,6 @@
 /**
- * Publishing the `fuzf` client and `fuzfd` server binaries to GitHub Releases.
- *
- * `run_release` checks what it can before building: the version agrees
- * between `package.json` and `Cargo.toml`, nothing would make the build's cargo
- * step skip a binary or cross-build (`FUZ_FORGE_BUILD_TARGET`,
- * `FUZ_FORGE_BUILD_SKIP_SERVER`, a missing sibling `../fuz` or `../pglet`), the git working
- * tree is clean, `gh` is installed and authenticated, and the tag has no
- * release yet. Then it builds, checks the build left the tree clean, and ships
- * each binary under its platform name (`-linux-x86_64`, a glibc build) plus a
- * SHA-512 sidecar hashed from the bytes shipped. A binary built for another
- * target is still refused rather than shipped under that name, as is one whose
- * build sidecar disagrees with its bytes.
+ * Publishes the `fuzf` client and `fuzfd` server binaries to GitHub Releases, as x86-64 glibc
+ * builds with a SHA-512 sidecar each.
  *
  * @module
  */
@@ -38,12 +28,8 @@ const RELEASE_BINARIES: ReadonlyArray<{ name: string; asset: string }> = [
 ];
 
 /**
- * The host variables `gh` needs beyond the spawn base set (`PATH`, `HOME`,
- * `TMPDIR`, `TERM`): its own `GH_*` settings (`GH_TOKEN`, `GH_HOST`,
- * `GH_CONFIG_DIR`, ...) and the `GITHUB_*` token names it also reads, the XDG
- * directories its config, state, and cache resolve under, the session bus and
- * runtime dir its keyring-stored token is read through, the proxy variables
- * its HTTP client honors, and the CA bundle overrides its TLS reads.
+ * The host variables `gh` needs beyond gro's spawn base set. `XDG_RUNTIME_DIR` and
+ * `DBUS_SESSION_BUS_ADDRESS` are how it reaches a token kept in the keyring.
  */
 export const GH_PASS_ENV: ReadonlyArray<string> = [
 	'GH_*',
@@ -88,9 +74,7 @@ export interface ReleaseBuildEnv {
 /** The project files a release reads and the assets it writes beside the build output. */
 export type ReleaseProject = Pick<FsDir, 'exists' | 'read' | 'read_text' | 'write' | 'remove'>;
 
-/** Capabilities for `run_release`. */
 export interface ReleaseDeps {
-	/** The project directory. */
 	project: ReleaseProject;
 	/** `git`, for the working-tree check. */
 	git: Pick<SpawnProgram, 'out'>;
@@ -135,10 +119,8 @@ const check_clean_tree = async (git: Pick<SpawnProgram, 'out'>, refusal: string)
 };
 
 /**
- * Read the `version` of `Cargo.toml`'s `[workspace.package]` table.
- *
- * @param cargo_toml - the manifest's text
- * @returns the version, or `undefined` when the table or its `version` is missing
+ * The `version` in the `[workspace.package]` table of a `Cargo.toml`'s text, or `undefined`
+ * when either is missing.
  */
 export const parse_cargo_workspace_version = (cargo_toml: string): string | undefined => {
 	const table = /^\[workspace\.package\]$([\s\S]*?)(?=^\[|(?![\s\S]))/m.exec(cargo_toml)?.[1];
@@ -146,14 +128,9 @@ export const parse_cargo_workspace_version = (cargo_toml: string): string | unde
 };
 
 /**
- * Describe what an ELF binary was built for, unless it's the `-linux-x86_64`
- * platform the assets are named for: a 64-bit little-endian x86-64 executable
- * linked against glibc's loader. A static build (no `PT_INTERP`, which is what
- * the musl cross-build produces) or one using musl's loader is something else,
- * and so is any other architecture.
- *
- * @param bytes - the binary
- * @returns why it isn't an x86-64 glibc build, or `null` when it is
+ * Why a binary isn't what the `-linux-x86_64` assets are named for, or `null` when it is: an
+ * x86-64 ELF that loads through glibc's loader. A static build is a mismatch, which is what
+ * the musl cross-build produces.
  */
 export const describe_platform_mismatch = (bytes: Uint8Array): string | null => {
 	const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -236,10 +213,13 @@ const prepare_asset = async (
 };
 
 /**
- * Build the binaries and create the GitHub release for `package.json`'s version.
+ * Builds the binaries and creates the GitHub release for `package.json`'s version.
  *
- * @param deps - the project directory, `git`, `gh`, and the build
- * @throws `TaskError` - when a check refuses, naming the fix, or `gh release create` fails
+ * Every check that needs no build runs first, among them that `gro.config.ts` would build both
+ * binaries for the host. After the build, it refuses a working tree the build left dirty, and a
+ * binary that doesn't fit its asset's platform name or its own sidecar.
+ *
+ * @throws `TaskError` - when a check refuses, or `gh release create` fails
  * @mutates filesystem - writes the platform-named assets and their sidecars under
  * `dist_artifacts/` for the upload, removing them after, whether it succeeded or not
  */

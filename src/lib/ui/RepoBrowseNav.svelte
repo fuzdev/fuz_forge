@@ -1,14 +1,9 @@
-<script lang="ts">
-	/**
-	 * Shared header row for tree/blob views: a path breadcrumb plus a
-	 * ref-switching dropdown. Used by `RepoTree` and `RepoBlob` — same
-	 * layout, same prop shape; `kind` plumbs through to both children so
-	 * the blob view's last segment renders as non-link text and the ref
-	 * selector falls back to tree-at-ref when switching from a blob.
-	 *
-	 * @module
-	 */
+<!--
+@component
+The header row of a tree or blob view: a path breadcrumb and a ref dropdown.
+-->
 
+<script lang="ts">
 	import RepoBreadcrumb from './RepoBreadcrumb.svelte';
 	import RefSelector from './RefSelector.svelte';
 
@@ -20,7 +15,7 @@
 	}: {
 		id: string;
 		ref: string;
-		/** Path within the tree — empty string for the root. */
+		/** The path within the tree, empty for the root. */
 		path: string;
 		kind: 'tree' | 'blob';
 	} = $props();

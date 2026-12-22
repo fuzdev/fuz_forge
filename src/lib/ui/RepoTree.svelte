@@ -24,7 +24,7 @@
 	}: {
 		id: string;
 		ref: string;
-		/** Path within the tree — empty string for the root. */
+		/** The path within the tree, empty for the root. */
 		path: string;
 	} = $props();
 
@@ -81,8 +81,8 @@
 
 	onMount(() => subscribe_to_repo_updates(fuz_forge_app, id, () => void fetch_tree(id, ref, path)));
 
-	// `git ls-tree` doesn't guarantee a sort order; surface trees-first +
-	// alpha-by-name like every other forge UI for readability.
+	// git mixes directories and files, in byte order: put directories first,
+	// then order by name
 	const sorted = $derived(
 		[...entries].sort((a, b) => {
 			const tree_diff = (b.type === 'tree' ? 1 : 0) - (a.type === 'tree' ? 1 : 0);

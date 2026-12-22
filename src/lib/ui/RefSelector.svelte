@@ -23,9 +23,9 @@
 	}: {
 		id: string;
 		current_ref: string;
-		/** Current path within the tree (empty string = root). */
+		/** The path within the tree, empty for the root. */
 		path: string;
-		/** Whether the navigation target is a tree view or a blob view. */
+		/** The view that is open. From a blob, a new ref opens the root of its tree. */
 		kind: 'tree' | 'blob';
 	} = $props();
 

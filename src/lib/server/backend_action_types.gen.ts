@@ -12,8 +12,9 @@ import { all_fuz_forge_action_specs } from '../action_specs.ts';
  * - `BackendActionsApi` — typed broadcast surface used by `create_broadcast_api`.
  * - `broadcast_action_specs` — the matching `ReadonlyArray<ActionSpecUnion>` bundle.
  *
- * The broadcast filter (`kind === 'remote_notification' && initiator !==
- * 'frontend'`, excluding `streams` targets) only matches fuz_forge-owned specs —
+ * The broadcast filter
+ * (`kind === 'remote_notification' && initiator !== 'frontend'`, excluding `streams`
+ * targets) only matches fuz_forge-owned specs —
  * admin / role_grant_offer / account contribute zero broadcasts. This producer
  * stays single-source against `all_fuz_forge_action_specs` so the helper's
  * default `* as specs from specs_module` namespace import is the only

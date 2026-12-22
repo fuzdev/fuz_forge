@@ -1,9 +1,6 @@
 /**
- * Static frontend handlers per `(method, phase)`. The `receive` entries
- * for backend-initiated notifications delegate to the notification bus
- * passed in by `create_fuz_forge_app`, fanning each event out to current
- * subscribers. Pure `request_response` actions have no entries — call
- * sites use the typed `app.api.*` Proxy directly.
+ * The frontend's handlers for backend notifications, which pass each one on to the
+ * notification bus. An RPC action has no entry, since call sites use `FuzForgeApp.api`.
  *
  * @module
  */

@@ -32,7 +32,6 @@ import { DEV_ENV_PATH, ensure_env_file, type EnvFileDir } from './env_file.ts';
 /** What the dev flows do beneath the project directory, a gro `FsDir` outside tests. */
 export type DevSetupDir = EnvFileDir & Pick<DirRead, 'path'> & DirWrite;
 
-/** Capabilities for the development setup and reset flows. */
 export interface DevSetupDeps {
 	/** The project directory, holding the env file and the dev forge home. */
 	project: DevSetupDir;
@@ -45,12 +44,10 @@ export interface DevSetupDeps {
 /**
  * The Postgres client programs, found on `PATH` through a task's spawn root.
  *
- * Each gets the libpq variables (`PG*`, so a host's `PGHOST` or `PGSSLMODE`
- * still applies where the URL is silent) plus the `env` fuz_app's helpers
- * pass, which carries the URL's password; spawn's base set passes `HOME`, for
- * `~/.pgpass`.
+ * Each gets the libpq variables (`PG*`), so a host's `PGHOST` or `PGSSLMODE` still applies where
+ * the URL is silent. It also gets the `env` that fuz_app's helpers pass, which carries the URL's
+ * password. Spawn's base set passes `HOME`, for `~/.pgpass`.
  *
- * @param spawn - the task's spawn root
  * @returns the factories, each making `null` when its program isn't installed
  */
 export const to_postgres_programs = (spawn: Spawn): PostgresProgramDeps => ({
@@ -58,33 +55,21 @@ export const to_postgres_programs = (spawn: Spawn): PostgresProgramDeps => ({
 	dropdb: (env) => spawn.find('dropdb', { pass_env: ['PG*'], env })
 });
 
-/**
- * The dev forge home beneath a project directory.
- *
- * @param project - the project directory
- * @returns its `.fuz_forge/`, which need not exist yet
- */
+/** A project's dev forge home, its `.fuz_forge/`, which need not exist yet. */
 export const to_dev_fuz_forge_home = <TDir>(project: TDir): DirPath<TDir> => ({
 	dir: project,
 	path: '.fuz_forge'
 });
 
 /**
- * First-time development environment setup: the env file, the bootstrap
- * token, and the database. Idempotent, skipping each step already done.
+ * Sets up development for the first time: the env file, the bootstrap token, and the
+ * database. A step already done is skipped, so it can be run again.
  *
- * The database is the one `.env.development`'s `DATABASE_URL` names, created
- * on the server it names when it's missing. An in-memory URL needs no
- * `createdb`; any other URL that doesn't end with a Postgres database
- * existing fails the setup.
+ * The database is the one `.env.development`'s `DATABASE_URL` names, created on its server when
+ * missing. An in-memory URL needs none.
  *
- * @param deps - the project directory, the Postgres programs, and the output sink
- * @throws `TaskError` - when `.env.development` and its example are both missing
- * @throws `TaskError` - when `.env.development` has no `DATABASE_URL`, before the token
- * @throws `TaskError` - when its database isn't there at the end: `createdb` failed or isn't
- * installed, or the URL is no database the server opens
+ * @throws `TaskError` - when a step can't be done, which leaves the ones before it done
  * @mutates filesystem - writes `.env.development` and `.fuz_forge/secret_bootstrap_token`
- * @mutates external database - creates the Postgres database `DATABASE_URL` names when it's missing
  */
 export const run_dev_setup = async (deps: DevSetupDeps): Promise<void> => {
 	const { project, postgres, log } = deps;
@@ -145,18 +130,16 @@ export const run_dev_setup = async (deps: DevSetupDeps): Promise<void> => {
 };
 
 /**
- * Reset local development state to a clean slate: drop and recreate the
- * database `.env.development` names and re-mint the bootstrap token, keeping
- * the env file's existing secrets. For a forgotten password or a fresh start.
+ * Resets local development state, for a forgotten password or a fresh start. It drops and
+ * recreates the database `.env.development` names, then replaces the bootstrap token.
  *
- * Only a Postgres database is reset, on the server `DATABASE_URL` names; an
- * in-memory URL has nothing to reset, and any other URL refuses.
+ * Only a Postgres database is reset. An in-memory URL has no database to reset, so only the
+ * rest runs, and any other URL is refused.
  *
- * @param deps - the project directory, the Postgres programs, and the output sink
  * @throws `TaskError` - when `.env.development` has no `DATABASE_URL`, before changing anything
  * @throws `TaskError` - when its database isn't dropped and recreated, before the token
- * @mutates filesystem - replaces `.fuz_forge/secret_bootstrap_token`
- * @mutates external database - drops and recreates the database `DATABASE_URL` names
+ * @mutates filesystem - replaces `.fuz_forge/secret_bootstrap_token`, and fills in an empty
+ * generated secret in `.env.development`, keeping one that is set
  */
 export const run_dev_reset = async (deps: DevSetupDeps): Promise<void> => {
 	const { project, postgres, log } = deps;
