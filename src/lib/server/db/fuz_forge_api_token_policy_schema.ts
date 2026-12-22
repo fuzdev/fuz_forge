@@ -15,6 +15,10 @@
  * The policy table's DDL. The `fuz_forge_initial` migration (`FUZ_FORGE_MIGRATION_NS`)
  * runs it, after the auth namespace that creates `api_token`.
  *
+ * It is the Rust twin's `FUZ_FORGE_INITIAL_DDL` byte for byte, comment included: the
+ * tracker records a checksum of the text, and a backend refuses a database that ran
+ * another one.
+ *
  * `IF NOT EXISTS` lets that migration pass on a database that has the table but no
  * `fuz_forge` row in `schema_version`.
  *
@@ -26,10 +30,13 @@
  *   token list shows.
  */
 export const FUZ_FORGE_API_TOKEN_POLICY_SCHEMA = `
+-- fuz_forge_initial: scoped-token policy (the fact substrate lives in fuz_facts)
+
 CREATE TABLE IF NOT EXISTS fuz_forge_api_token_policy (
-  api_token_id   TEXT        PRIMARY KEY REFERENCES api_token(id) ON DELETE CASCADE,
-  policy         JSONB       NOT NULL,
-  policy_version INTEGER     NOT NULL DEFAULT 1,
-  template       TEXT        NOT NULL,
-  created_at     TIMESTAMPTZ NOT NULL DEFAULT NOW()
-)`;
+    api_token_id   TEXT        PRIMARY KEY REFERENCES api_token(id) ON DELETE CASCADE,
+    policy         JSONB       NOT NULL,
+    policy_version INTEGER     NOT NULL DEFAULT 1,
+    template       TEXT        NOT NULL,
+    created_at     TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+`;

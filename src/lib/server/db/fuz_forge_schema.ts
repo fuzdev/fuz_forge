@@ -7,11 +7,10 @@
  * @module
  */
 
-import type { Db } from '@fuzdev/fuz_app/db/db.ts';
 import type { MigrationNamespace } from '@fuzdev/fuz_app/db/migrate.ts';
 import { AUTH_MIGRATION_NS } from '@fuzdev/fuz_app/auth/migrations.ts';
-import { CELL_MIGRATION_NS } from '@fuzdev/fuz_app/db/cell_ddl.ts';
-import { FACT_MIGRATION_NS } from '@fuzdev/fuz_app/db/fact_ddl.ts';
+import { CELL_MIGRATION_NS } from '@fuzdev/fuz_app/db/cell_migrations.ts';
+import { FACT_MIGRATION_NS } from '@fuzdev/fuz_app/db/fact_migrations.ts';
 
 import { FUZ_FORGE_API_TOKEN_POLICY_SCHEMA } from './fuz_forge_api_token_policy_schema.ts';
 
@@ -35,7 +34,7 @@ export const fuz_forge_domain_truncate_tables = [
 
 /**
  * fuz_forge's own migration namespace: the scoped-token policy table, the one
- * table the shared spine doesn't supply. The namespace and entry names are
+ * table the shared spine doesn't supply. The namespace, entry names, and SQL are
  * the Rust twin's (`crates/fuz_forge_server/src/migrations.rs`): both backends
  * record them in `schema_version`, so either can run over the other's database.
  */
@@ -44,9 +43,7 @@ export const FUZ_FORGE_MIGRATION_NS: MigrationNamespace = {
 	migrations: [
 		{
 			name: 'fuz_forge_initial',
-			up: async (db: Db): Promise<void> => {
-				await db.query(FUZ_FORGE_API_TOKEN_POLICY_SCHEMA);
-			}
+			sql: FUZ_FORGE_API_TOKEN_POLICY_SCHEMA
 		}
 	]
 };

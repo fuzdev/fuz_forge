@@ -48,7 +48,7 @@
   },
   "devDependencies": {
     "@fuzdev/blake3-wasm": "^0.2.1",
-    "@fuzdev/fuz_app": "^0.209.0",
+    "@fuzdev/fuz_app": "^0.210.0",
     "@fuzdev/fuz_code": "^0.62.0",
     "@fuzdev/fuz_css": "^0.86.0",
     "@fuzdev/fuz_schema": "^0.8.0",
@@ -57,7 +57,7 @@
     "@fuzdev/gro": "^0.246.0",
     "@fuzdev/mdz": "^0.14.0",
     "@fuzdev/pglet-wasm": "^0.4.0",
-    "@fuzdev/zap": "0.5.0",
+    "@fuzdev/zap": "0.6.0",
     "@hono/bun": "^1.0.1",
     "@hono/node-server": "^2.1.9",
     "@node-rs/argon2": "^2.2.1",

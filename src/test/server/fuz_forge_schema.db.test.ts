@@ -20,10 +20,10 @@ import { query_migration_tracker } from '@fuzdev/fuz_app/testing/schema_introspe
 import { query_create_api_token } from '@fuzdev/fuz_app/auth/api_token_queries.ts';
 import { AUTH_MIGRATION_NS } from '@fuzdev/fuz_app/auth/migrations.ts';
 import { token_scope_full } from '@fuzdev/fuz_app/auth/token_scope.ts';
-import { CELL_MIGRATION_NS } from '@fuzdev/fuz_app/db/cell_ddl.ts';
+import { CELL_MIGRATION_NS } from '@fuzdev/fuz_app/db/cell_migrations.ts';
 import type { Db } from '@fuzdev/fuz_app/db/db.ts';
-import { FACT_MIGRATION_NS } from '@fuzdev/fuz_app/db/fact_ddl.ts';
-import { run_migrations } from '@fuzdev/fuz_app/db/migrate.ts';
+import { FACT_MIGRATION_NS } from '@fuzdev/fuz_app/db/fact_migrations.ts';
+import { migration_checksum, run_migrations } from '@fuzdev/fuz_app/db/migrate.ts';
 import { query_db_status } from '@fuzdev/fuz_app/db/status.ts';
 
 import { FUZ_FORGE_API_TOKEN_POLICY_SCHEMA } from '#lib/server/db/fuz_forge_api_token_policy_schema.ts';
@@ -98,7 +98,12 @@ describe_untracked_policy_db('fuz_forge migration chain over an untracked table'
 		// `fuz_forge` sorts after the spine's namespaces
 		assert.deepEqual((await query_migration_tracker(db)).entries, [
 			...tracker_before.entries,
-			{ namespace: 'fuz_forge', name: 'fuz_forge_initial', sequence: 0 }
+			{
+				namespace: 'fuz_forge',
+				name: 'fuz_forge_initial',
+				sequence: 0,
+				checksum: migration_checksum(FUZ_FORGE_API_TOKEN_POLICY_SCHEMA)
+			}
 		]);
 		assert.deepEqual(await query_unapplied(db), []);
 		// the next boot has nothing to do

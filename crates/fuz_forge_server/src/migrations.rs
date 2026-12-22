@@ -52,6 +52,8 @@ use crate::router::FUZ_FORGE_MIGRATIONS_NAMESPACE;
 /// One `batch_execute` so the DDL either lands together or rolls back
 /// together (per [`fuz_db::run_migrations`]'s chain-transaction
 /// semantics).
+///
+/// The TS twin's `FUZ_FORGE_API_TOKEN_POLICY_SCHEMA` is this text byte for byte.
 const FUZ_FORGE_INITIAL_DDL: &str = r"
 -- fuz_forge_initial: scoped-token policy (the fact substrate lives in fuz_facts)
 
