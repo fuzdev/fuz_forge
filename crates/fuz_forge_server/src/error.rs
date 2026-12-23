@@ -14,8 +14,13 @@ pub enum FuzForgeError {
     #[error("forbidden")]
     Forbidden,
 
+    /// A subprocess printed more than its cap and was killed.
     #[error("payload too large")]
-    PayloadTooLarge,
+    PayloadTooLarge {
+        /// What was read of stdout, up to the cap. It can end anywhere, inside a
+        /// character too.
+        stdout: Vec<u8>,
+    },
 
     #[error("subprocess failed: {0}")]
     Subprocess(String),

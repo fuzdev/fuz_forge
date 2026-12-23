@@ -2,14 +2,14 @@
  * Handler-level tests for `fuz_forge_repo_log`.
  *
  * The git subprocess is stubbed via a fake `spawn_collect`, apart from the last
- * case, which reads a real repo, so the handler's branches all exercise:
+ * two cases, which read a real repo, so the handler's branches all exercise:
  *
  *   - first page (no cursor): defaults ref to the cell's
  *     `default_branch`, returns `next_cursor: null` when fewer than
- *     `limit + 1` records come back, returns the last record's SHA
- *     when more do
- *   - cursor pagination: passes `<cursor>^` as the rev so the next
- *     page starts past the previous one; rejects malformed cursors
+ *     `limit + 1` records come back, returns the tip and the next
+ *     page's offset when more do
+ *   - cursor pagination: reads past the offset from the cursor's tip,
+ *     not from the ref; rejects malformed cursors
  *   - filter passthrough: `--author=`, `--since=`, and a path
  *     argument after `--`
  *   - empty repo (no head_sha) skips the subprocess on the no-cursor
@@ -156,9 +156,9 @@ describe_db('fuz_forge_repo_log', (get_db) => {
 		assert.include(args, TIP);
 	});
 
-	test('sets next_cursor to last commit sha when more pages exist', async () => {
+	test('sets next_cursor to the tip and the next offset when more pages exist', async () => {
 		const id = await seed_repo_cell(get_db(), create_pushed_repo_cell_data());
-		// Limit=2, server fetches 3 → trims to 2, sets cursor to commit #2.
+		// Limit=2, server fetches 3 → trims to 2, and the next page starts past them.
 		fake_response = () => ({ stdout: fake_log_output(make_records(3)), code: 0 });
 
 		const res = await rpc_call({
@@ -174,15 +174,14 @@ describe_db('fuz_forge_repo_log', (get_db) => {
 			next_cursor: string | null;
 		};
 		assert.strictEqual(result.commits.length, 2);
-		const sha_2 = '2'.padStart(40, '0');
-		assert.strictEqual(result.next_cursor, sha_2);
-		assert.strictEqual(result.commits[1]!.sha, sha_2);
+		assert.strictEqual(result.next_cursor, `${TIP}:2`);
 	});
 
-	test('passes <cursor>^ as the rev when cursor is set', async () => {
+	test('reads from the tip in the cursor, past its offset', async () => {
 		const id = await seed_repo_cell(get_db(), create_pushed_repo_cell_data());
-		const cursor = 'b'.repeat(40);
-		fake_response = () => ({ stdout: fake_log_output(make_records(1)), code: 0 });
+		const tip = 'b'.repeat(40);
+		const cursor = `${tip}:100`;
+		fake_response = () => ({ stdout: fake_log_output(make_records(51)), code: 0 });
 
 		const res = await rpc_call({
 			app: test_app.app,
@@ -193,10 +192,13 @@ describe_db('fuz_forge_repo_log', (get_db) => {
 		});
 		assert.isTrue(res.ok);
 
+		assert.strictEqual((res.result as { next_cursor: string | null }).next_cursor, `${tip}:150`);
+
+		// The ref isn't resolved again.
+		assert.lengthOf(fake_calls, 1);
 		const args = fake_calls[0]!.args;
-		// The cursor's parent is the rev for the next page.
-		assert.include(args, `${cursor}^`);
-		assert.notInclude(args, 'refs/heads/main');
+		assert.include(args, `${tip}^{commit}`);
+		assert.include(args, '--skip=100');
 	});
 
 	test('rejects malformed cursors with empty page (no_such_ref)', async () => {
@@ -205,7 +207,7 @@ describe_db('fuz_forge_repo_log', (get_db) => {
 			app: test_app.app,
 			path: '/api/rpc',
 			method: 'fuz_forge_repo_log',
-			// Not a 40-hex SHA — read_log rejects pre-spawn.
+			// `parse_log_cursor` refuses it before anything is spawned.
 			params: { id, cursor: 'not-a-real-sha', limit: 50 },
 			headers: admin.create_session_headers()
 		});
@@ -357,6 +359,83 @@ describe_db('fuz_forge_repo_log', (get_db) => {
 				assert.strictEqual(result.ref, 'main', 'the answer names the branch as the cell does');
 				await git(repo_path, ['update-ref', '-d', other]);
 			}
+		} finally {
+			await rm(store, { recursive: true, force: true });
+			await rm(work, { recursive: true, force: true });
+		}
+	});
+
+	test('pages have every commit of a history with merges, whatever moves in between', async () => {
+		const store = await mkdtemp(join(tmpdir(), 'fuz_forge-log-rpc-'));
+		const work = await create_work_repo('log-rpc');
+		try {
+			current_spawn_collect = spawn_collect;
+			runtime.mock_env.set('FUZ_FORGE_REPO_STORE_PATH', store);
+			await commit_files(work, { f: '1' }, 'base');
+			await git(work, ['checkout', '-b', 'side']);
+			await commit_files(work, { g: '1' }, 'on the side');
+			await git(work, ['checkout', 'main']);
+			await commit_files(work, { f: '2' }, 'on main');
+			await git(work, ['merge', '--no-ff', 'side', '-m', 'merge']);
+			const base = (await git(work, ['rev-parse', 'main~2'])).stdout.trim();
+			const shas = (await git(work, ['log', '--format=%H', 'main'])).stdout.trim().split('\n');
+			const id = await seed_repo_cell(
+				get_db(),
+				create_pushed_repo_cell_data({ head_sha: shas[0] })
+			);
+			const repo_path = join(store, `${id}.git`);
+
+			const read_page = async (
+				params: Record<string, unknown>
+			): Promise<{ commits: Array<{ sha: string }>; next_cursor: string | null }> => {
+				const res = await rpc_call({
+					app: test_app.app,
+					path: '/api/rpc',
+					method: 'fuz_forge_repo_log',
+					params: { id, ...params },
+					headers: admin.create_session_headers()
+				});
+				assert.isTrue(res.ok);
+				return res.result as Awaited<ReturnType<typeof read_page>>;
+			};
+			const read_all = async (
+				params: Record<string, unknown>,
+				after_first?: () => Promise<unknown>
+			): Promise<Array<string>> => {
+				const read: Array<string> = [];
+				let cursor: string | null | undefined;
+				while (cursor !== null) {
+					const page = await read_page({ ...params, ...(cursor ? { cursor } : {}) });
+					read.push(...page.commits.map((c) => c.sha));
+					if (cursor === undefined) await after_first?.();
+					cursor = page.next_cursor;
+					assert.isAtMost(read.length, shas.length);
+				}
+				return read;
+			};
+
+			await git(store, ['clone', '--bare', work, repo_path]);
+			for (const limit of [1, 2, 3, 4]) {
+				assert.deepEqual(await read_all({ limit }), shas, `pages of ${limit}`);
+			}
+			assert.deepEqual(await read_all({ limit: 1, author: 'test@fuz.dev' }), shas, 'filtered');
+			const of_g = (await git(work, ['log', '--format=%H', 'main', '--', 'g'])).stdout.trim();
+			assert.deepEqual(await read_all({ limit: 1, path: 'g' }), [of_g], 'of a path');
+
+			// a force push, as the pages see one
+			const rewind = () => git(repo_path, ['update-ref', 'refs/heads/main', base]);
+			assert.deepEqual(await read_all({ limit: 1 }, rewind), shas, 'the history it began with');
+
+			// git collects what no ref holds
+			await git(repo_path, ['update-ref', 'refs/heads/main', shas[0]!]);
+			const { next_cursor } = await read_page({ limit: 1 });
+			await rewind();
+			await git(repo_path, ['update-ref', '-d', 'refs/heads/side']);
+			await git(repo_path, ['gc', '--prune=now', '--quiet']);
+			assert.deepInclude(await read_page({ limit: 1, cursor: next_cursor }), {
+				commits: [],
+				next_cursor: null
+			});
 		} finally {
 			await rm(store, { recursive: true, force: true });
 			await rm(work, { recursive: true, force: true });

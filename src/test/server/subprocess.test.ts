@@ -90,6 +90,18 @@ describe('spawn_collect', () => {
 		assert.isTrue(await gone(Number(await readFile(pids, 'utf8'))));
 	});
 
+	test('a cap overflow keeps stdout up to the cap', async () => {
+		const err = await assert_rejects(() =>
+			spawn_collect('sh', ['-c', 'while :; do echo y; done'], {
+				env,
+				max_output_bytes: 9,
+				timeout_ms: 30_000
+			})
+		);
+		assert.instanceOf(err, SpawnOutputTooLargeError);
+		assert.strictEqual(new TextDecoder().decode(err.stdout), 'y\ny\ny\ny\ny');
+	});
+
 	test('a timeout is typed and kills the process group', async () => {
 		// The sleeper holds the pipes, so killing only the shell would leave it
 		// running.

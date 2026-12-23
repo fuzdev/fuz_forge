@@ -17,8 +17,8 @@
  *     never-pushed repos (null `last_pushed_at`).
  *
  * Plus the `repo_log` degenerate-selector shape: an argv-unsafe `ref`, a
- * non-SHA `cursor` (an uppercase variant of a real sha included — `is_full_sha`
- * is lowercase-only, though git would resolve it), and a well-formed-but-absent
+ * malformed `cursor` (one with an uppercase variant of a real sha included —
+ * `is_full_sha` is lowercase-only, though git would resolve it), and a well-formed-but-absent
  * ref are all the *empty page* on both backends, never an error envelope.
  *
  * Requires `git` + `python3` on the host (the hooks are python3); both are
@@ -27,7 +27,8 @@
  * @module
  */
 
-import { rm } from 'node:fs/promises';
+import { rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 
 import { assert, test, describe, afterEach } from 'vitest';
 import { parse_or_throw } from '@fuzdev/fuz_schema/schema.ts';
@@ -41,6 +42,7 @@ import { FuzForgeRepoOutput, FuzForgeRepoLogOutput } from '#lib/action_specs.ts'
 import {
 	commit_file,
 	commit_files,
+	create_repo,
 	create_work_repo,
 	git,
 	keeper_token,
@@ -108,7 +110,7 @@ describe('repo log + list filters (cross-process, both backends)', () => {
 
 		// EVERY sha, not just `commits[0]`. What a parser leaves over of one
 		// record lands in the next one's `sha`, which silently poisons
-		// `next_cursor` and every per-commit link. Comparing against `git rev-list` is what makes the
+		// every per-commit link. Comparing against `git rev-list` is what makes the
 		// bytes, not just the count, the contract.
 		const pushed_shas = (await git(work, ['rev-list', 'HEAD'])).stdout.trim().split('\n');
 		assert.deepEqual(
@@ -118,17 +120,15 @@ describe('repo log + list filters (cross-process, both backends)', () => {
 		);
 
 		// A full `next_cursor` round-trip over the same history: page 1 of 2
-		// hands back the second sha as the cursor, and paging with it yields
-		// exactly the third commit and a null cursor. This is the path a
-		// leading-LF sha breaks — the cursor is rejected by `is_full_sha` and
-		// page 2 comes back empty.
+		// hands back the tip and how many commits came before the next page,
+		// and paging with it yields exactly the third commit and a null cursor.
 		const page1 = await log_with({ limit: 2 });
 		assert.deepEqual(
 			page1.commits.map((c) => c.sha),
 			pushed_shas.slice(0, 2),
 			'page 1 is the two newest commits'
 		);
-		assert.strictEqual(page1.next_cursor, pushed_shas[1], 'the cursor is the last sha on page 1');
+		assert.strictEqual(page1.next_cursor, `${pushed_shas[0]}:2`, 'both backends write one cursor');
 		const page2 = await log_with({ limit: 2, cursor: page1.next_cursor });
 		assert.deepEqual(
 			page2.commits.map((c) => c.sha),
@@ -202,8 +202,8 @@ describe('repo log + list filters (cross-process, both backends)', () => {
 
 		// Push real history so `head_sha` is set — otherwise the handlers take
 		// the never-pushed shortcut and the git-layer behavior under test never
-		// runs. Two commits, not one: a cursor resolves to `<sha>^`, so a root
-		// commit would make *every* cursor the empty page and the cursor cases
+		// runs. Two commits, not one: a cursor starts past the first commit, so with
+		// one alone *every* cursor would be the empty page and the cursor cases
 		// below would pass vacuously.
 		const work = await create_work_repo('logempty');
 		cleanup_dirs.push(work);
@@ -231,10 +231,8 @@ describe('repo log + list filters (cross-process, both backends)', () => {
 		const all = await log_with({});
 		assert.strictEqual(all.commits.length, 2, 'the seeded commits should be present');
 
-		// A well-formed but absent ref — git's `bad revision` (the `--`
-		// separator the log argv always carries settles the rev-vs-pathspec
-		// ambiguity, so this is the wording both backends classify). The
-		// shared baseline both other cases must match.
+		// A well-formed but absent ref, the shared baseline both other cases
+		// must match.
 		const absent = await log_with({ ref: 'no-such-branch' });
 		assert.deepEqual(absent.commits, [], 'an absent ref is the empty page');
 		assert.strictEqual(absent.next_cursor, null);
@@ -249,7 +247,7 @@ describe('repo log + list filters (cross-process, both backends)', () => {
 		assert.strictEqual(unsafe.next_cursor, null);
 		assert.strictEqual(unsafe.ref, '-rf', 'the requested ref is echoed back');
 
-		// A non-SHA cursor likewise — the empty page, with the default branch
+		// A malformed cursor likewise — the empty page, with the default branch
 		// echoed since no explicit ref was given.
 		const bad_cursor = await log_with({ cursor: 'nope' });
 		assert.deepEqual(bad_cursor.commits, [], 'a malformed cursor is the empty page');
@@ -257,21 +255,67 @@ describe('repo log + list filters (cross-process, both backends)', () => {
 		assert.strictEqual(bad_cursor.ref, 'main');
 
 		// A case variant of a *real* sha is the sharpest version of the same
-		// case: git itself resolves `<UPPERCASE-SHA>^` fine, so this is the
+		// case: git itself resolves an uppercase sha fine, so this is the
 		// empty page only because `is_full_sha` is lowercase-only on both
 		// backends — a hex-digit check that admits `A-F` would page here while
 		// TS returns the empty page, which is the divergence this case pins.
 		const head_sha = all.commits[0]!.sha;
 		assert.strictEqual(head_sha, head_sha.toLowerCase(), 'git emits lowercase shas');
-		// Control: the same sha in lowercase *does* page (to the parent
+		// Control: the same sha in lowercase *does* page (to the older
 		// commit), so the uppercase empty page below is the grammar and not a
 		// history artifact.
-		const lower_cursor = await log_with({ cursor: head_sha });
+		const lower_cursor = await log_with({ cursor: `${head_sha}:1` });
 		assert.strictEqual(lower_cursor.commits.length, 1, 'a lowercase cursor pages');
-		const upper_cursor = await log_with({ cursor: head_sha.toUpperCase() });
+		const upper_cursor = await log_with({ cursor: `${head_sha.toUpperCase()}:1` });
 		assert.deepEqual(upper_cursor.commits, [], 'an uppercase cursor is the empty page');
 		assert.strictEqual(upper_cursor.next_cursor, null);
 		assert.strictEqual(upper_cursor.ref, 'main');
+	});
+
+	test('repo_log pages over commits whose subjects are too long for one page', async () => {
+		const fixture = await setup_test();
+		const slug = 'ttt/loglong';
+		const id = await create_repo(fixture, slug);
+		const work = await create_work_repo('loglong');
+		cleanup_dirs.push(work);
+		// six that are over the read layer's cap together, then one that is alone
+		for (const kb of [200, 200, 200, 200, 200, 200, 1200]) {
+			await writeFile(join(work, 'message'), 's'.repeat(kb * 1000));
+			await git(work, ['commit', '-q', '--allow-empty', '-F', 'message']);
+		}
+		await push_refs(
+			work,
+			{
+				base_url,
+				username: fixture.account.username,
+				token: keeper_token(fixture.create_bearer_headers()),
+				slug
+			},
+			['HEAD:refs/heads/main']
+		);
+
+		const paged: Array<[sha: string, subject_length: number]> = [];
+		let cursor: string | null | undefined;
+		while (cursor !== null && paged.length < 7) {
+			const res = await rpc_call({
+				app: fixture.transport,
+				path: SPINE_RPC_PATH,
+				method: 'fuz_forge_repo_log',
+				params: { id, cursor },
+				headers: fixture.create_session_headers()
+			});
+			assert.isTrue(res.ok, `log failed: ${JSON.stringify(res)}`);
+			const page = parse_or_throw(FuzForgeRepoLogOutput, res.result);
+			paged.push(...page.commits.map((c): [string, number] => [c.sha, c.subject.length]));
+			cursor = page.next_cursor;
+		}
+		assert.strictEqual(cursor, null, 'the last page has no cursor');
+		const pushed_shas = (await git(work, ['rev-list', 'HEAD'])).stdout.trim().split('\n');
+		assert.deepEqual(
+			paged,
+			pushed_shas.map((sha, i) => [sha, i === 0 ? 0 : 200_000]),
+			'every commit is there, and the one over the cap has no subject'
+		);
 	});
 
 	test('repo_list filters by slug_prefix and since identically on both backends', async () => {

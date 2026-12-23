@@ -15,6 +15,8 @@ const SAFE_PATH_FIXTURE: &str =
     include_str!("../../../../../src/test/fixtures/parity/git_safe_path.json");
 const FULL_SHA_FIXTURE: &str =
     include_str!("../../../../../src/test/fixtures/parity/git_full_sha.json");
+const LOG_CURSOR_FIXTURE: &str =
+    include_str!("../../../../../src/test/fixtures/parity/git_log_cursor.json");
 const FIELD_COUNT_FIXTURE: &str =
     include_str!("../../../../../src/test/fixtures/parity/git_record_field_counts.json");
 const STREAM_FIXTURE: &str =
@@ -135,6 +137,27 @@ fn full_sha_check() {
         let input = field(&row, "input");
         assert_eq!(is_full_sha(input), flag(&row, "accepted"), "{input:?}");
     }
+}
+
+#[test]
+fn log_cursor_grammar_matches_ts() {
+    for row in parity_rows(LOG_CURSOR_FIXTURE, "cursors") {
+        let input = field(&row, "input");
+        let expected = row["offset"]
+            .as_u64()
+            .map(|offset| (&input[..40], usize::try_from(offset).expect("fits")));
+        assert_eq!(parse_log_cursor(input), expected, "{input:?}");
+    }
+}
+
+/// A record cut inside its last field is left out: its NUL is what says that it
+/// is whole.
+#[test]
+fn a_log_record_cut_in_its_last_field_is_left_out() {
+    let parent = "b".repeat(40);
+    let record = format!("sha\u{0}short\u{0}subj\u{0}An\u{0}ae@x\u{0}d1\u{0}{parent}\u{0}");
+    let cut = &record[..record.len() - 1];
+    assert_eq!(parse_log_records(&format!("{record}{cut}")).len(), 1);
 }
 
 /// Real git streams, captured verbatim from a scratch repo — see each table's

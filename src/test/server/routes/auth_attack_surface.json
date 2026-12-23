@@ -3918,7 +3918,7 @@
 				"host",
 				"trusted_proxy"
 			],
-			"description": "Pre-receive hook callback: returns {default_branch} after loopback + secret check (in-handler auth)",
+			"description": "Hook callback: returns {default_branch} after loopback + secret check (in-handler auth)",
 			"is_mutation": false,
 			"transaction": false,
 			"raw_body": false,

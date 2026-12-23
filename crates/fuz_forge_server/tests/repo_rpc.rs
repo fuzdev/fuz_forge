@@ -329,3 +329,73 @@ async fn a_log_without_a_ref_finds_the_longest_branch_name() {
         .await;
     assert_eq!(log["commits"][0]["sha"], tip);
 }
+
+/// Pages have every commit of a history with merges, whatever moves in between,
+/// until git collects the history they began with. Twin of the case in
+/// `src/test/server/routes/fuz_forge_repo_log_rpc.db.test.ts`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn log_pages_have_every_commit() {
+    let repo = BootedRepo::create().await;
+    let base = repo.commit("base", &[]);
+    let side = repo.commit("on the side", &[&base]);
+    let main = repo.commit("on main", &[&base]);
+    let merge = repo.commit("merge", &[&main, &side]);
+    let set_main = |sha: &str| repo.git(&["update-ref", "refs/heads/main", sha]);
+    set_main(&merge);
+    execute_sql(
+        &repo.pool,
+        "UPDATE cell SET data = data || jsonb_build_object('head_sha', $1::text) WHERE id = $2",
+        &[&merge, &repo.id],
+    )
+    .await;
+    let history = repo.git(&["log", "--format=%H", "main"]);
+    let history: Vec<&str> = history.lines().collect();
+    assert_eq!(history.len(), 4);
+
+    for (limit, rewind) in [(1, false), (2, false), (3, false), (4, false), (1, true)] {
+        let mut read: Vec<String> = Vec::new();
+        let mut cursor = Value::Null;
+        loop {
+            let mut params = json!({"id": repo.id.to_string(), "limit": limit});
+            if !cursor.is_null() {
+                params["cursor"] = cursor;
+            }
+            let page = repo.rpc("fuz_forge_repo_log", params).await;
+            let commits = page["commits"].as_array().expect("commits");
+            read.extend(
+                commits
+                    .iter()
+                    .filter_map(|c| c["sha"].as_str())
+                    .map(str::to_owned),
+            );
+            assert!(read.len() <= history.len(), "pages of {limit}: {read:?}");
+            if rewind {
+                // a force push, as the pages see one
+                set_main(&base);
+            }
+            cursor = page["next_cursor"].clone();
+            if cursor.is_null() {
+                break;
+            }
+        }
+        assert_eq!(read, history, "pages of {limit}");
+    }
+
+    // git collects what no ref holds
+    set_main(&merge);
+    let id = repo.id.to_string();
+    let first = repo
+        .rpc("fuz_forge_repo_log", json!({"id": id, "limit": 1}))
+        .await;
+    set_main(&base);
+    repo.git(&["gc", "--prune=now", "--quiet"]);
+    let cursor = &first["next_cursor"];
+    let page = repo
+        .rpc(
+            "fuz_forge_repo_log",
+            json!({"id": id, "limit": 1, "cursor": cursor}),
+        )
+        .await;
+    assert_eq!(page["commits"], json!([]));
+    assert_eq!(page["next_cursor"], Value::Null);
+}

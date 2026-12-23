@@ -71,7 +71,7 @@ export interface SpawnCollectOptions {
 	cwd?: string;
 	/**
 	 * Cap on each of stdout and stderr, in bytes. Past it the run is killed and rejects
-	 * with `SpawnOutputTooLargeError`. No cap when omitted.
+	 * with `SpawnOutputTooLargeError`, which has the stdout read so far. No cap when omitted.
 	 */
 	max_output_bytes?: number;
 	/**
@@ -98,13 +98,17 @@ export type SpawnCollect = (
  * of `PayloadTooLarge` in the Rust server's `FuzForgeError`.
  */
 export class SpawnOutputTooLargeError extends Error {
-	constructor(label: string, cap: number) {
+	/** What was read of stdout, up to the cap. It can end anywhere, inside a character too. */
+	readonly stdout: Uint8Array;
+
+	constructor(label: string, cap: number, stdout: Uint8Array) {
 		super(`subprocess ${label} exceeded ${cap} bytes`);
 		this.name = 'SpawnOutputTooLargeError';
+		this.stdout = stdout;
 	}
 }
 
-export const is_output_too_large = (err: unknown): boolean =>
+export const is_output_too_large = (err: unknown): err is SpawnOutputTooLargeError =>
 	err instanceof SpawnOutputTooLargeError;
 
 /**
@@ -218,7 +222,8 @@ export const spawn_collect: SpawnCollect = (cmd, args, options) =>
 				add_bytes(chunk.length);
 				chunks.push(chunk);
 				if (cap !== undefined && get_bytes() > cap) {
-					fail(new SpawnOutputTooLargeError(label, cap));
+					const stdout = concat_uint8(stdout_chunks).subarray(0, cap);
+					fail(new SpawnOutputTooLargeError(label, cap, stdout));
 				}
 			};
 

@@ -13,8 +13,7 @@
  *
  * - **A merge commit.** `fuz_forge_repo_log` reports both parents in git's
  *   `%P` order; `fuz_forge_repo_commit` reports the same pair; and the
- *   `next_cursor` walk follows the **first** parent only (`<cursor>^`), so the
- *   side branch never appears on a later page. The merge's diff is what `git
+ *   `next_cursor` walk has every commit that the unpaged log has. The merge's diff is what `git
  *   show -p` actually emits for a conflict-free merge — the *empty* combined
  *   diff, `{text: '', truncated: false}` — which is a different shape from the
  *   cap-truncated `{text: '', truncated: true}` below and worth telling apart.
@@ -87,7 +86,7 @@ describe('repo read shapes (cross-process, both backends)', () => {
 		}
 	});
 
-	test('a merge commit reports both parents, an empty diff, and pages the first parent', async () => {
+	test('a merge commit reports both parents, an empty diff, and pages both of its lines', async () => {
 		const fixture = await setup_test();
 		const slug = 'ttt/readmerge';
 		const created = await rpc_call({
@@ -162,18 +161,22 @@ describe('repo read shapes (cross-process, both backends)', () => {
 		assert.strictEqual(commit_out.diff.text, '', 'the merge diff is the empty combined diff');
 		assert.isFalse(commit_out.diff.truncated, 'an empty combined diff is not a truncation');
 
-		// Paging past the merge follows `<cursor>^` — the FIRST parent — so the
-		// side branch is unreachable from a cursor walk even though it is in the
-		// unpaged log above.
-		assert.ok(
-			all.commits.some((c) => c.sha === side),
-			'the side commit is reachable in the unpaged log'
+		assert.sameMembers(
+			all.commits.map((c) => c.sha),
+			[merge, mainline, side, base],
+			'the unpaged log has both lines'
 		);
-		const after_merge = await log({ cursor: merge });
+		const paged: Array<string> = [];
+		let cursor: string | null | undefined;
+		while (cursor !== null && paged.length <= all.commits.length) {
+			const page = await log({ limit: 1, cursor });
+			paged.push(...page.commits.map((c) => c.sha));
+			cursor = page.next_cursor;
+		}
 		assert.deepEqual(
-			after_merge.commits.map((c) => c.sha),
-			[mainline, base],
-			'the cursor walk follows the first parent'
+			paged,
+			all.commits.map((c) => c.sha),
+			'the cursor walk has the same commits, in the same order'
 		);
 	});
 

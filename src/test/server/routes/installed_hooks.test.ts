@@ -56,7 +56,14 @@ beforeEach(async () => {
 		const chunks: Array<Buffer> = [];
 		req.on('data', (chunk: Buffer) => chunks.push(chunk));
 		req.on('end', () => {
-			if (req.method === 'POST') posted.push(JSON.parse(String(Buffer.concat(chunks))).updates);
+			const body = Buffer.concat(chunks);
+			// the forge's cap on a request's body
+			if (body.length > 1024 * 1024) {
+				res.statusCode = 413;
+				res.end();
+				return;
+			}
+			if (req.method === 'POST') posted.push(JSON.parse(String(body)).updates);
 			res.setHeader('Content-Type', 'application/json');
 			res.end(JSON.stringify({ default_branch }));
 		});
@@ -111,9 +118,10 @@ const http_backend_env = async (): Promise<Record<string, string>> => {
 
 const run_hook = async (
 	name: 'pre-receive' | 'post-receive',
-	lines: string
+	lines: string | Buffer,
+	extra_env?: Record<string, string>
 ): Promise<{ code: number | null; stderr: string }> => {
-	const env = await http_backend_env();
+	const env = { ...(await http_backend_env()), ...extra_env };
 	return new Promise((resolve, reject) => {
 		const child = spawn(join(repo, 'hooks', name), [], { cwd: repo, env });
 		let stderr = '';
@@ -149,6 +157,47 @@ describe('the pre-receive guard on the default branch', () => {
 	});
 });
 
+describe('a push with a ref name that is not UTF-8', () => {
+	const old = '1'.repeat(40);
+	const sha = '2'.repeat(40);
+	const lines = Buffer.concat([
+		Buffer.from(`${old} ${sha} refs/heads/a`),
+		Buffer.of(0xff),
+		Buffer.from(`\n${old} ${sha} refs/heads/main\n`)
+	]);
+
+	test('posts the update of the default branch, in a body the server can read', async () => {
+		// the env the forge sets, and one whose stdin python would decode strictly
+		const envs: Array<Record<string, string>> = [{}, { PYTHONIOENCODING: 'utf-8' }];
+		for (const extra_env of envs) {
+			posted.length = 0;
+			assert.deepEqual(await run_hook('post-receive', lines, extra_env), { code: 0, stderr: '' });
+			assert.lengthOf(posted, 1);
+			assert.deepInclude(posted[0]!, { old, new: sha, ref: 'refs/heads/main' });
+			for (const { ref } of posted[0]!) assert.isTrue(ref.isWellFormed(), JSON.stringify(ref));
+		}
+	});
+});
+
+describe('a push of very many refs', () => {
+	const old = '0'.repeat(40);
+	const sha = '2'.repeat(40);
+	const lines = Array.from({ length: 10_000 }, (_, i) => `${old} ${sha} refs/heads/b${i}\n`).join(
+		''
+	);
+
+	test('posts the update of the default branch alone', async () => {
+		const update = `${old} ${sha} refs/heads/main\n`;
+		assert.deepEqual(await run_hook('post-receive', lines + update), { code: 0, stderr: '' });
+		assert.deepEqual(posted, [[{ old, new: sha, ref: 'refs/heads/main' }]]);
+	});
+
+	test('posts no update without the default branch', async () => {
+		assert.deepEqual(await run_hook('post-receive', lines), { code: 0, stderr: '' });
+		assert.deepEqual(posted, [[]]);
+	});
+});
+
 describe('a branch name reaches the hooks whole', () => {
 	// Git allows whitespace beyond ASCII in a ref name. The Rust twin's hooks run over the
 	// same names.
@@ -157,15 +206,20 @@ describe('a branch name reaches the hooks whole', () => {
 	);
 
 	test('in what post-receive posts', async () => {
-		const old = '1'.repeat(40);
 		const updates = branches.map((name) => ({
-			old,
+			old: '1'.repeat(40),
 			new: '2'.repeat(40),
 			ref: `refs/heads/${name}`
 		}));
 		const lines = updates.map((u) => `${u.old} ${u.new} ${u.ref}\n`).join('');
-		assert.deepEqual(await run_hook('post-receive', lines), { code: 0, stderr: '' });
-		assert.deepEqual(posted, [updates]);
+		for (const name of branches) {
+			default_branch = name;
+			assert.deepEqual(await run_hook('post-receive', lines), { code: 0, stderr: '' });
+		}
+		assert.deepEqual(
+			posted,
+			updates.map((update) => [update])
+		);
 	});
 
 	for (const name of branches) {

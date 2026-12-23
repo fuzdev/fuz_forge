@@ -1,10 +1,10 @@
 /**
  * Callback routes for the hook scripts of hosted repos.
  *
- * - `GET /internal/repo-config/:id`: the `pre-receive` hook reads the default branch.
- * - `POST /internal/repo-receive-callback`: the `post-receive` hook reports its ref
- *   updates, which are written to the repo's cell and broadcast as
- *   `fuz_forge_repo_updated`.
+ * - `GET /internal/repo-config/:id`: both hooks read the default branch.
+ * - `POST /internal/repo-receive-callback`: the `post-receive` hook reports a push, with
+ *   the update of the default branch if there is one. It is written to the repo's cell and
+ *   broadcast as `fuz_forge_repo_updated`.
  *
  * No auth middleware covers `/internal/*`, and the app's origin check skips it
  * (`FUZ_FORGE_ORIGIN_CARVE_OUTS`), so each handler makes its own checks, in this order:
@@ -227,7 +227,7 @@ export const create_repo_internal_route_specs = (
 			path: '/internal/repo-config/:id',
 			auth: { account: 'none', actor: 'none' },
 			description:
-				'Pre-receive hook callback: returns {default_branch} after loopback + secret check (in-handler auth)',
+				'Hook callback: returns {default_branch} after loopback + secret check (in-handler auth)',
 			input: literal(null),
 			params: object({ id: pipe(string, min_length(1)) }),
 			output: object({ default_branch: string }),

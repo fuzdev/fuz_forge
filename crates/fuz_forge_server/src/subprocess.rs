@@ -47,7 +47,8 @@ pub struct SpawnCollectOptions {
     pub env: HashMap<String, String>,
     pub cwd: Option<PathBuf>,
     /// Optional cap on stdout/stderr bytes. Excess output kills the
-    /// subprocess and returns [`FuzForgeError::PayloadTooLarge`].
+    /// subprocess and returns [`FuzForgeError::PayloadTooLarge`], which has the
+    /// stdout read so far.
     pub max_output_bytes: Option<usize>,
     /// Wall-clock limit on the run, from the spawn to the exit. Past it the
     /// subprocess and everything it started are killed and the run returns
@@ -209,11 +210,8 @@ where
     let drain_stderr = async { drain_capped(&mut stderr_pipe, &mut stderr, cap).await };
 
     let outcome = tokio::time::timeout(options.timeout, async {
-        tokio::try_join!(drain_stdout, drain_stderr).map_err(DrainError::into_fuz_forge)?;
-        child
-            .wait()
-            .await
-            .map_err(|e| FuzForgeError::Subprocess(format!("wait: {e}")))
+        tokio::try_join!(drain_stdout, drain_stderr)?;
+        child.wait().await.map_err(DrainError::Wait)
     })
     .await;
 
@@ -226,7 +224,9 @@ where
                 code: status.code().unwrap_or(-1),
             });
         }
-        Ok(Err(e)) => e,
+        Ok(Err(DrainError::Cap)) => FuzForgeError::PayloadTooLarge { stdout },
+        Ok(Err(DrainError::Io(e))) => FuzForgeError::Subprocess(format!("io: {e}")),
+        Ok(Err(DrainError::Wait(e))) => FuzForgeError::Subprocess(format!("wait: {e}")),
         Err(_elapsed) => FuzForgeError::SubprocessTimedOut(options.timeout),
     };
 
@@ -252,21 +252,16 @@ async fn discard<R: AsyncReadExt + Unpin>(reader: &mut R) {
     while matches!(reader.read(&mut chunk).await, Ok(n) if n > 0) {}
 }
 
+/// Why [`spawn_collect`] stopped before the subprocess exited.
 #[derive(Debug)]
 enum DrainError {
     Cap,
     Io(std::io::Error),
+    Wait(std::io::Error),
 }
 
-impl DrainError {
-    fn into_fuz_forge(self) -> FuzForgeError {
-        match self {
-            Self::Cap => FuzForgeError::PayloadTooLarge,
-            Self::Io(e) => FuzForgeError::Subprocess(format!("io: {e}")),
-        }
-    }
-}
-
+/// Read `reader` to EOF into `buf`. Past `cap` it is [`DrainError::Cap`], with
+/// `buf` filled up to it.
 async fn drain_capped<R: AsyncReadExt + Unpin>(
     reader: &mut R,
     buf: &mut Vec<u8>,
@@ -277,12 +272,11 @@ async fn drain_capped<R: AsyncReadExt + Unpin>(
         match reader.read(&mut chunk).await {
             Ok(0) => return Ok(()),
             Ok(n) => {
-                if let Some(cap) = cap
-                    && buf.len().saturating_add(n) > cap
-                {
+                let room = cap.map_or(n, |cap| cap - buf.len());
+                buf.extend_from_slice(&chunk[..n.min(room)]);
+                if n > room {
                     return Err(DrainError::Cap);
                 }
-                buf.extend_from_slice(&chunk[..n]);
             }
             Err(e) => return Err(DrainError::Io(e)),
         }
@@ -327,9 +321,25 @@ mod tests {
         .await
         .expect("spawn_collect must return rather than hang on a cap trip");
         assert!(
-            matches!(result, Err(FuzForgeError::PayloadTooLarge)),
+            matches!(result, Err(FuzForgeError::PayloadTooLarge { .. })),
             "a cap trip is PayloadTooLarge, got {result:?}"
         );
+    }
+
+    /// A cap trip hands back stdout up to the cap.
+    #[tokio::test]
+    async fn spawn_collect_cap_overflow_keeps_stdout_up_to_the_cap() {
+        let options = SpawnCollectOptions {
+            max_output_bytes: Some(9),
+            ..options(Duration::from_secs(30))
+        };
+        let err = spawn_collect("sh", ["-c", "while :; do echo y; done"], &options)
+            .await
+            .expect_err("over the cap");
+        let FuzForgeError::PayloadTooLarge { stdout } = err else {
+            panic!("a cap trip is PayloadTooLarge, got {err:?}");
+        };
+        assert_eq!(String::from_utf8_lossy(&stdout), "y\ny\ny\ny\ny");
     }
 
     /// Output under the cap collects normally and reports the exit code.

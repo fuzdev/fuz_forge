@@ -5,11 +5,12 @@
 //! and a per-repo shared secret (`X-FuzForge-Repo-Secret`, whose BLAKE3 digest
 //! is constant-time compared against the repo cell's `hook_secret_hash`):
 //!
-//! - `GET  /internal/repo-config/{id}` — the `pre-receive` hook reads the
-//!   repo's `default_branch` (to enforce force-push protection).
+//! - `GET  /internal/repo-config/{id}` — both hooks read the repo's
+//!   `default_branch`.
 //! - `POST /internal/repo-receive-callback` — the `post-receive` hook reports
-//!   ref updates; the handler folds them into the repo cell (`head_sha` +
-//!   `last_pushed_*`) and broadcasts `fuz_forge_repo_updated`.
+//!   a push, with the update of the default branch if there is one; the handler
+//!   folds it into the repo cell (`head_sha` + `last_pushed_*`) and broadcasts
+//!   `fuz_forge_repo_updated`.
 //!
 //! The loopback peer check is defense-in-depth: a reverse proxy on the same
 //! host would make every peer loopback, so the per-repo secret is the real

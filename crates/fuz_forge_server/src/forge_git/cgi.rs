@@ -803,7 +803,9 @@ mod tests {
                     axum::routing::post(async move |axum::Json(body)| {
                         recorder.lock().expect("lock").push(body);
                     }),
-                );
+                )
+                // the forge's cap on a request's body
+                .layer(axum::extract::DefaultBodyLimit::max(1024 * 1024));
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
                 .await
                 .expect("bind");
@@ -873,16 +875,27 @@ mod tests {
         /// `git http-backend`, with `lines` on stdin. Returns whether it
         /// passed, and its stderr.
         async fn run_hook(&self, name: &str, lines: &str) -> (bool, String) {
+            self.run_hook_with(name, lines.as_bytes(), &[]).await
+        }
+
+        /// [`Self::run_hook`] over raw bytes, with `extra_env` added.
+        async fn run_hook_with(
+            &self,
+            name: &str,
+            lines: &[u8],
+            extra_env: &[(&str, &str)],
+        ) -> (bool, String) {
             let mut child = tokio::process::Command::new(self.path().join("hooks").join(name))
                 .current_dir(self.path())
                 .env_clear()
                 .envs(push_env(&self.store, self.id))
+                .envs(extra_env.iter().copied())
                 .stdin(std::process::Stdio::piped())
                 .stderr(std::process::Stdio::piped())
                 .spawn()
                 .expect("spawn the hook (this test needs `python3` on PATH)");
             let mut stdin = child.stdin.take().expect("piped stdin");
-            stdin.write_all(lines.as_bytes()).await.expect("write");
+            stdin.write_all(lines).await.expect("write");
             drop(stdin);
             let out = child.wait_with_output().await.expect("wait for the hook");
             (
@@ -925,6 +938,62 @@ mod tests {
         assert!(
             stderr.contains("non-fast-forward push to main rejected"),
             "{stderr}"
+        );
+    }
+
+    /// A push with a ref name that isn't UTF-8 posts the update of the default
+    /// branch, in a body the server can read. Twin of the case in
+    /// `src/test/server/routes/installed_hooks.test.ts`.
+    #[tokio::test]
+    async fn a_ref_name_outside_utf8_keeps_the_callback() {
+        let repo = HookedRepo::create("main").await;
+        let (old, sha) = ("1".repeat(40), "2".repeat(40));
+        let mut lines = format!("{old} {sha} refs/heads/a").into_bytes();
+        lines.push(0xff);
+        lines.extend(format!("\n{old} {sha} refs/heads/main\n").into_bytes());
+        // the env the forge sets, and one whose stdin python would decode strictly
+        for extra_env in [&[][..], &[("PYTHONIOENCODING", "utf-8")]] {
+            repo.posted.lock().expect("lock").clear();
+            assert_eq!(
+                repo.run_hook_with("post-receive", &lines, extra_env).await,
+                (true, String::new())
+            );
+            let posted = repo.posted.lock().expect("lock").clone();
+            let updates = posted[0]["updates"].as_array().expect("updates").clone();
+            assert!(
+                updates.contains(&serde_json::json!({
+                    "old": old,
+                    "new": sha,
+                    "ref": "refs/heads/main",
+                })),
+                "{updates:?}"
+            );
+        }
+    }
+
+    /// A push of very many refs posts the update of the default branch alone.
+    /// Twin of the case in `src/test/server/routes/installed_hooks.test.ts`.
+    #[tokio::test]
+    async fn a_push_of_many_refs_keeps_the_callback() {
+        let repo = HookedRepo::create("main").await;
+        let (old, sha) = ("0".repeat(40), "2".repeat(40));
+        let others: Vec<String> = (0..10_000)
+            .map(|i| format!("{old} {sha} refs/heads/b{i}\n"))
+            .collect();
+        let others = others.concat();
+        let main = format!("{old} {sha} refs/heads/main\n");
+        for lines in [others.clone() + &main, others] {
+            assert_eq!(
+                repo.run_hook("post-receive", &lines).await,
+                (true, String::new())
+            );
+        }
+        let posted = repo.posted.lock().expect("lock").clone();
+        let updates: Vec<_> = posted.iter().map(|body| &body["updates"]).collect();
+        let main = serde_json::json!({"old": old, "new": sha, "ref": "refs/heads/main"});
+        assert_eq!(
+            updates,
+            [&serde_json::json!([main]), &serde_json::json!([])]
         );
     }
 

@@ -357,25 +357,8 @@ import urllib.request
 
 `;
 
-/**
- * The pre-receive hook script, the default branch's force-push guard. Deleting that
- * branch counts as a force push.
- *
- * It asks the server for the default branch on every push, and fails closed: when that
- * call fails, a push to any ref is refused.
- *
- * The scripts are python3 so that JSON and HTTP go through the standard library, where
- * a shell would build both out of strings. Twin of `render_pre_receive_hook` in
- * `repo_storage.rs`.
- */
-export const render_pre_receive_hook = (options: InstallHooksOptions): string => {
-	const { id, hook_secret, callback_url_base } = options;
-	return `${HOOK_HEADER}FUZ_FORGE_REPO_ID = ${python_literal(id)}
-FUZ_FORGE_HOOK_SECRET = ${python_literal(hook_secret)}
-FUZ_FORGE_CALLBACK_BASE = ${python_literal(callback_url_base)}
-
-ZERO_SHA = "0000000000000000000000000000000000000000"
-
+/** The functions both hook scripts share. Twin of `HOOK_HELPERS` in `repo_storage.rs`. */
+const HOOK_HELPERS = `
 
 def die(message: str) -> "None":
     print(f"fuz_forge: {message}", file=sys.stderr)
@@ -392,11 +375,33 @@ def fetch_default_branch() -> str:
         with urllib.request.urlopen(req, timeout=5) as resp:
             payload = json.load(resp)
     except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError, OSError) as err:
-        die(f"pre-receive callback failed (daemon unreachable?): {err}")
+        hook = os.path.basename(__file__)
+        die(f"{hook} callback failed (daemon unreachable?): {err}")
     branch = payload.get("default_branch") if isinstance(payload, dict) else None
     if not isinstance(branch, str) or not branch:
         die("could not read default_branch from daemon")
     return branch
+`;
+
+/**
+ * The pre-receive hook script, the default branch's force-push guard. Deleting that
+ * branch counts as a force push.
+ *
+ * It asks the server for the default branch on every push, and fails closed: when that
+ * call fails, a push to any ref is refused.
+ *
+ * The scripts are python3 so that JSON and HTTP go through the standard library, where
+ * a shell would build both out of strings. Twin of `render_pre_receive_hook` in
+ * `repo_storage.rs`.
+ */
+export const render_pre_receive_hook = (options: InstallHooksOptions): string => {
+	const { id, hook_secret, callback_url_base } = options;
+	return `${HOOK_HEADER}FUZ_FORGE_REPO_ID = ${python_literal(id)}
+FUZ_FORGE_HOOK_SECRET = ${python_literal(hook_secret)}
+FUZ_FORGE_CALLBACK_BASE = ${python_literal(callback_url_base)}
+${HOOK_HELPERS}
+
+ZERO_SHA = "0000000000000000000000000000000000000000"
 
 
 def is_ancestor(old: str, new: str) -> bool:
@@ -428,7 +433,8 @@ if __name__ == "__main__":
 };
 
 /**
- * The post-receive hook script, which posts a push's ref updates to the server.
+ * The post-receive hook script, which tells the server of a push. Of the refs that moved,
+ * it posts the default branch alone, so an empty list means that another one did.
  *
  * By then the refs have moved, so a failed call can't refuse the push. It leaves the
  * repo's cell stale, which `fuz_forge_repo_resync` mends for `head_sha` alone.
@@ -442,18 +448,19 @@ export const render_post_receive_hook = (options: InstallHooksOptions): string =
 	return `${HOOK_HEADER}FUZ_FORGE_REPO_ID = ${python_literal(id)}
 FUZ_FORGE_HOOK_SECRET = ${python_literal(hook_secret)}
 FUZ_FORGE_CALLBACK_BASE = ${python_literal(callback_url_base)}
-
-
-def die(message: str) -> "None":
-    print(f"fuz_forge: {message}", file=sys.stderr)
-    sys.exit(1)
+${HOOK_HELPERS}
 
 
 def main() -> "None":
+    # A ref name can hold any bytes, and must not stop the hook or spoil the body.
+    sys.stdin.reconfigure(encoding="utf-8", errors="backslashreplace")
+    # The server reads no other update, and a body that held every ref of a large
+    # push would be over its limit.
+    default_ref = f"refs/heads/{fetch_default_branch()}"
     updates = []
     for line in sys.stdin:
         parts = line.rstrip("\\n").split(" ", 2)
-        if len(parts) < 3:
+        if len(parts) < 3 or parts[2] != default_ref:
             continue
         updates.append({"old": parts[0], "new": parts[1], "ref": parts[2]})
 

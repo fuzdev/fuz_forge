@@ -524,9 +524,8 @@ import urllib.request
 
 ";
 
-const PRE_RECEIVE_BODY: &str = r#"
-ZERO_SHA = "0000000000000000000000000000000000000000"
-
+/// The functions both hook scripts share. Twin of `HOOK_HELPERS` in `storage.ts`.
+const HOOK_HELPERS: &str = r#"
 
 def die(message: str) -> "None":
     print(f"fuz_forge: {message}", file=sys.stderr)
@@ -543,11 +542,17 @@ def fetch_default_branch() -> str:
         with urllib.request.urlopen(req, timeout=5) as resp:
             payload = json.load(resp)
     except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError, OSError) as err:
-        die(f"pre-receive callback failed (daemon unreachable?): {err}")
+        hook = os.path.basename(__file__)
+        die(f"{hook} callback failed (daemon unreachable?): {err}")
     branch = payload.get("default_branch") if isinstance(payload, dict) else None
     if not isinstance(branch, str) or not branch:
         die("could not read default_branch from daemon")
     return branch
+"#;
+
+const PRE_RECEIVE_BODY: &str = r#"
+
+ZERO_SHA = "0000000000000000000000000000000000000000"
 
 
 def is_ancestor(old: str, new: str) -> bool:
@@ -579,16 +584,17 @@ if __name__ == "__main__":
 
 const POST_RECEIVE_BODY: &str = r#"
 
-def die(message: str) -> "None":
-    print(f"fuz_forge: {message}", file=sys.stderr)
-    sys.exit(1)
-
 
 def main() -> "None":
+    # A ref name can hold any bytes, and must not stop the hook or spoil the body.
+    sys.stdin.reconfigure(encoding="utf-8", errors="backslashreplace")
+    # The server reads no other update, and a body that held every ref of a large
+    # push would be over its limit.
+    default_ref = f"refs/heads/{fetch_default_branch()}"
     updates = []
     for line in sys.stdin:
         parts = line.rstrip("\n").split(" ", 2)
-        if len(parts) < 3:
+        if len(parts) < 3 or parts[2] != default_ref:
             continue
         updates.append({"old": parts[0], "new": parts[1], "ref": parts[2]})
 
@@ -621,14 +627,14 @@ if __name__ == "__main__":
 
 fn render_pre_receive_hook(id: Uuid, hook_secret: &str, callback_url_base: &str) -> String {
     format!(
-        "{HOOK_HEADER}{}{PRE_RECEIVE_BODY}",
+        "{HOOK_HEADER}{}{HOOK_HELPERS}{PRE_RECEIVE_BODY}",
         hook_config_block(id, hook_secret, callback_url_base),
     )
 }
 
 fn render_post_receive_hook(id: Uuid, hook_secret: &str, callback_url_base: &str) -> String {
     format!(
-        "{HOOK_HEADER}{}{POST_RECEIVE_BODY}",
+        "{HOOK_HEADER}{}{HOOK_HELPERS}{POST_RECEIVE_BODY}",
         hook_config_block(id, hook_secret, callback_url_base),
     )
 }

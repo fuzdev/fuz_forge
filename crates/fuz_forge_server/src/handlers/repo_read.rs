@@ -305,13 +305,12 @@ pub fn fuz_forge_repo_log(
             .ref_
             .clone()
             .unwrap_or_else(|| format!("refs/heads/{}", data.default_branch));
-        let request = limit + 1; // +1 to detect more-pages
-        let commits = read_log(
+        let page = read_log(
             &app.git_path,
             &repo_path,
             &rev,
             input.cursor.as_deref(),
-            request,
+            limit,
             &LogFilters {
                 author: input.author.as_deref(),
                 // `since` is git's approxidate here, not the date parser
@@ -322,17 +321,10 @@ pub fn fuz_forge_repo_log(
             },
         )
         .await?;
-        let has_more = commits.len() > limit;
-        let page: Vec<_> = commits.into_iter().take(limit).collect();
-        let next_cursor = if has_more {
-            page.last().map(|c| c.sha.clone())
-        } else {
-            None
-        };
         to_value_out(
             &RepoLogOutput {
-                commits: page,
-                next_cursor,
+                commits: page.commits,
+                next_cursor: page.next_cursor,
                 ref_name: ref_.to_owned(),
             },
             SERIALIZE_CONTEXT,

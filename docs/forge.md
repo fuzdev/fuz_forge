@@ -195,8 +195,8 @@ is `400 {"error":"invalid_query_params"}`.
   `/internal/repo-config/:id`, it refuses the push. The daemon must be up to
   accept pushes.
 - **Post-receive is synchronous**: `git push` waits for the hook's callback
-  (one loopback POST, one cell update). The `fuz_forge_repo_updated` broadcast
-  is fired without awaiting delivery.
+  (a loopback GET for the default branch, a POST, one cell update). The
+  `fuz_forge_repo_updated` broadcast is fired without awaiting delivery.
 
 ## Browse UI
 

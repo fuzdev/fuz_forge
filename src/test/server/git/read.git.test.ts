@@ -7,21 +7,23 @@
  * @module
  */
 
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { afterEach, assert, beforeEach, describe, test } from 'vitest';
 
 import {
+	MAX_LOG_BYTES,
 	read_blob,
 	read_commit,
 	read_default_branch_tip,
 	read_log,
+	read_refs,
 	read_tree,
 	type GitReadDeps
 } from '#lib/server/git/read.ts';
-import { spawn_collect } from '#lib/server/subprocess.ts';
+import { SpawnOutputTooLargeError, spawn_collect } from '#lib/server/subprocess.ts';
 import { commit_files, create_work_repo, git } from '../../cross_backend/git_helpers.ts';
 
 const deps: GitReadDeps = {
@@ -200,6 +202,89 @@ describe('the author filter', () => {
 	});
 });
 
+describe('a log page over `MAX_LOG_BYTES`', () => {
+	test('is cut to commits that fit, and a commit over it alone keeps its sha and date', async () => {
+		const shas: Array<string> = [];
+		for (const length of [300_000, 300_000, 1_200_000, 300_000, 300_000, 300_000, 300_000]) {
+			await writeFile(join(work, 'message'), 's'.repeat(length));
+			await git(work, ['commit', '-q', '--allow-empty', '-F', 'message']);
+			shas.unshift((await git(work, ['rev-parse', 'HEAD'])).stdout.trim());
+		}
+		const repo_path = await create_bare();
+		const large = shas[4]!;
+
+		for (const limit of [1, 2, 6, 7, 50]) {
+			const read: Array<string> = [];
+			let cursor: string | null | undefined;
+			while (cursor !== null) {
+				const page = await read_log(deps, {
+					repo_path,
+					ref: 'main',
+					limit,
+					cursor: cursor ?? undefined
+				});
+				assert.ok(page.ok, `${limit}`);
+				assert.isNotEmpty(page.commits);
+				assert.isAtMost(page.commits.length, limit);
+				for (const { sha, subject, author_name, author_date } of page.commits) {
+					assert.strictEqual(subject.length, sha === large ? 0 : 300_000);
+					assert.strictEqual(author_name, sha === large ? '' : 'Forge Test');
+					assert.isNotEmpty(author_date);
+					read.push(sha);
+				}
+				cursor = page.next_cursor;
+			}
+			assert.deepEqual(read, shas, `pages of ${limit}`);
+		}
+
+		const first = await read_log(deps, { repo_path, ref: 'main', limit: 6 });
+		assert.lengthOf(first.ok ? first.commits : [], 3, 'every commit that fits');
+	});
+
+	test('takes one more read at most, within the time limit of one', async () => {
+		const timeouts: Array<number> = [];
+		const result = await read_log(
+			{
+				...deps,
+				spawn_collect: async (_cmd, _args, options) => {
+					timeouts.push(options.timeout_ms);
+					await new Promise((resolve) => setTimeout(resolve, 20));
+					throw new SpawnOutputTooLargeError('stdout', MAX_LOG_BYTES, new Uint8Array());
+				}
+			},
+			{ repo_path: '/nonexistent.git', ref: 'main', limit: 200, cursor: `${'a'.repeat(40)}:1` }
+		);
+		assert.isFalse(result.ok);
+		assert.lengthOf(timeouts, 2);
+		assert.isBelow(timeouts[1]!, timeouts[0]!);
+	});
+});
+
+describe('a leading byte-order mark', () => {
+	test('is kept in a subject, a branch name and a text', async () => {
+		const bom = '\uFEFF';
+		const sha = await commit_files(work, { f: `${bom}text\n` }, `${bom}subject`);
+		const repo_path = await create_bare();
+		await git(repo_path, ['update-ref', `refs/heads/${bom}b`, sha]);
+
+		const commit = await read_commit(deps, { repo_path, sha });
+		assert.ok(commit.ok);
+		assert.strictEqual(commit.commit.subject, `${bom}subject`);
+		const log = await read_log(deps, { repo_path, ref: `${bom}b` });
+		assert.ok(log.ok);
+		assert.strictEqual(log.commits[0]?.subject, `${bom}subject`);
+		const refs = await read_refs(deps, { repo_path });
+		assert.ok(refs.ok);
+		assert.sameMembers(
+			refs.refs.map((r) => r.name),
+			[`refs/heads/${bom}b`, 'refs/heads/main']
+		);
+		const blob = await read_blob(deps, { repo_path, ref: 'main', path: 'f' });
+		assert.ok(blob.ok);
+		assert.deepEqual(blob.body, { kind: 'text', text: `${bom}text\n` });
+	});
+});
+
 describe('the log', () => {
 	test('has every commit, whatever control characters one holds', async () => {
 		const subjects = ['first', 'a\x1eb', 'last'];
@@ -223,7 +308,6 @@ describe('the log', () => {
 		);
 		assert.strictEqual(log.commits[0]!.author_name, 'x\x1ey');
 
-		// a page of the size asked for, which is how the handler sees that there is a next one
 		const page = await read_log(deps, { repo_path, ref: 'main', limit: 3 });
 		assert.ok(page.ok);
 		assert.lengthOf(page.commits, 3);

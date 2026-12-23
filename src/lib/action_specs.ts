@@ -340,9 +340,9 @@ export const FuzForgeRepoLogInput = object({
 	/** `DEFAULT_LOG_LIMIT` when omitted. */
 	limit: optional(pipe(number, integer, min_value(1), max_value(200))),
 	/**
-	 * The `next_cursor` of the previous page. The new page follows that commit's first parent
-	 * alone, so in a history with merges a commit can be missing from every page, with no
-	 * error.
+	 * The `next_cursor` of the previous page, with that page's filters. The pages keep to the
+	 * history the first one was read from, whatever is pushed in between. When a force push
+	 * drops that history and git has collected it, the page is empty.
 	 */
 	cursor: optional(pipe(string, max_length(64))),
 	/**
@@ -365,8 +365,13 @@ export const FuzForgeRepoLogInput = object({
 export type FuzForgeRepoLogInput = Infer<typeof FuzForgeRepoLogInput>;
 
 export const FuzForgeRepoLogOutput = object({
+	/**
+	 * At most the input's `limit`. A page of very long subjects has fewer, though not none, so go
+	 * by `next_cursor` for whether there are more. A commit too long for a page of its own has an
+	 * empty subject, author and `parents`.
+	 */
 	commits: array(FuzForgeRepoCommitSummary),
-	/** `null` on the last page. */
+	/** The `cursor` of the next page, opaque to a client. `null` on the last page. */
 	next_cursor: nullable(string),
 	/** The input's `ref`, or the default branch when it had none. */
 	ref: string

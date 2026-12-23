@@ -121,7 +121,6 @@ export const create_fuz_forge_repo_read_rpc_actions = (
 				}
 
 				const limit = Math.min(input.limit ?? DEFAULT_LOG_LIMIT, MAX_LOG_LIMIT);
-				// one past the page, so that a longer result means there are more pages
 				const result = await read_log(
 					{ spawn_collect: sc, runtime },
 					{
@@ -129,7 +128,7 @@ export const create_fuz_forge_repo_read_rpc_actions = (
 						// in full, so that it is never a tag or a sha when the branch isn't there
 						ref: input.ref ?? `refs/heads/${data.default_branch}`,
 						cursor: input.cursor,
-						limit: limit + 1,
+						limit,
 						author: input.author,
 						// git reads a spelling it doesn't know as now, which leaves out every past
 						// commit, and reports no error
@@ -153,10 +152,7 @@ export const create_fuz_forge_repo_read_rpc_actions = (
 						'failed to read repo history'
 					);
 				}
-				const has_more = result.commits.length > limit;
-				const page = has_more ? result.commits.slice(0, limit) : result.commits;
-				const next_cursor = has_more ? page[page.length - 1]!.sha : null;
-				return { commits: page, next_cursor, ref };
+				return { commits: result.commits, next_cursor: result.next_cursor, ref };
 			}
 		),
 		rpc_action(

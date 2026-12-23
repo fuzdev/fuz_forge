@@ -21,6 +21,11 @@ use crate::text::utf16_len;
 /// Byte-identical to `parse.ts:LOG_RECORD_FORMAT` (the TS twin).
 pub const LOG_RECORD_FORMAT: &str = "%H%x00%h%x00%s%x00%an%x00%ae%x00%aI%x00%P";
 
+/// [`LOG_RECORD_FORMAT`] with empty fields for the subject, the author and the
+/// parents, whose length is the pusher's to choose. [`parse_log_records`] reads
+/// it as well. Byte-identical to `parse.ts:BARE_LOG_RECORD_FORMAT`.
+pub const BARE_LOG_RECORD_FORMAT: &str = "%H%x00%h%x00%x00%x00%x00%aI%x00";
+
 /// git-show format string for the single-commit metadata fetch. Extends
 /// [`LOG_RECORD_FORMAT`] with committer fields and the raw body (`%B` =
 /// subject + blank line + body, so the body field carries the full commit
@@ -79,7 +84,7 @@ pub fn is_safe_ref_name(name: &str) -> bool {
 /// `parse.ts:is_full_sha`'s `/^[0-9a-f]{40}$/` (the TS twin).
 ///
 /// Gates every callsite that puts a client-supplied object id into an argv slot
-/// (`read.rs:read_log`'s cursor, `repo_read.rs`'s commit sha) and the
+/// ([`parse_log_cursor`]'s tip, `repo_read.rs`'s commit sha) and the
 /// `rev-parse` outputs the readers parse back. Lowercase-only is load-bearing,
 /// not incidental: git resolves an uppercase sha happily, so admitting `A-F`
 /// here would make a `fuz_forge_repo_log` cursor page on this backend while the
@@ -87,6 +92,24 @@ pub fn is_safe_ref_name(name: &str) -> bool {
 /// `rev-parse` callsites are unaffected.
 pub fn is_full_sha(s: &str) -> bool {
     s.len() == 40 && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+/// Read a `next_cursor` of `fuz_forge_repo_log`, which is `<tip>:<offset>`: the
+/// full SHA the pages are read from, and how many commits come before the page.
+/// Anything else is `None`.
+///
+/// The offset stays under 10^9, which git's `--skip` can hold. It needs no lower
+/// cap: git stops at the root, so a larger one costs no more than an `author`
+/// that matches nobody. Twin of `parse.ts:parse_log_cursor`.
+pub fn parse_log_cursor(cursor: &str) -> Option<(&str, usize)> {
+    let (tip, offset) = cursor.split_once(':')?;
+    let is_offset = (1..=9).contains(&offset.len())
+        && offset.bytes().all(|b| b.is_ascii_digit())
+        && !offset.starts_with('0');
+    if !is_full_sha(tip) || !is_offset {
+        return None;
+    }
+    Some((tip, offset.parse().ok()?))
 }
 
 /// Validate a tree/blob path mirroring `parse.ts:is_safe_path`. The empty
@@ -120,11 +143,13 @@ pub fn is_safe_path(path: &str) -> bool {
 }
 
 /// Parse the output of `git log -z` in [`LOG_RECORD_FORMAT`]. The fields are
-/// counted off in sevens, so a record that is cut short at the end is left out.
+/// counted off in sevens, each up to its NUL, so a record that is cut short at
+/// the end is left out.
 ///
 /// Twin of `parse.ts:parse_log_records`.
 pub fn parse_log_records(stdout: &str) -> Vec<CommitSummary> {
-    let fields: Vec<&str> = stdout.split_terminator('\u{0}').collect();
+    let mut fields: Vec<&str> = stdout.split('\u{0}').collect();
+    fields.pop(); // what comes after the last NUL
     let (records, _cut_short) = fields.as_chunks::<7>();
     records
         .iter()

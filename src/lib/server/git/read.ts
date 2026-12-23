@@ -24,9 +24,11 @@ import {
 	type SpawnCollect,
 	type SpawnCollectResult,
 	is_output_too_large,
-	is_spawn_timeout
+	is_spawn_timeout,
+	spawn_collect_within
 } from '../subprocess.ts';
 import {
+	BARE_LOG_RECORD_FORMAT,
 	LOG_RECORD_FORMAT,
 	COMMIT_DETAIL_FORMAT,
 	REF_RECORD_FORMAT,
@@ -35,6 +37,7 @@ import {
 	type RefRecord,
 	type TreeEntry,
 	is_safe_ref_name,
+	parse_log_cursor,
 	is_safe_path,
 	is_full_sha,
 	is_no_such_ref_stderr,
@@ -49,9 +52,10 @@ import {
 /**
  * Shared UTF-8 decoder. `decode()` is stateless for one-shot (non-streaming)
  * use, so a single module-level instance is safe to reuse everywhere stdout or
- * stderr bytes are turned into a string.
+ * stderr bytes are turned into a string. `ignoreBOM` keeps a leading byte-order mark,
+ * which is part of a file.
  */
-const text_decoder = new TextDecoder('utf-8');
+const text_decoder = new TextDecoder('utf-8', { ignoreBOM: true });
 const decode = (bytes: Uint8Array): string => text_decoder.decode(bytes);
 
 /**
@@ -61,7 +65,10 @@ const decode = (bytes: Uint8Array): string => text_decoder.decode(bytes);
  */
 export const GIT_READ_TIMEOUT_MS = 10_000;
 
-/** Max bytes captured from `git log` stdout before the subprocess is killed. */
+/**
+ * Max bytes captured from `git log` stdout before the subprocess is killed. `read_log` cuts a
+ * page that is over it to the commits that fit.
+ */
 export const MAX_LOG_BYTES = 1_000_000;
 
 /** Page size of `fuz_forge_repo_log`, and of `read_log`, when no `limit` is given. */
@@ -84,11 +91,16 @@ export const MAX_DIFF_BYTES = 5_000_000;
 
 /**
  * Outcome of `read_log`. A branch, tag, or cursor the repo doesn't have is an empty page, with
- * `ok: true`. An absent sha as the `ref` is `subprocess_failed`. `no_such_ref` is only for one
- * refused before git ran, as malformed.
+ * `ok: true`. An absent sha as the `ref` is `subprocess_failed`. `no_such_ref` is only for a
+ * `ref` or a `cursor` refused before git ran, as malformed.
  */
 export type GitLogResult =
-	| { ok: true; commits: Array<LogRecord> }
+	| {
+			ok: true;
+			commits: Array<LogRecord>;
+			/** The `cursor` of the next page, `null` on the last. */
+			next_cursor: string | null;
+	  }
 	| {
 			ok: false;
 			reason: 'no_such_ref' | 'invalid_pattern' | 'subprocess_failed' | 'output_too_large';
@@ -111,16 +123,20 @@ export interface GitReadDeps {
 export interface ReadLogOptions {
 	repo_path: string;
 	ref: string;
-	/** Not capped here. `DEFAULT_LOG_LIMIT` when omitted. */
+	/**
+	 * The most commits in a page, `DEFAULT_LOG_LIMIT` when omitted. It isn't capped here. A
+	 * page over `MAX_LOG_BYTES` has fewer, with a cursor to the rest. A commit over it alone is
+	 * a page of its own, with only its shas and its date (`BARE_LOG_RECORD_FORMAT`).
+	 */
 	limit?: number;
 	/**
-	 * The full SHA-1 of the previous page's last commit. The page starts from that
-	 * commit's first parent, so it needs no ref to stay put.
+	 * The `next_cursor` of the previous page, which was read with the same filters.
 	 *
-	 * Only that parent's ancestors follow. In a history with merges, commits of another
-	 * line that the earlier pages hadn't reached are skipped, with no error. After a
-	 * force push the old history goes on paging until git collects it, and then the
-	 * page is empty.
+	 * It holds the commit that the first page was read from, so a push between two pages
+	 * changes neither. After a force push the old history goes on paging until git collects
+	 * it, and then the page is empty.
+	 *
+	 * Git walks to the page from that commit each time, so a later page costs more.
 	 */
 	cursor?: string;
 	/** A basic regex for `--author`, matched against the author's `Name <email>`. */
@@ -186,13 +202,14 @@ const git_collect = (
 	});
 
 /**
- * Outcome of `run_git`. `thrown` is a spawn that failed, and `nonzero` an exit code,
- * with git's stderr. Twin of `GitFail` in `forge_git/read.rs`.
+ * Outcome of `run_git`. `thrown` is a spawn that failed, `nonzero` an exit code,
+ * with git's stderr, and `too_large` has the stdout up to the cap. Twin of `GitFail`
+ * in `forge_git/read.rs`.
  */
 type GitRun =
 	| { ok: true; stdout: Uint8Array }
 	| { ok: false; kind: 'thrown'; detail: string }
-	| { ok: false; kind: 'too_large'; detail: string }
+	| { ok: false; kind: 'too_large'; detail: string; stdout: Uint8Array }
 	| { ok: false; kind: 'timed_out'; detail: string }
 	| { ok: false; kind: 'nonzero'; stderr: string; code: number };
 
@@ -211,7 +228,9 @@ const run_git = async (
 		result = await git_collect(deps, repo_path, sub_args, cap);
 	} catch (err) {
 		const detail = to_error_message(err);
-		if (is_output_too_large(err)) return { ok: false, kind: 'too_large', detail };
+		if (is_output_too_large(err)) {
+			return { ok: false, kind: 'too_large', detail, stdout: err.stdout };
+		}
 		if (is_spawn_timeout(err)) return { ok: false, kind: 'timed_out', detail };
 		return { ok: false, kind: 'thrown', detail };
 	}
@@ -225,14 +244,21 @@ const run_git = async (
 const fail_detail = (r: Extract<GitRun, { ok: false }>): string =>
 	r.kind === 'nonzero' ? r.stderr || `exit code ${r.code}` : r.detail;
 
+/**
+ * Runs a `git log -z` and parses it. A run killed at `MAX_LOG_BYTES` has the commits that were
+ * whole by then, with `is_cut`.
+ */
 const collect_git_log = async (
 	deps: GitReadDeps,
 	repo_path: string,
 	args: Array<string>
-): Promise<GitLogResult> => {
+): Promise<
+	{ ok: true; commits: Array<LogRecord>; is_cut: boolean } | Extract<GitLogResult, { ok: false }>
+> => {
 	const r = await run_git(deps, repo_path, args, MAX_LOG_BYTES);
-	if (r.ok) return { ok: true, commits: parse_log_records(r.stdout) };
-	if (r.kind === 'too_large') return { ok: false, reason: 'output_too_large', detail: r.detail };
+	if (r.ok || r.kind === 'too_large') {
+		return { ok: true, commits: parse_log_records(r.stdout), is_cut: !r.ok };
+	}
 	// The pattern check runs FIRST, and the order is load-bearing rather than
 	// stylistic: git echoes the client's `--author` pattern into this stderr,
 	// so `--author=bad revision [` produces a message the substring
@@ -245,9 +271,11 @@ const collect_git_log = async (
 	if (r.kind === 'nonzero' && is_invalid_pattern_stderr(r.stderr)) {
 		return { ok: false, reason: 'invalid_pattern', detail: r.stderr };
 	}
-	// A "no such ref" exit is the empty-repo / unpushed-branch / GC'd-cursor
-	// case — surfaced as an empty page, not an error.
-	if (r.kind === 'nonzero' && is_no_such_ref_stderr(r.stderr)) return { ok: true, commits: [] };
+	// The ref is resolved by now, so a "no such ref" exit is a cursor whose tip git has
+	// collected: an empty page, not an error.
+	if (r.kind === 'nonzero' && is_no_such_ref_stderr(r.stderr)) {
+		return { ok: true, commits: [], is_cut: false };
+	}
 	return { ok: false, reason: 'subprocess_failed', detail: fail_detail(r) };
 };
 
@@ -317,41 +345,44 @@ const resolve_ref = async (
 	return resolve_sha(deps, repo_path, ['rev-parse', '--revs-only', '--default', ref]);
 };
 
-/** Runs a filtered `git log` from a ref, or from a cursor in its place. */
+/** Reads one page of a filtered `git log`, from a ref, or from a cursor in its place. */
 export const read_log = async (
 	deps: GitReadDeps,
 	options: ReadLogOptions
 ): Promise<GitLogResult> => {
 	const { repo_path, ref, cursor, author, since, path } = options;
-	// No clamp here — the caller (handler) clamps the page size to MAX_LOG_LIMIT
-	// and passes `limit + 1` as a pagination probe, which must reach git intact
-	// (matches the Rust `read_log`, which also trusts its caller's limit).
 	const limit = options.limit ?? DEFAULT_LOG_LIMIT;
 	if (!is_safe_ref_name(ref)) {
 		return { ok: false, reason: 'no_such_ref', detail: `unsafe ref name: ${ref}` };
 	}
-	if (cursor !== undefined && !is_full_sha(cursor)) {
-		// Reject anything that isn't a plain SHA-1 — the cursor goes
-		// into an argv slot. Defense-in-depth in case a `-flag` slipped
-		// through past the spec's max-length check.
-		return { ok: false, reason: 'no_such_ref', detail: `invalid cursor: ${cursor}` };
-	}
+	let tip: string;
 	let rev: string;
+	let offset = 0;
 	if (cursor === undefined) {
-		const tip = await resolve_ref(deps, repo_path, ref);
-		if (!tip.ok) {
+		const resolved = await resolve_ref(deps, repo_path, ref);
+		if (!resolved.ok) {
 			// an empty repo or a branch never pushed is an empty page
-			if (tip.reason === 'no_such_ref') return { ok: true, commits: [] };
-			return { ok: false, reason: 'subprocess_failed', detail: tip.detail };
+			if (resolved.reason === 'no_such_ref') return { ok: true, commits: [], next_cursor: null };
+			return { ok: false, reason: 'subprocess_failed', detail: resolved.detail };
 		}
-		rev = tip.sha;
+		tip = resolved.sha;
+		rev = tip;
 	} else {
-		rev = `${cursor}^`;
+		// both halves go into an argv
+		const parsed = parse_log_cursor(cursor);
+		if (!parsed) {
+			return { ok: false, reason: 'no_such_ref', detail: `invalid cursor: ${cursor}` };
+		}
+		({ tip, offset } = parsed);
+		// with the peel, a tip that git has collected is a `bad revision`, and so an empty page
+		rev = `${tip}^{commit}`;
 	}
 
 	// `--author` matches the names a `.mailmap` on the default branch gives by default,
 	// while the format prints the ones the commits record.
-	const args = ['log', '-z', '--no-mailmap', '-n', String(limit), `--format=${LOG_RECORD_FORMAT}`];
+	const args = ['-z', '--no-mailmap'];
+	// git counts what it skips after the filters
+	if (offset > 0) args.push(`--skip=${offset}`);
 	if (author !== undefined && author.length > 0) {
 		// A regex passed through unmodified: git compiles it, and an
 		// uncompilable one comes back as the `invalid_pattern` reason via
@@ -368,7 +399,45 @@ export const read_log = async (
 		// keep the argv tight.
 		args.push(path);
 	}
-	return collect_git_log(deps, repo_path, args);
+	// one past the page, so that a longer result means there are more pages
+	const read = (
+		read_deps: GitReadDeps,
+		format: string,
+		size: number
+	): ReturnType<typeof collect_git_log> =>
+		collect_git_log(read_deps, repo_path, [
+			'log',
+			'-n',
+			String(size + 1),
+			`--format=${format}`,
+			...args
+		]);
+
+	// a second read has what the first left of its time limit
+	const rest_deps = {
+		...deps,
+		spawn_collect: spawn_collect_within(deps.spawn_collect, GIT_READ_TIMEOUT_MS)
+	};
+	let size = limit;
+	let result = await read(deps, LOG_RECORD_FORMAT, size);
+	if (result.ok && result.is_cut && result.commits.length === 0) {
+		// one commit alone is over the cap
+		size = 1;
+		result = await read(rest_deps, BARE_LOG_RECORD_FORMAT, size);
+	}
+	if (!result.ok) return result;
+	const commits = result.commits.slice(0, size);
+	if (result.is_cut && commits.length === 0) {
+		// a cursor to the same page would have a client ask for it forever
+		return { ok: false, reason: 'output_too_large', detail: `git log over ${MAX_LOG_BYTES} bytes` };
+	}
+	// what a cut page has no room for is on the next one
+	const has_more = result.is_cut || result.commits.length > size;
+	return {
+		ok: true,
+		commits,
+		next_cursor: has_more ? `${tip}:${offset + commits.length}` : null
+	};
 };
 
 /**

@@ -1,7 +1,7 @@
 /**
  * Unit tests for the argv-safety and sha validators the git read layer runs
  * before it hands anything to a subprocess — `is_safe_ref_name`,
- * `is_full_sha`, and `is_safe_path`.
+ * `is_full_sha`, `parse_log_cursor`, and `is_safe_path`.
  *
  * These are the gates between a client string and a `git` argv, so a widened
  * predicate is a command-injection surface and a narrowed one is a 400 for a
@@ -16,7 +16,12 @@
 
 import { assert, describe, test } from 'vitest';
 
-import { is_safe_ref_name, is_safe_path, is_full_sha } from '#lib/server/git/parse.ts';
+import {
+	is_safe_ref_name,
+	is_safe_path,
+	is_full_sha,
+	parse_log_cursor
+} from '#lib/server/git/parse.ts';
 import {
 	load_parity_fixture,
 	parity_bool,
@@ -54,6 +59,18 @@ describe('is_full_sha', () => {
 		const accepted = parity_bool(row, 'accepted');
 		test(`${accepted ? 'accepts' : 'rejects'}: ${JSON.stringify(sha)}`, () => {
 			assert.strictEqual(is_full_sha(sha), accepted);
+		});
+	}
+});
+
+describe('parse_log_cursor', () => {
+	for (const row of parity_rows(load_parity_fixture('git_log_cursor'), 'cursors')) {
+		const cursor = parity_string(row, 'input');
+		test(`${row.offset === null ? 'refuses' : 'reads'}: ${JSON.stringify(cursor)}`, () => {
+			assert.deepEqual(
+				parse_log_cursor(cursor),
+				row.offset === null ? null : { tip: cursor.slice(0, 40), offset: row.offset as number }
+			);
 		});
 	}
 });

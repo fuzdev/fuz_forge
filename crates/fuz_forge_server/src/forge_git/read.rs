@@ -8,11 +8,12 @@
 //! [`super::parse`]; this module owns the process spawn + I/O.
 //!
 //! Every git call routes through one classifier ([`git_run`] → [`GitFail`]),
-//! the twin of `read.ts`'s `run_git` → `GitRun`: a spawn failure or an
-//! output-cap overflow is a *transient read failure* (503), never a
-//! `-32603`, and only a non-zero exit reaches a caller's own `not_found`
-//! mapping. Argv-shape guards (ref name, path) live in the `read_*` fn
-//! that spawns the argv, not in the handlers — again mirroring `read.ts`.
+//! the twin of `read.ts`'s `run_git` → `GitRun`: a spawn failure, or an
+//! output-cap overflow that the reader can't cut or mark as truncated, is a
+//! *transient read failure* (503), never a `-32603`, and only a non-zero exit
+//! reaches a caller's own `not_found` mapping. Argv-shape guards (ref name,
+//! path) live in the `read_*` fn that spawns the argv, not in the handlers —
+//! again mirroring `read.ts`.
 //!
 //! Below the shared spawn/classify/resolve prefix the readers appear in
 //! `read.ts`'s order — log, default-branch tip, show, refs, tree, blob — so
@@ -24,10 +25,10 @@ use fuz_forge_wire::output::{
 use fuz_http::{JsonrpcError, invalid_params, not_found, service_unavailable};
 
 use super::parse::{
-    COMMIT_DETAIL_FORMAT, LOG_RECORD_FORMAT, REF_RECORD_FORMAT, is_full_sha,
-    is_invalid_pattern_stderr, is_no_such_path_stderr, is_no_such_ref_stderr, is_safe_path,
-    is_safe_ref_name, parse_commit_detail, parse_log_records, parse_ref_records,
-    parse_tree_records,
+    BARE_LOG_RECORD_FORMAT, COMMIT_DETAIL_FORMAT, LOG_RECORD_FORMAT, REF_RECORD_FORMAT,
+    is_full_sha, is_invalid_pattern_stderr, is_no_such_path_stderr, is_no_such_ref_stderr,
+    is_safe_path, is_safe_ref_name, parse_commit_detail, parse_log_cursor, parse_log_records,
+    parse_ref_records, parse_tree_records,
 };
 use crate::subprocess::{SpawnCollectOptions, spawn_collect};
 
@@ -134,15 +135,17 @@ async fn git_collect(
 ///
 /// [`GitFail::TooLarge`] is split from [`GitFail::Thrown`] so a caller can
 /// degrade a cap overflow into a structured outcome (the commit diff's
-/// `truncated`, the blob body's [`BlobBody::Truncated`]) instead of a failure,
+/// `truncated`, the blob body's [`BlobBody::Truncated`], a shorter page of the
+/// log) instead of a failure,
 /// and [`GitFail::Nonzero`] carries the stderr (decoded once) + exit code so
 /// each caller keeps its own `not_found` mapping.
 #[derive(Debug)]
 enum GitFail {
     /// The spawn itself failed — missing binary, process limit, io error.
     Thrown(String),
-    /// Output exceeded the caller's byte cap; the subprocess was killed.
-    TooLarge,
+    /// Output exceeded the caller's byte cap; the subprocess was killed. It has
+    /// the stdout up to the cap.
+    TooLarge { stdout: Vec<u8> },
     /// The run outlived its wall-clock limit; the subprocess was killed.
     TimedOut(String),
     /// git ran and exited non-zero.
@@ -176,7 +179,9 @@ async fn git_run_within(
             stderr: String::from_utf8_lossy(&result.stderr).into_owned(),
             code: result.code,
         }),
-        Err(crate::error::FuzForgeError::PayloadTooLarge) => Err(GitFail::TooLarge),
+        Err(crate::error::FuzForgeError::PayloadTooLarge { stdout }) => {
+            Err(GitFail::TooLarge { stdout })
+        }
         Err(e @ crate::error::FuzForgeError::SubprocessTimedOut(_)) => {
             Err(GitFail::TimedOut(e.to_string()))
         }
@@ -190,7 +195,7 @@ async fn git_run_within(
 fn fail_detail(fail: &GitFail) -> String {
     match fail {
         GitFail::Thrown(detail) | GitFail::TimedOut(detail) => detail.clone(),
-        GitFail::TooLarge => "output too large".to_owned(),
+        GitFail::TooLarge { .. } => "output too large".to_owned(),
         GitFail::Nonzero { stderr, code } => {
             if stderr.is_empty() {
                 format!("exit code {code}")
@@ -332,15 +337,30 @@ pub struct LogFilters<'a> {
     pub path: Option<&'a str>,
 }
 
-/// Run `git log` against `repo_path` and parse the records, in
-/// [`LOG_RECORD_FORMAT`].
+/// One page of [`read_log`].
+#[derive(Debug, Default)]
+pub struct LogPage {
+    pub commits: Vec<CommitSummary>,
+    /// The `cursor` of the next page, `None` on the last.
+    pub next_cursor: Option<String>,
+}
+
+/// Read one page of `git log` against `repo_path`, from `ref_`, or from `cursor`
+/// in its place. `limit` is the most commits in it. A page over [`MAX_LOG_BYTES`]
+/// has fewer, with a cursor to the rest. A commit over it alone is a page of its
+/// own, with only its shas and its date ([`BARE_LOG_RECORD_FORMAT`]).
+///
+/// A `cursor` holds the commit that the first page was read from, so a push
+/// between two pages changes neither. After a force push the old history goes on
+/// paging until git collects it, and then the page is empty. Git walks to the page
+/// from that commit each time, so a later page costs more.
 ///
 /// `filters` add `--author` / `--since` before the rev and the path
 /// pathspec after the `--` separator, mirroring `read.ts:read_log`'s argv
 /// construction exactly (same flag forms, same `length > 0` skip, same
 /// post-`--` path placement).
 ///
-/// An argv-unsafe `ref_`, a non-SHA `cursor`, and a well-formed-but-absent ref
+/// An argv-unsafe `ref_`, a malformed `cursor`, and a well-formed-but-absent ref
 /// are all the **empty page**, never an error: they are the same "nothing to
 /// show" answer to the client (`read.ts:read_log` returns `no_such_ref` for all
 /// three and the handler renders `{commits: [], next_cursor: null}`).
@@ -354,21 +374,20 @@ pub async fn read_log(
     cursor: Option<&str>,
     limit: usize,
     filters: &LogFilters<'_>,
-) -> Result<Vec<CommitSummary>, JsonrpcError> {
+) -> Result<LogPage, JsonrpcError> {
     if !is_safe_ref_name(ref_) {
-        return Ok(Vec::new());
+        return Ok(LogPage::default());
     }
-    // The cursor goes into an argv slot; anything but a plain SHA-1 is refused
-    // as defense-in-depth in case a `-flag` slipped past the length bound.
-    if let Some(c) = cursor
-        && !is_full_sha(c)
-    {
-        return Ok(Vec::new());
-    }
-    let rev = if let Some(c) = cursor {
-        format!("{c}^")
+    let (tip, rev, offset) = if let Some(c) = cursor {
+        // both halves go into an argv
+        let Some((tip, offset)) = parse_log_cursor(c) else {
+            return Ok(LogPage::default());
+        };
+        // with the peel, a tip that git has collected is a `bad revision`, and
+        // so an empty page
+        (tip.to_owned(), format!("{tip}^{{commit}}"), offset)
     } else {
-        let tip = resolve_ref(
+        let resolved = resolve_ref(
             git_path,
             repo_path,
             ref_,
@@ -377,21 +396,21 @@ pub async fn read_log(
         )
         .await?;
         // an empty repo or a branch never pushed is an empty page
-        let Some(sha) = tip else {
-            return Ok(Vec::new());
+        let Some(tip) = resolved else {
+            return Ok(LogPage::default());
         };
-        sha
+        (tip.clone(), tip, 0)
     };
     let mut args: Vec<String> = vec![
-        "log".into(),
         "-z".into(),
         // `--author` matches the names a `.mailmap` on the default branch gives by
         // default, while the format prints the ones the commits record.
         "--no-mailmap".into(),
-        "-n".into(),
-        limit.to_string(),
-        format!("--format={LOG_RECORD_FORMAT}"),
     ];
+    if offset > 0 {
+        // git counts what it skips after the filters
+        args.push(format!("--skip={offset}"));
+    }
     if let Some(author) = filters.author
         && !author.is_empty()
     {
@@ -412,8 +431,34 @@ pub async fn read_log(
     {
         args.push(path.to_owned());
     }
-    let stdout = match git_run(git_path, repo_path, args, MAX_LOG_BYTES).await {
-        Ok(stdout) => stdout,
+    // a second read has what the first left of its time limit
+    let deadline = tokio::time::Instant::now() + GIT_READ_TIMEOUT;
+    // one past the page, so that a longer result means there are more pages
+    let read = async |format: &str, size: usize| {
+        let mut read_args: Vec<String> = vec![
+            "log".into(),
+            "-n".into(),
+            (size + 1).to_string(),
+            format!("--format={format}"),
+        ];
+        read_args.extend(args.iter().cloned());
+        let left = deadline.saturating_duration_since(tokio::time::Instant::now());
+        match git_run_within(git_path, repo_path, read_args, MAX_LOG_BYTES, left).await {
+            Ok(stdout) => Ok((log_records(&stdout), false)),
+            // the commits that were whole by then
+            Err(GitFail::TooLarge { stdout }) => Ok((log_records(&stdout), true)),
+            Err(fail) => Err(fail),
+        }
+    };
+    let mut size = limit;
+    let mut result = read(LOG_RECORD_FORMAT, size).await;
+    if matches!(&result, Ok((commits, true)) if commits.is_empty()) {
+        // one commit alone is over the cap
+        size = 1;
+        result = read(BARE_LOG_RECORD_FORMAT, size).await;
+    }
+    let (mut commits, is_cut) = match result {
+        Ok(read) => read,
         // An uncompilable `--author` pattern is a client-input miss, so it is
         // `-32602` with a fixed message rather than the 503 every other stderr
         // produces. Same code, same words on the TS twin (`read_log`'s
@@ -432,10 +477,10 @@ pub async fn read_log(
         Err(GitFail::Nonzero { ref stderr, .. }) if is_invalid_pattern_stderr(stderr) => {
             return Err(invalid_params(INVALID_AUTHOR_PATTERN_MESSAGE, None));
         }
-        // A "no such ref" exit is the empty-repo / unpushed-branch / GC'd-cursor
-        // case — surfaced as an empty page, not an error.
+        // The ref is resolved by now, so a "no such ref" exit is a cursor whose
+        // tip git has collected: an empty page, not an error.
         Err(GitFail::Nonzero { ref stderr, .. }) if is_no_such_ref_stderr(stderr) => {
-            return Ok(Vec::new());
+            return Ok(LogPage::default());
         }
         Err(fail) => {
             return Err(git_unavailable(
@@ -445,7 +490,24 @@ pub async fn read_log(
             ));
         }
     };
-    Ok(parse_log_records(&String::from_utf8_lossy(&stdout)))
+    if is_cut && commits.is_empty() {
+        // a cursor to the same page would have a client ask for it forever
+        tracing::warn!(label = "fuz_forge_repo_log", "git log over its byte cap");
+        return Err(service_unavailable("failed to read repo history"));
+    }
+    // what a cut page has no room for is on the next one
+    let has_more = is_cut || commits.len() > size;
+    commits.truncate(size);
+    let next_cursor = has_more.then(|| format!("{tip}:{}", offset + commits.len()));
+    Ok(LogPage {
+        commits,
+        next_cursor,
+    })
+}
+
+/// The commits that are whole in the stdout of a `git log -z`.
+fn log_records(stdout: &[u8]) -> Vec<CommitSummary> {
+    parse_log_records(&String::from_utf8_lossy(stdout))
 }
 
 /// Read the default-branch tip from disk via `git show-ref --verify`. `Ok(Some)`
@@ -572,7 +634,7 @@ pub async fn read_commit(
         // metadata is still useful. Every other failure, a non-zero
         // `git show -p` included (e.g. a corrupt object surfacing only in the
         // diff pass), is the TS twin's `subprocess_failed` -> 503.
-        Err(GitFail::TooLarge) => CommitDiff {
+        Err(GitFail::TooLarge { .. }) => CommitDiff {
             text: String::new(),
             truncated: true,
         },
@@ -768,7 +830,7 @@ pub async fn read_blob(
     let body_args: Vec<String> = vec!["cat-file".into(), "blob".into(), sha.clone()];
     let bytes = match git_run(git_path, repo_path, body_args, MAX_BLOB_BYTES).await {
         Ok(stdout) => stdout,
-        Err(GitFail::TooLarge) => {
+        Err(GitFail::TooLarge { .. }) => {
             return Ok(blob_response(&sha, size, BlobBody::Truncated { size }));
         }
         Err(fail) => {

@@ -19,6 +19,12 @@
 export const LOG_RECORD_FORMAT = '%H%x00%h%x00%s%x00%an%x00%ae%x00%aI%x00%P';
 
 /**
+ * `LOG_RECORD_FORMAT` with empty fields for the subject, the author and the parents, whose
+ * length is the pusher's to choose. `parse_log_records` reads it as well.
+ */
+export const BARE_LOG_RECORD_FORMAT = '%H%x00%h%x00%x00%x00%x00%aI%x00';
+
+/**
  * The `git show` format that `parse_commit_detail` reads: the fields of
  * `LOG_RECORD_FORMAT` with the committer's three before the parents, then the whole
  * message (`%B`).
@@ -27,6 +33,9 @@ export const COMMIT_DETAIL_FORMAT =
 	'%H%x00%h%x00%s%x00%an%x00%ae%x00%aI%x00%cn%x00%ce%x00%cI%x00%P%x00%B';
 
 const FIELD_SEPARATOR = 0x00;
+
+// `ignoreBOM` keeps a leading byte-order mark, which is part of the subject or the name
+const decoder = new TextDecoder('utf-8', { ignoreBOM: true });
 
 /**
  * One commit of a `git log`. `FuzForgeRepoCommitSummary` in `action_specs.ts` has the
@@ -96,17 +105,29 @@ export const is_safe_ref_name = (ref: string): boolean => {
 export const is_full_sha = (s: string): boolean => /^[0-9a-f]{40}$/.test(s);
 
 /**
+ * Reads a `next_cursor` of `fuz_forge_repo_log`, which is `<tip>:<offset>`: the full SHA the
+ * pages are read from, and how many commits come before the page. Anything else is `null`.
+ *
+ * The offset stays under 10^9, which git's `--skip` can hold. It needs no lower cap: git
+ * stops at the root, so a larger one costs no more than an `author` that matches nobody. Twin
+ * of `parse_log_cursor` in `forge_git/parse.rs`.
+ */
+export const parse_log_cursor = (cursor: string): { tip: string; offset: number } | null => {
+	const match = /^([0-9a-f]{40}):([1-9][0-9]{0,8})$/.exec(cursor);
+	return match && { tip: match[1]!, offset: Number(match[2]) };
+};
+
+/**
  * Parses the output of `git log -z` in `LOG_RECORD_FORMAT`. The fields are counted off in
- * sevens, so a record that is cut short at the end is left out.
+ * sevens, each up to its NUL, so a record that is cut short at the end is left out.
  */
 export const parse_log_records = (output: Uint8Array): Array<LogRecord> => {
-	const decoder = new TextDecoder('utf-8');
 	const records: Array<LogRecord> = [];
 	let fields: Array<string> = [];
 	let cursor = 0;
 	while (cursor < output.length) {
-		const sep = index_of_byte(output, FIELD_SEPARATOR, cursor, output.length);
-		const end = sep === -1 ? output.length : sep;
+		const end = index_of_byte(output, FIELD_SEPARATOR, cursor, output.length);
+		if (end === -1) break;
 		fields.push(decoder.decode(output.subarray(cursor, end)));
 		cursor = end + 1;
 		if (fields.length === 7) {
@@ -166,7 +187,6 @@ const parse_parents = (raw: string): Array<string> => {
  */
 export const parse_commit_detail = (output: Uint8Array): CommitDetailRecord | null => {
 	if (output.length === 0) return null;
-	const decoder = new TextDecoder('utf-8');
 	// Strip a single trailing newline if git appended one.
 	let end = output.length;
 	if (end > 0 && output[end - 1] === 0x0a) end--;
@@ -241,7 +261,6 @@ export interface RefRecord {
 export const parse_ref_records = (output: Uint8Array): Array<RefRecord> => {
 	if (output.length === 0) return [];
 	const records: Array<RefRecord> = [];
-	const decoder = new TextDecoder('utf-8');
 	let end = output.length;
 	if (end > 0 && output[end - 1] === 0x0a) end--;
 	// `for-each-ref` defaults to LF between records. Split on LF.
@@ -250,7 +269,7 @@ export const parse_ref_records = (output: Uint8Array): Array<RefRecord> => {
 		const line_end_idx = index_of_byte(output, 0x0a, cursor, end);
 		const line_end = line_end_idx === -1 ? end : line_end_idx;
 		if (line_end > cursor) {
-			const parsed = parse_ref_record(output.subarray(cursor, line_end), decoder);
+			const parsed = parse_ref_record(output.subarray(cursor, line_end));
 			if (parsed) records.push(parsed);
 		}
 		cursor = line_end + 1;
@@ -258,7 +277,7 @@ export const parse_ref_records = (output: Uint8Array): Array<RefRecord> => {
 	return records;
 };
 
-const parse_ref_record = (record: Uint8Array, decoder: TextDecoder): RefRecord | null => {
+const parse_ref_record = (record: Uint8Array): RefRecord | null => {
 	const fields: Array<Uint8Array> = [];
 	let cursor = 0;
 	while (cursor <= record.length) {
@@ -303,7 +322,6 @@ export interface TreeEntry {
  */
 export const parse_tree_records = (output: Uint8Array): Array<TreeEntry> => {
 	if (output.length === 0) return [];
-	const decoder = new TextDecoder('utf-8');
 	const text = decoder.decode(output);
 	const entries: Array<TreeEntry> = [];
 	for (const raw_line of text.split('\n')) {

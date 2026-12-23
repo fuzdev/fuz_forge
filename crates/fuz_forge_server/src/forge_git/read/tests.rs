@@ -216,7 +216,11 @@ fn spawn_failure_and_cap_overflow_map_to_service_unavailable() {
     let err = git_unavailable("test", "failed to read repo history", &thrown);
     assert_eq!(err.code, JsonrpcErrorCode::ServiceUnavailable);
     assert_eq!(err.message, "failed to read repo history");
-    let too_large = git_unavailable("test", "failed to read tree", &GitFail::TooLarge);
+    let too_large = git_unavailable(
+        "test",
+        "failed to read tree",
+        &GitFail::TooLarge { stdout: vec![] },
+    );
     assert_eq!(too_large.code, JsonrpcErrorCode::ServiceUnavailable);
     assert_eq!(too_large.message, "failed to read tree");
 }
@@ -277,14 +281,13 @@ async fn git_run_classifies_a_real_nonzero_exit() {
     );
 }
 
-/// The caller mapping the classifier exists for: a no-such-ref non-zero
-/// exit becomes [`read_log`]'s documented **empty page**, not a 503.
-/// Real subprocess against an empty bare repo — the shape a client hits on
+/// A ref that git finds nothing for is [`read_log`]'s documented **empty
+/// page**, not a 503. Real subprocess against an empty bare repo — the shape a client hits on
 /// a never-pushed repo.
 #[tokio::test]
-async fn read_log_maps_a_no_such_ref_exit_to_the_empty_page() {
+async fn read_log_maps_an_absent_ref_to_the_empty_page() {
     let repo = ScratchBareRepo::create();
-    let commits = read_log(
+    let page = read_log(
         &test_git_path(),
         repo.path(),
         "main",
@@ -295,8 +298,8 @@ async fn read_log_maps_a_no_such_ref_exit_to_the_empty_page() {
     .await
     .expect("an absent ref is the empty page, never an error");
     assert!(
-        commits.is_empty(),
-        "expected the empty page, got {commits:?}"
+        page.commits.is_empty() && page.next_cursor.is_none(),
+        "expected the empty page, got {page:?}"
     );
 }
 
@@ -392,7 +395,7 @@ async fn git_run_classifies_a_real_cap_overflow() {
     .await
     .unwrap_err();
     assert!(
-        matches!(fail, GitFail::TooLarge),
+        matches!(&fail, GitFail::TooLarge { stdout } if stdout == b"g"),
         "expected TooLarge, got {fail:?}"
     );
 }
@@ -455,7 +458,7 @@ async fn a_replace_ref_changes_nothing_the_viewer_answers() {
     )
     .await
     .expect("the log reads");
-    let subjects: Vec<&str> = log.iter().map(|c| c.subject.as_str()).collect();
+    let subjects: Vec<&str> = log.commits.iter().map(|c| c.subject.as_str()).collect();
     assert_eq!(subjects, ["real change", "harmless", "base"]);
 }
 
@@ -482,14 +485,13 @@ async fn the_author_filter_reads_past_a_mailmap() {
         let log = read_log(&test_git_path(), repo.path(), "main", None, 10, &filters)
             .await
             .expect("the log reads");
-        let subjects: Vec<&str> = log.iter().map(|c| c.subject.as_str()).collect();
+        let subjects: Vec<&str> = log.commits.iter().map(|c| c.subject.as_str()).collect();
         assert_eq!(subjects, expected, "{author}");
     }
 }
 
 /// The log has every commit, whatever control characters one holds, and a page
-/// is of the size asked for, which is how the handler sees that there is a next
-/// one.
+/// is of the size asked for.
 #[tokio::test]
 async fn the_log_has_a_commit_that_holds_control_characters() {
     let repo = ScratchBareRepo::create();
@@ -509,15 +511,15 @@ async fn the_log_has_a_commit_that_holds_control_characters() {
     let log = read_log(&test_git_path(), repo.path(), "main", None, 10, &filters)
         .await
         .expect("the log reads");
-    let shas: Vec<&str> = log.iter().map(|c| c.sha.as_str()).collect();
+    let shas: Vec<&str> = log.commits.iter().map(|c| c.sha.as_str()).collect();
     assert_eq!(shas, [&third, &second, &first]);
-    assert_eq!(log[0].author_name, "x\u{1e}y");
-    assert_eq!(log[1].subject, "a\u{1e}b");
+    assert_eq!(log.commits[0].author_name, "x\u{1e}y");
+    assert_eq!(log.commits[1].subject, "a\u{1e}b");
 
     let page = read_log(&test_git_path(), repo.path(), "main", None, 2, &filters)
         .await
         .expect("the page reads");
-    assert_eq!(page.len(), 2);
+    assert_eq!(page.commits.len(), 2);
 }
 
 /// A `ref` is a branch before a tag, unless it is a sha or a full name.
@@ -567,7 +569,7 @@ async fn a_ref_is_a_branch_before_a_tag() {
         let log = read_log(&git_path, repo.path(), ref_, None, 10, &filters)
             .await
             .expect("the log reads");
-        assert_eq!(&log[0].sha, sha, "the log of {ref_}");
+        assert_eq!(&log.commits[0].sha, sha, "the log of {ref_}");
 
         let (_, resolved_sha) = read_tree(&git_path, repo.path(), ref_, "")
             .await
@@ -599,7 +601,7 @@ async fn an_absent_ref_is_an_empty_log_and_a_missing_ref() {
         let log = read_log(&git_path, repo.path(), ref_, None, 10, &filters)
             .await
             .expect("an empty page");
-        assert!(log.is_empty(), "{ref_}");
+        assert!(log.commits.is_empty(), "{ref_}");
         let tree = read_tree(&git_path, repo.path(), ref_, "").await;
         assert_eq!(tree.unwrap_err().message, missing("ref"), "{ref_}");
         let blob = read_blob(&git_path, repo.path(), ref_, "f").await;
@@ -628,7 +630,7 @@ async fn a_full_ref_name_is_that_ref_alone() {
     let log = read_log(&git_path, repo.path(), ref_, None, 10, &filters)
         .await
         .expect("an empty page");
-    assert!(log.is_empty(), "{log:?}");
+    assert!(log.commits.is_empty(), "{log:?}");
     let tree = read_tree(&git_path, repo.path(), ref_, "").await;
     assert_eq!(tree.unwrap_err().message, missing);
     let blob = read_blob(&git_path, repo.path(), ref_, "f").await;
@@ -638,4 +640,91 @@ async fn a_full_ref_name_is_that_ref_alone() {
         .await
         .expect("the tip reads");
     assert_eq!(main.as_deref(), Some(sha.as_str()));
+}
+
+/// A leading byte-order mark is kept in a subject, a branch name and a text.
+#[tokio::test]
+async fn a_leading_byte_order_mark_is_kept() {
+    let repo = ScratchBareRepo::create();
+    let sha = repo.commit(
+        "\u{feff}b",
+        "\u{feff}subject",
+        &[("f", "\u{feff}text\n")],
+        &[],
+    );
+    let git_path = test_git_path();
+    let (commit, _) = read_commit(&git_path, repo.path(), &sha)
+        .await
+        .expect("the commit reads");
+    assert_eq!(commit.subject, "\u{feff}subject");
+    let filters = LogFilters::default();
+    let log = read_log(&git_path, repo.path(), "\u{feff}b", None, 10, &filters)
+        .await
+        .expect("the log reads");
+    assert_eq!(log.commits[0].subject, "\u{feff}subject");
+    let refs = read_refs(&git_path, repo.path())
+        .await
+        .expect("the refs read");
+    assert_eq!(refs[0].name, "refs/heads/\u{feff}b");
+    let blob = read_blob(&git_path, repo.path(), "\u{feff}b", "f")
+        .await
+        .expect("the blob reads");
+    assert!(
+        matches!(&blob.body, BlobBody::Text { text } if text == "\u{feff}text\n"),
+        "{blob:?}"
+    );
+}
+
+/// A log page over [`MAX_LOG_BYTES`] is cut to commits that fit, and a commit
+/// over it alone keeps its sha and date.
+#[tokio::test]
+async fn an_oversized_log_page_is_cut() {
+    let repo = ScratchBareRepo::create();
+    let mut shas: Vec<String> = Vec::new();
+    for length in [
+        300_000, 300_000, 1_200_000, 300_000, 300_000, 300_000, 300_000,
+    ] {
+        let parents: Vec<&str> = shas.first().map(String::as_str).into_iter().collect();
+        let sha = repo.commit("main", &"s".repeat(length), &[], &parents);
+        shas.insert(0, sha);
+    }
+    for limit in [1, 2, 6, 7, 50] {
+        let mut read: Vec<String> = Vec::new();
+        let mut cursor: Option<String> = None;
+        loop {
+            let page = read_log(
+                &test_git_path(),
+                repo.path(),
+                "main",
+                cursor.as_deref(),
+                limit,
+                &LogFilters::default(),
+            )
+            .await
+            .expect("the page reads");
+            assert!(
+                (1..=limit).contains(&page.commits.len()),
+                "pages of {limit}"
+            );
+            for commit in page.commits {
+                let is_large = commit.sha == shas[4];
+                assert_eq!(commit.subject.len(), if is_large { 0 } else { 300_000 });
+                assert_eq!(commit.author_name.is_empty(), is_large);
+                assert!(!commit.author_date.is_empty());
+                read.push(commit.sha);
+            }
+            assert!(read.len() <= shas.len(), "pages of {limit} repeat");
+            cursor = page.next_cursor;
+            if cursor.is_none() {
+                break;
+            }
+        }
+        assert_eq!(read, shas, "pages of {limit}");
+    }
+
+    let filters = LogFilters::default();
+    let first = read_log(&test_git_path(), repo.path(), "main", None, 6, &filters)
+        .await
+        .expect("the page reads");
+    assert_eq!(first.commits.len(), 3, "every commit that fits");
 }

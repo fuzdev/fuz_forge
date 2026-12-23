@@ -1,0 +1,90 @@
+{
+	"function": "parse_log_cursor",
+	"source_ts": "src/lib/server/git/parse.ts",
+	"source_rust": "crates/fuz_forge_server/src/forge_git/parse.rs",
+	"counts": {
+		"cursors": 18
+	},
+	"tables": {
+		"cursors": [
+			{
+				"input": "0123456789abcdef0123456789abcdef01234567:1",
+				"offset": 1
+			},
+			{
+				"input": "0123456789abcdef0123456789abcdef01234567:999999999",
+				"offset": 999999999,
+				"note": "the largest offset"
+			},
+			{
+				"input": "0123456789abcdef0123456789abcdef01234567:1000000000",
+				"offset": null,
+				"note": "past it, short of where git's `--skip` overflows"
+			},
+			{
+				"input": "0123456789abcdef0123456789abcdef01234567:0",
+				"offset": null,
+				"note": "the first page has no cursor"
+			},
+			{
+				"input": "0123456789abcdef0123456789abcdef01234567:01",
+				"offset": null
+			},
+			{
+				"input": "0123456789abcdef0123456789abcdef01234567:-1",
+				"offset": null
+			},
+			{
+				"input": "0123456789abcdef0123456789abcdef01234567:+1",
+				"offset": null
+			},
+			{
+				"input": "0123456789abcdef0123456789abcdef01234567:1 ",
+				"offset": null
+			},
+			{
+				"input": "0123456789abcdef0123456789abcdef01234567:1\n",
+				"offset": null
+			},
+			{
+				"input": "0123456789abcdef0123456789abcdef01234567:\u0661",
+				"offset": null,
+				"note": "a digit beyond ASCII"
+			},
+			{
+				"input": "0123456789abcdef0123456789abcdef01234567:",
+				"offset": null
+			},
+			{
+				"input": "0123456789abcdef0123456789abcdef01234567",
+				"offset": null
+			},
+			{
+				"input": "0123456789abcdef0123456789abcdef01234567:1:1",
+				"offset": null
+			},
+			{
+				"input": "",
+				"offset": null
+			},
+			{
+				"input": "0123456789abcdef0123456789abcdef0123456:1",
+				"offset": null,
+				"note": "39 digits"
+			},
+			{
+				"input": "0123456789ABCDEF0123456789ABCDEF01234567:1",
+				"offset": null,
+				"note": "uppercase hex, which git would resolve"
+			},
+			{
+				"input": "main:1",
+				"offset": null
+			},
+			{
+				"input": "--all:1",
+				"offset": null
+			}
+		]
+	}
+}

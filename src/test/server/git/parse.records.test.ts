@@ -132,11 +132,13 @@ describe('parse_log_records', () => {
 			'Author',
 			'a@x',
 			'2026-01-01T00:00:00Z',
-			''
+			'b'.repeat(40)
 		);
 		const parsed = parse_log_records(encode(`${good}only${FS}three${FS}fields${FS}`));
 		assert.strictEqual(parsed.length, 1);
 		assert.strictEqual(parsed[0]!.subject, 'good');
+		// cut inside its last field, whose NUL is what says that it is whole
+		assert.lengthOf(parse_log_records(encode(good + good.slice(0, -1))), 1);
 	});
 });
 

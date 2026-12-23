@@ -248,7 +248,7 @@ describe_db('fuz_forge_repo_commit', (get_db) => {
 		const id = await seed_repo_cell(get_db(), create_pushed_repo_cell_data());
 		meta_response = () => ({ stdout: fake_meta_output(sample_meta()), code: 0 });
 		diff_response = () => {
-			throw new SpawnOutputTooLargeError('git', 5_000_000);
+			throw new SpawnOutputTooLargeError('git', 5_000_000, new Uint8Array());
 		};
 
 		const res = await rpc_call({
