@@ -34,11 +34,12 @@ describe('is_safe_ref_name', () => {
 		});
 	}
 	for (const row of parity_rows(fixture, 'generated')) {
+		const prefix = row.prefix === undefined ? '' : parity_string(row, 'prefix');
 		const unit = parity_string(row, 'unit');
 		const repeat = row.repeat as number;
 		const accepted = parity_bool(row, 'accepted');
-		test(`${accepted ? 'accepts' : 'rejects'}: ${JSON.stringify(unit)} x ${repeat}`, () => {
-			assert.strictEqual(is_safe_ref_name(unit.repeat(repeat)), accepted);
+		test(`${accepted ? 'accepts' : 'rejects'}: ${prefix}${JSON.stringify(unit)} x ${repeat}`, () => {
+			assert.strictEqual(is_safe_ref_name(prefix + unit.repeat(repeat)), accepted);
 		});
 	}
 });

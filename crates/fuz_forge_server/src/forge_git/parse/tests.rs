@@ -36,7 +36,8 @@ fn safe_ref_name_matches_check_ref_format() {
     }
     // The 255-codepoint cap, generated rather than listed.
     for row in parity_rows(REF_NAME_FIXTURE, "generated") {
-        let input = field(&row, "unit").repeat(repeat(&row));
+        let prefix = row.get("prefix").and_then(Value::as_str).unwrap_or("");
+        let input = format!("{prefix}{}", field(&row, "unit").repeat(repeat(&row)));
         assert_eq!(
             is_safe_ref_name(&input),
             flag(&row, "accepted"),

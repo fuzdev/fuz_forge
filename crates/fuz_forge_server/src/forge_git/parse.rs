@@ -46,11 +46,13 @@ pub const COMMIT_DETAIL_FORMAT: &str =
     reason = "`.lock` is a git ref suffix, not a file extension — git check-ref-format is case-sensitive"
 )]
 pub fn is_safe_ref_name(name: &str) -> bool {
-    // The 255 cap is a defensive bound (git has none); the structural rules
-    // below are the real validation. `chars().count()` vs the TS twin's UTF-16
+    // The 255 cap is a defensive bound (git has none), on the name a branch has
+    // without its `refs/heads/`; the structural rules below are the real
+    // validation. `chars().count()` vs the TS twin's UTF-16
     // `.length` differs only for >255 astral-plane chars — a non-case for
     // branch names, which are ASCII in practice.
-    if name.is_empty() || name.chars().count() > 255 {
+    let short = name.strip_prefix("refs/heads/").unwrap_or(name);
+    if name.is_empty() || short.chars().count() > 255 {
         return false;
     }
     // Leading `-` is the stricter-than-git arg-injection guard.

@@ -13,6 +13,9 @@
  * @module
  */
 
+import { statSync } from 'node:fs';
+import { join } from 'node:path';
+
 import { test, describe, assert } from 'vitest';
 
 import { SpawnTimeoutError, type SpawnCollect } from '#lib/server/subprocess.ts';
@@ -63,13 +66,19 @@ describe('git_env', () => {
 		assert.strictEqual(git_env({ env_get: () => undefined }).PATH, DEFAULT_GIT_PATH);
 	});
 
-	test('the key set is exactly the locked-down four', () => {
+	test('the key set is exactly the shared one', () => {
 		// No server env leaks in, and `GIT_CONFIG_NOSYSTEM` is present on both.
 		const env = git_env({ env_get: () => undefined });
 		assert.deepStrictEqual(
 			Object.keys(env).sort(),
 			parity_rows(fixture, 'keys').map((row) => parity_string(row, 'name'))
 		);
+	});
+
+	test('HOME holds no file, so git and its HTTP client find no `~/.netrc`', () => {
+		const { HOME } = git_env({ env_get: () => '/home/someone' });
+		assert.isDefined(HOME, 'without one, the passwd entry of the server user stands in');
+		assert.throws(() => statSync(join(HOME, '.netrc')), /ENOTDIR/);
 	});
 
 	for (const row of parity_rows(fixture, 'env')) {

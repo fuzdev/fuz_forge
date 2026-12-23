@@ -83,6 +83,16 @@ fn git_env_carries_the_injected_path_and_the_locked_down_keys() {
     }
 }
 
+/// `HOME` holds no file, so git and its HTTP client find no `~/.netrc`. Without
+/// a `HOME`, the passwd entry of the server's user stands in for it.
+#[test]
+fn git_env_home_holds_no_file() {
+    let env = git_env("/injected/bin");
+    let home = env.get("HOME").expect("a HOME");
+    let err = std::fs::metadata(std::path::Path::new(home).join(".netrc")).unwrap_err();
+    assert_eq!(err.kind(), std::io::ErrorKind::NotADirectory);
+}
+
 /// A throwaway `git init --bare` repo under the system temp dir, removed on
 /// drop. The forge workspace deliberately doesn't dep `tempfile` (same
 /// hand-rolled scratch-dir posture as `tests/signed_tool_install.rs`).
@@ -121,29 +131,71 @@ impl ScratchBareRepo {
     /// pattern never reaches the compiler and the reader answers the
     /// empty page for the *ref*, not the pattern.
     fn seed_commit(&self) {
-        let git = |args: &[&str]| -> String {
-            let out = std::process::Command::new("git")
-                .arg("-C")
-                .arg(&self.0)
-                .args(args)
-                .env("GIT_CONFIG_GLOBAL", "/dev/null")
-                .env("GIT_CONFIG_SYSTEM", "/dev/null")
-                .env("GIT_AUTHOR_NAME", "Forge Test")
-                .env("GIT_AUTHOR_EMAIL", "test@fuz.dev")
-                .env("GIT_COMMITTER_NAME", "Forge Test")
-                .env("GIT_COMMITTER_EMAIL", "test@fuz.dev")
-                .output()
-                .expect("spawn git (this test needs `git` on PATH)");
-            assert!(
-                out.status.success(),
-                "git {args:?} failed: {}",
-                String::from_utf8_lossy(&out.stderr)
-            );
-            String::from_utf8_lossy(&out.stdout).trim().to_owned()
-        };
-        let tree = git(&["hash-object", "-w", "-t", "tree", "/dev/null"]);
-        let commit = git(&["commit-tree", &tree, "-m", "seed"]);
-        git(&["update-ref", "refs/heads/main", &commit]);
+        self.commit("main", "seed", &[], &[]);
+    }
+
+    /// Commit a tree of exactly `files` as `message` over `parents`, and move
+    /// `refs/heads/<branch>` to it. Returns the commit's sha.
+    fn commit(
+        &self,
+        branch: &str,
+        message: &str,
+        files: &[(&str, &str)],
+        parents: &[&str],
+    ) -> String {
+        let entries: Vec<String> = files
+            .iter()
+            .map(|(name, content)| {
+                let blob = self.git_stdin(&["hash-object", "-w", "--stdin"], content);
+                format!("100644 blob {blob}\t{name}\n")
+            })
+            .collect();
+        let tree = self.git_stdin(&["mktree"], &entries.concat());
+        let mut args = vec!["commit-tree", &tree];
+        for parent in parents {
+            args.extend(["-p", parent]);
+        }
+        let commit = self.git_stdin(&args, message);
+        self.git(&["update-ref", &format!("refs/heads/{branch}"), &commit]);
+        commit
+    }
+
+    /// Run git in the repo, apart from the host's config, and return its
+    /// trimmed stdout.
+    fn git(&self, args: &[&str]) -> String {
+        self.git_stdin(args, "")
+    }
+
+    fn git_stdin(&self, args: &[&str], stdin: &str) -> String {
+        use std::io::Write as _;
+        let mut child = std::process::Command::new("git")
+            .arg("-C")
+            .arg(&self.0)
+            .args(args)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_SYSTEM", "/dev/null")
+            .env("GIT_AUTHOR_NAME", "Forge Test")
+            .env("GIT_AUTHOR_EMAIL", "test@fuz.dev")
+            .env("GIT_COMMITTER_NAME", "Forge Test")
+            .env("GIT_COMMITTER_EMAIL", "test@fuz.dev")
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .expect("spawn git (this test needs `git` on PATH)");
+        child
+            .stdin
+            .take()
+            .expect("piped stdin")
+            .write_all(stdin.as_bytes())
+            .expect("write git's stdin");
+        let out = child.wait_with_output().expect("wait for git");
+        assert!(
+            out.status.success(),
+            "git {args:?} failed: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8_lossy(&out.stdout).trim().to_owned()
     }
 }
 
@@ -369,4 +421,67 @@ async fn git_run_classifies_a_timeout() {
     assert_eq!(fail_detail(&fail), "subprocess timed out after 500ms");
     let error = git_unavailable("test", "failed to read repo history", &fail);
     assert_eq!(error.code, JsonrpcErrorCode::ServiceUnavailable);
+}
+
+/// A replace ref changes nothing the viewer answers: a commit, a log and a
+/// blob are the ones a clone would show.
+#[tokio::test]
+async fn a_replace_ref_changes_nothing_the_viewer_answers() {
+    let repo = ScratchBareRepo::create();
+    let base = repo.commit("main", "base", &[("f", "good\n")], &[]);
+    let harmless = repo.commit(
+        "main",
+        "harmless",
+        &[("f", "good\n"), ("g", "other\n")],
+        &[&base],
+    );
+    let real = repo.commit("main", "real change", &[("f", "changed\n")], &[&harmless]);
+    repo.git(&["update-ref", &format!("refs/replace/{real}"), &harmless]);
+
+    let (commit, diff) = read_commit(&test_git_path(), repo.path(), &real)
+        .await
+        .expect("the commit reads");
+    assert_eq!(commit.subject, "real change");
+    assert!(diff.text.contains("+changed"), "{}", diff.text);
+
+    let log = read_log(
+        &test_git_path(),
+        repo.path(),
+        "main",
+        None,
+        10,
+        &LogFilters::default(),
+    )
+    .await
+    .expect("the log reads");
+    let subjects: Vec<&str> = log.iter().map(|c| c.subject.as_str()).collect();
+    assert_eq!(subjects, ["real change", "harmless", "base"]);
+}
+
+/// The author filter matches the author a commit records, which is the one the
+/// page shows, whatever a `.mailmap` on the default branch says.
+#[tokio::test]
+async fn the_author_filter_reads_past_a_mailmap() {
+    let repo = ScratchBareRepo::create();
+    let first = repo.commit("main", "first", &[("f", "1")], &[]);
+    repo.commit(
+        "main",
+        "add a mailmap",
+        &[(".mailmap", "Someone Else <else@fuz.dev> <test@fuz.dev>\n")],
+        &[&first],
+    );
+    for (author, expected) in [
+        ("test@fuz.dev", vec!["add a mailmap", "first"]),
+        ("else@fuz.dev", vec![]),
+    ] {
+        let filters = LogFilters {
+            author: Some(author),
+            ..LogFilters::default()
+        };
+        let log = read_log(&test_git_path(), repo.path(), "main", None, 10, &filters)
+            .await
+            .expect("the log reads");
+        let subjects: Vec<&str> = log.iter().map(|c| c.subject.as_str()).collect();
+        assert_eq!(subjects, expected, "{author}");
+    }
 }

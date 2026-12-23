@@ -411,6 +411,9 @@ fn build_cgi_env(options: &CgiEnvOptions<'_>) -> HashMap<String, String> {
     // `HOME` is already absent (so `~/.gitconfig` is out of reach); this closes
     // the remaining tier, matching the read + storage paths' `git_env`.
     env.insert("GIT_CONFIG_NOSYSTEM".into(), "1".into());
+    // Else a `refs/replace/<sha>` in the repo stands in for that commit, and the
+    // `pre-receive` hook, which gets this env, judges a history nobody pushed.
+    env.insert("GIT_NO_REPLACE_OBJECTS".into(), "1".into());
     env
 }
 
@@ -700,6 +703,7 @@ mod tests {
                 "FUZ_FORGE_PUSH_ACCOUNT_ID",
                 "FUZ_FORGE_PUSH_USERNAME",
                 "GIT_CONFIG_NOSYSTEM",
+                "GIT_NO_REPLACE_OBJECTS",
                 "GIT_PROJECT_ROOT",
                 "GIT_TERMINAL_PROMPT",
                 "PATH",
@@ -742,6 +746,7 @@ mod tests {
             bare_keys,
             [
                 "GIT_CONFIG_NOSYSTEM",
+                "GIT_NO_REPLACE_OBJECTS",
                 "GIT_PROJECT_ROOT",
                 "GIT_TERMINAL_PROMPT",
                 "PATH",
@@ -749,6 +754,166 @@ mod tests {
                 "QUERY_STRING",
                 "REQUEST_METHOD",
             ]
+        );
+    }
+
+    /// The env of an authenticated push, which git passes on to the hooks.
+    fn push_env(store: &Path, id: uuid::Uuid) -> HashMap<String, String> {
+        build_cgi_env(&CgiEnvOptions {
+            repo_path: store,
+            path_info: &format!("/{id}.git/git-receive-pack"),
+            request_method: "POST",
+            query_string: "",
+            content_type: None,
+            content_encoding: None,
+            remote_user: Some("keeper"),
+            remote_addr: Some("127.0.0.1"),
+            push_account_id: Some("00000000-0000-4000-8000-000000000000"),
+            push_username: Some("keeper"),
+        })
+    }
+
+    /// A bare repo with the forge's hooks installed, and a loopback server that
+    /// answers their callbacks with a default branch of `main`. Removed on drop.
+    struct HookedRepo {
+        store: PathBuf,
+        id: uuid::Uuid,
+    }
+
+    impl Drop for HookedRepo {
+        fn drop(&mut self) {
+            drop(std::fs::remove_dir_all(&self.store));
+        }
+    }
+
+    impl HookedRepo {
+        async fn create() -> Self {
+            let router = axum::Router::new().route(
+                "/internal/repo-config/{id}",
+                axum::routing::get(async || {
+                    axum::Json(serde_json::json!({"default_branch": "main"}))
+                }),
+            );
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+                .await
+                .expect("bind");
+            let port = listener.local_addr().expect("local addr").port();
+            tokio::spawn(async move { axum::serve(listener, router).await });
+
+            let repo = Self {
+                store: std::env::temp_dir().join(format!(
+                    "fuz_forge_hooks_{}",
+                    fuz_sys::rand::random_hex_suffix()
+                )),
+                id: uuid::Uuid::from_u128(1),
+            };
+            let git_path = crate::forge_git::read::DEFAULT_GIT_PATH;
+            let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(30);
+            crate::repo_storage::init_bare_repo(git_path, &repo.store, repo.id, deadline)
+                .await
+                .expect("init");
+            crate::repo_storage::install_hooks(
+                git_path,
+                &repo.store,
+                repo.id,
+                "shh",
+                &format!("http://127.0.0.1:{port}"),
+                deadline,
+            )
+            .await
+            .expect("install hooks");
+            repo
+        }
+
+        fn path(&self) -> PathBuf {
+            crate::repo_storage::repo_dir(&self.store, self.id)
+        }
+
+        /// Run git in the repo, apart from the host's config, and return its
+        /// trimmed stdout.
+        fn git(&self, args: &[&str]) -> String {
+            let out = std::process::Command::new("git")
+                .arg("-C")
+                .arg(self.path())
+                .args(args)
+                .env("GIT_CONFIG_GLOBAL", "/dev/null")
+                .env("GIT_CONFIG_SYSTEM", "/dev/null")
+                .env("GIT_AUTHOR_NAME", "Forge Test")
+                .env("GIT_AUTHOR_EMAIL", "test@fuz.dev")
+                .env("GIT_COMMITTER_NAME", "Forge Test")
+                .env("GIT_COMMITTER_EMAIL", "test@fuz.dev")
+                .output()
+                .expect("spawn git (this test needs `git` on PATH)");
+            assert!(out.status.success(), "git {args:?} failed: {out:?}");
+            String::from_utf8_lossy(&out.stdout).trim().to_owned()
+        }
+
+        /// Commit the empty tree as `message` over `parents`, under no ref.
+        fn commit(&self, message: &str, parents: &[&str]) -> String {
+            let tree = self.git(&["hash-object", "-w", "-t", "tree", "/dev/null"]);
+            let mut args = vec!["commit-tree", &tree, "-m", message];
+            for parent in parents {
+                args.extend(["-p", parent]);
+            }
+            self.git(&args)
+        }
+
+        /// Run an installed hook as git does: in the repo, in the env of
+        /// `git http-backend`, with `lines` on stdin. Returns whether it
+        /// passed, and its stderr.
+        async fn run_hook(&self, name: &str, lines: &str) -> (bool, String) {
+            let mut child = tokio::process::Command::new(self.path().join("hooks").join(name))
+                .current_dir(self.path())
+                .env_clear()
+                .envs(push_env(&self.store, self.id))
+                .stdin(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::piped())
+                .spawn()
+                .expect("spawn the hook (this test needs `python3` on PATH)");
+            let mut stdin = child.stdin.take().expect("piped stdin");
+            stdin.write_all(lines.as_bytes()).await.expect("write");
+            drop(stdin);
+            let out = child.wait_with_output().await.expect("wait for the hook");
+            (
+                out.status.success(),
+                String::from_utf8_lossy(&out.stderr).into_owned(),
+            )
+        }
+    }
+
+    /// The guard on the default branch reads the real history of a commit that
+    /// has a replace ref. Twin of the case in
+    /// `src/test/server/routes/installed_hooks.test.ts`.
+    #[tokio::test]
+    async fn the_force_push_guard_reads_past_a_replace_ref() {
+        let repo = HookedRepo::create().await;
+        let old = repo.commit("first", &[]);
+        let descendant = repo.commit("second", &[&old]);
+        let unrelated = repo.commit("unrelated", &[]);
+        assert_eq!(
+            repo.run_hook(
+                "pre-receive",
+                &format!("{old} {descendant} refs/heads/main\n")
+            )
+            .await,
+            (true, String::new())
+        );
+
+        repo.git(&[
+            "update-ref",
+            &format!("refs/replace/{unrelated}"),
+            &descendant,
+        ]);
+        let (passed, stderr) = repo
+            .run_hook(
+                "pre-receive",
+                &format!("{old} {unrelated} refs/heads/main\n"),
+            )
+            .await;
+        assert!(!passed, "an unrelated history is refused");
+        assert!(
+            stderr.contains("non-fast-forward push to main rejected"),
+            "{stderr}"
         );
     }
 }

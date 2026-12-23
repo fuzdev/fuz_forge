@@ -4,8 +4,8 @@
 	"source_rust": "crates/fuz_forge_server/src/forge_git/read.rs",
 	"counts": {
 		"constants": 1,
-		"env": 3,
-		"keys": 4
+		"env": 5,
+		"keys": 6
 	},
 	"tables": {
 		"constants": [
@@ -20,8 +20,16 @@
 				"value": "1"
 			},
 			{
+				"name": "GIT_NO_REPLACE_OBJECTS",
+				"value": "1"
+			},
+			{
 				"name": "GIT_TERMINAL_PROMPT",
 				"value": "0"
+			},
+			{
+				"name": "HOME",
+				"value": "/dev/null"
 			},
 			{
 				"name": "LC_ALL",
@@ -33,7 +41,13 @@
 				"name": "GIT_CONFIG_NOSYSTEM"
 			},
 			{
+				"name": "GIT_NO_REPLACE_OBJECTS"
+			},
+			{
 				"name": "GIT_TERMINAL_PROMPT"
+			},
+			{
+				"name": "HOME"
 			},
 			{
 				"name": "LC_ALL"

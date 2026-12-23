@@ -277,6 +277,7 @@ describe_db('repo_git CGI head error paths', (get_db) => {
 				'FUZ_FORGE_PUSH_ACCOUNT_ID',
 				'FUZ_FORGE_PUSH_USERNAME',
 				'GIT_CONFIG_NOSYSTEM',
+				'GIT_NO_REPLACE_OBJECTS',
 				'GIT_PROJECT_ROOT',
 				'GIT_TERMINAL_PROMPT',
 				'PATH',

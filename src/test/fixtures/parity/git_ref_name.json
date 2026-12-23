@@ -4,7 +4,7 @@
 	"source_rust": "crates/fuz_forge_server/src/forge_git/parse.rs",
 	"counts": {
 		"refs": 35,
-		"generated": 1
+		"generated": 4
 	},
 	"tables": {
 		"refs": [
@@ -158,6 +158,25 @@
 				"repeat": 256,
 				"accepted": false,
 				"note": "the 255-codepoint cap, generated rather than listed"
+			},
+			{
+				"unit": "a",
+				"repeat": 255,
+				"accepted": true,
+				"note": "at the cap"
+			},
+			{
+				"prefix": "refs/heads/",
+				"unit": "a",
+				"repeat": 255,
+				"accepted": true,
+				"note": "the cap is on the branch's name"
+			},
+			{
+				"prefix": "refs/heads/",
+				"unit": "a",
+				"repeat": 256,
+				"accepted": false
 			}
 		]
 	}

@@ -145,10 +145,15 @@ export const DEFAULT_GIT_PATH = '/usr/local/bin:/usr/local/sbin:/usr/bin:/usr/sb
  * which `server/routes/git_cgi.ts` builds one for.
  *
  * It keeps the host's git config out: `GIT_CONFIG_NOSYSTEM` skips `/etc/gitconfig`, and
- * with no `HOME` there is no `~/.gitconfig`. A `url.<base>.insteadOf` in either would
- * send a seed clone somewhere other than the URL that was checked, and a
- * `credential.helper` would hand it credentials. `GIT_TERMINAL_PROMPT=0` makes git fail
+ * a `HOME` of `/dev/null` can hold no `~/.gitconfig`. A `url.<base>.insteadOf` in either
+ * would send a seed clone somewhere other than the URL that was checked, and a
+ * `credential.helper` would hand it credentials. Leaving `HOME` unset isn't enough: git's
+ * HTTP client then takes the home of the server's user from its passwd entry, and gives
+ * the seed host a login from the `~/.netrc` there. `GIT_TERMINAL_PROMPT=0` makes git fail
  * where it would wait for a password.
+ *
+ * `GIT_NO_REPLACE_OBJECTS` makes a sha name the commit that was pushed: without it, a
+ * `refs/replace/<sha>` in the repo stands in for that commit.
  *
  * Twin of `git_env` in `forge_git/read.rs`.
  */
@@ -157,8 +162,10 @@ export const git_env = (deps: Pick<EnvDeps, 'env_get'>): Record<string, string> 
 	// UTF-8, so a `.` in an `--author` pattern matches a whole character, and English,
 	// which the stderr classifiers match on.
 	LC_ALL: 'C.UTF-8',
+	HOME: '/dev/null',
 	GIT_TERMINAL_PROMPT: '0',
-	GIT_CONFIG_NOSYSTEM: '1'
+	GIT_CONFIG_NOSYSTEM: '1',
+	GIT_NO_REPLACE_OBJECTS: '1'
 });
 
 /**
@@ -295,7 +302,15 @@ export const read_log = async (
 	}
 	const rev = cursor === undefined ? ref : `${cursor}^`;
 
-	const args = ['log', '-n', String(limit), `--format=${LOG_RECORD_FORMAT}%x1e`];
+	// `--author` matches the names a `.mailmap` on the default branch gives by default,
+	// while the format prints the ones the commits record.
+	const args = [
+		'log',
+		'--no-mailmap',
+		'-n',
+		String(limit),
+		`--format=${LOG_RECORD_FORMAT}%x1e`
+	];
 	if (author !== undefined && author.length > 0) {
 		// A regex passed through unmodified: git compiles it, and an
 		// uncompilable one comes back as the `invalid_pattern` reason via

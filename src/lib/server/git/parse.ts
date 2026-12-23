@@ -49,13 +49,14 @@ export interface LogRecord {
  * Whether a client's ref name may go on a git command line.
  *
  * It takes what `git check-ref-format` takes for a branch, except a name that starts with
- * `-`, which git would read as a flag, and a lone `@` or a name longer than 255. The
- * Rust twin has the same rules but counts characters for the length, where this counts
- * UTF-16 units.
+ * `-`, which git would read as a flag, and a lone `@` or a name longer than 255, which
+ * `refs/heads/` doesn't count toward. The Rust twin has the same rules but counts
+ * characters for the length, where this counts UTF-16 units.
  */
 export const is_safe_ref_name = (ref: string): boolean => {
 	// A sanity cap, since git has none.
-	if (ref.length === 0 || ref.length > 255) return false;
+	const name = ref.startsWith('refs/heads/') ? ref.slice('refs/heads/'.length) : ref;
+	if (ref.length === 0 || name.length > 255) return false;
 	// Leading `-` is stricter than git itself — an arg-injection guard so a ref
 	// can never be read as a `git` flag.
 	if (ref.startsWith('-') || ref.startsWith('.') || ref.startsWith('/')) return false;

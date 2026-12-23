@@ -69,8 +69,8 @@ const INVALID_AUTHOR_PATTERN_MESSAGE: &str = "invalid author pattern";
 /// where the TS twin's `deps.env_get('PATH') ?? DEFAULT_GIT_PATH` sits too.
 pub const DEFAULT_GIT_PATH: &str = "/usr/local/bin:/usr/local/sbin:/usr/bin:/usr/sbin:/bin:/sbin";
 
-/// Locked-down subprocess env: `PATH` + `LC_ALL` + `GIT_TERMINAL_PROMPT` +
-/// `GIT_CONFIG_NOSYSTEM` only, never the server's own environment.
+/// The whole environment of a forge subprocess, which inherits nothing of the
+/// server's own.
 ///
 /// `git_path` is the resolved `PATH` from [`crate::env::FuzForgeEnv::git_path`]
 /// — read through the `from_vars` seam like every other var, not a
@@ -84,15 +84,22 @@ pub const DEFAULT_GIT_PATH: &str = "/usr/local/bin:/usr/local/sbin:/usr/bin:/usr
 /// `GIT_CONFIG_NOSYSTEM=1` is load-bearing, not hygiene: without it
 /// `/etc/gitconfig` can carry a `url.<base>.insteadOf` that silently rewrites
 /// the remote a validated `seed_from` names, or a `credential.helper` that
-/// hands credentials to it. `HOME` is already absent (so `~/.gitconfig` is out
-/// of reach) and `GIT_TERMINAL_PROMPT=0` keeps git from blocking on an
-/// interactive credential prompt.
+/// hands credentials to it. A `HOME` of `/dev/null` can hold no `~/.gitconfig`,
+/// which could do the same. Leaving `HOME` unset isn't enough: git's HTTP client
+/// then takes the home of the server's user from its passwd entry, and gives the
+/// seed host a login from the `~/.netrc` there. `GIT_TERMINAL_PROMPT=0` keeps
+/// git from blocking on an interactive credential prompt.
+///
+/// `GIT_NO_REPLACE_OBJECTS=1` makes a sha name the commit that was pushed:
+/// without it, a `refs/replace/<sha>` in the repo stands in for that commit.
 pub fn git_env(git_path: &str) -> std::collections::HashMap<String, String> {
     let mut env = std::collections::HashMap::new();
     env.insert("PATH".into(), git_path.to_owned());
     env.insert("LC_ALL".into(), "C.UTF-8".into());
+    env.insert("HOME".into(), "/dev/null".into());
     env.insert("GIT_TERMINAL_PROMPT".into(), "0".into());
     env.insert("GIT_CONFIG_NOSYSTEM".into(), "1".into());
+    env.insert("GIT_NO_REPLACE_OBJECTS".into(), "1".into());
     env
 }
 
@@ -298,6 +305,9 @@ pub async fn read_log(
     let rev = cursor.map_or_else(|| ref_.to_owned(), |c| format!("{c}^"));
     let mut args: Vec<String> = vec![
         "log".into(),
+        // `--author` matches the names a `.mailmap` on the default branch gives by
+        // default, while the format prints the ones the commits record.
+        "--no-mailmap".into(),
         "-n".into(),
         limit.to_string(),
         format!("--format={LOG_RECORD_FORMAT}%x1e"),

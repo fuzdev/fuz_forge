@@ -68,7 +68,10 @@ const build_cgi_env = (
 		// A `core.hooksPath` in `/etc/gitconfig` would replace the repo's own hooks, and with
 		// them the force-push guard and the push callback. The user's config is out of reach
 		// already, since `HOME` isn't set.
-		GIT_CONFIG_NOSYSTEM: '1'
+		GIT_CONFIG_NOSYSTEM: '1',
+		// Else a `refs/replace/<sha>` in the repo stands in for that commit, and the
+		// `pre-receive` hook, which gets this env, judges a history nobody pushed.
+		GIT_NO_REPLACE_OBJECTS: '1'
 	};
 	if (content_type !== null) env.CONTENT_TYPE = content_type;
 	if (content_encoding) env.HTTP_CONTENT_ENCODING = content_encoding;

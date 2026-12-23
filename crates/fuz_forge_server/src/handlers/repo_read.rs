@@ -300,11 +300,15 @@ pub fn fuz_forge_repo_log(
                 SERIALIZE_CONTEXT,
             );
         }
+        let rev = input
+            .ref_
+            .clone()
+            .unwrap_or_else(|| format!("refs/heads/{}", data.default_branch));
         let request = limit + 1; // +1 to detect more-pages
         let commits = read_log(
             &app.git_path,
             &repo_path,
-            ref_,
+            &rev,
             input.cursor.as_deref(),
             request,
             &LogFilters {

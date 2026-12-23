@@ -12,6 +12,7 @@ mod parity_fixture_census;
 mod repo_create_rpc;
 mod repo_git_auth;
 mod repo_receive_callback_past_commit;
+mod repo_rpc;
 mod request_reads_census;
 mod schema_description;
 mod signed_tool_install;

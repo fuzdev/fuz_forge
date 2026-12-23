@@ -347,8 +347,15 @@ describe('init / clone / install_hooks (filesystem)', () => {
 		for (const env of envs) {
 			assert.deepStrictEqual(
 				Object.keys(env).sort(),
-				['GIT_CONFIG_NOSYSTEM', 'GIT_TERMINAL_PROMPT', 'LC_ALL', 'PATH'],
-				'the subprocess env is exactly the four isolated vars'
+				[
+					'GIT_CONFIG_NOSYSTEM',
+					'GIT_NO_REPLACE_OBJECTS',
+					'GIT_TERMINAL_PROMPT',
+					'HOME',
+					'LC_ALL',
+					'PATH'
+				],
+				'the subprocess env is exactly the isolated vars'
 			);
 			assert.strictEqual(env.GIT_TERMINAL_PROMPT, '0');
 			assert.strictEqual(env.GIT_CONFIG_NOSYSTEM, '1');

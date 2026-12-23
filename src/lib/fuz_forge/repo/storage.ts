@@ -144,9 +144,9 @@ export const seed_clone_args = (url: string, dest: string): Array<string> => [
  * What the storage module runs `git` and `chmod` through.
  *
  * It takes a `SpawnCollect`, and not a runner that inherits the server's environment,
- * because `HOME` would bring in `~/.gitconfig`. A `url.<base>.insteadOf` there would
- * send a seed clone to a host nothing checked, and a `credential.helper` would hand it
- * credentials.
+ * because the server's `HOME` would bring in `~/.gitconfig`. A `url.<base>.insteadOf`
+ * there would send a seed clone to a host nothing checked, and a `credential.helper`
+ * would hand it credentials.
  */
 export interface RepoCommandDeps {
 	env_get: EnvDeps['env_get'];

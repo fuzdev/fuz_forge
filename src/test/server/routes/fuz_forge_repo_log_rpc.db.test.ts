@@ -1,8 +1,8 @@
 /**
  * Handler-level tests for `fuz_forge_repo_log`.
  *
- * The git subprocess is stubbed via a fake `spawn_collect` so the
- * handler's branches all exercise:
+ * The git subprocess is stubbed via a fake `spawn_collect`, apart from the last
+ * case, which reads a real repo, so the handler's branches all exercise:
  *
  *   - first page (no cursor): defaults ref to the cell's
  *     `default_branch`, returns `next_cursor: null` when fewer than
@@ -23,14 +23,20 @@
  * @module
  */
 
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import { assert, test, beforeEach } from 'vitest';
 import { expect_logged_error } from '@fuzdev/fuz_app/testing/logged_errors.ts';
 import { ROLE_ADMIN } from '@fuzdev/fuz_app/auth/role_schema.ts';
 import { rpc_call } from '@fuzdev/fuz_app/testing/rpc_helpers.ts';
 import type { TestApp, TestAccount } from '@fuzdev/fuz_app/testing/test_app.ts';
 
-import { create_mock_runtime } from '@fuzdev/fuz_app/runtime/mock.ts';
+import { create_mock_runtime, type MockRuntime } from '@fuzdev/fuz_app/runtime/mock.ts';
 
+import { spawn_collect, type SpawnCollect } from '#lib/server/subprocess.ts';
+import { commit_files, create_work_repo, git } from '../../cross_backend/git_helpers.ts';
 import { describe_db } from '../../db_fixture.ts';
 import { create_fuz_forge_admin_test_app } from './fuz_forge_test_helpers.ts';
 import {
@@ -81,19 +87,29 @@ describe_db('fuz_forge_repo_log', (get_db) => {
 	let admin: TestAccount;
 	let fake_calls: Array<SpawnCall>;
 	let fake_response: (call: SpawnCall) => SpawnResponse;
+	let fake_spawn_collect: SpawnCollect;
+	/** What the handler runs git with, the fake unless a test sets another. */
+	let current_spawn_collect: SpawnCollect;
+	let runtime: MockRuntime;
 
 	beforeEach(async () => {
 		fake_response = () => ({ stdout: '', code: 0 });
 		const fake = create_fake_spawn_collect((call) => fake_response(call));
 		fake_calls = fake.calls;
+		fake_spawn_collect = fake.spawn_collect;
+		runtime = create_mock_runtime();
 
 		test_app = await create_fuz_forge_admin_test_app(get_db, {
-			rpc_deps: { runtime: create_mock_runtime(), spawn_collect: fake.spawn_collect }
+			rpc_deps: {
+				runtime,
+				spawn_collect: (cmd, args, options) => current_spawn_collect(cmd, args, options)
+			}
 		});
 	});
 
 	beforeEach(async () => {
 		fake_calls.length = 0;
+		current_spawn_collect = fake_spawn_collect;
 		fake_response = () => ({ stdout: '', code: 0 });
 		admin = await test_app.create_account({ roles: [ROLE_ADMIN] });
 	});
@@ -127,8 +143,8 @@ describe_db('fuz_forge_repo_log', (get_db) => {
 		// Server requests `limit + 1` so it can detect "more pages exist".
 		assert.include(args, '-n');
 		assert.strictEqual(args[args.indexOf('-n') + 1], '51');
-		// First page rev is the configured branch verbatim — no cursor.
-		assert.include(args, 'trunk');
+		// First page rev is the configured branch by its full name — no cursor.
+		assert.include(args, 'refs/heads/trunk');
 		assert.notInclude(args.join(' '), '^');
 	});
 
@@ -172,7 +188,7 @@ describe_db('fuz_forge_repo_log', (get_db) => {
 		const args = fake_calls[0]!.args;
 		// The cursor's parent is the rev for the next page.
 		assert.include(args, `${cursor}^`);
-		assert.notInclude(args, 'main');
+		assert.notInclude(args, 'refs/heads/main');
 	});
 
 	test('rejects malformed cursors with empty page (no_such_ref)', async () => {
@@ -289,5 +305,57 @@ describe_db('fuz_forge_repo_log', (get_db) => {
 		});
 		assert.isFalse(res.ok);
 		assert.include(res.error.message.toLowerCase(), 'repo');
+	});
+
+	test('an omitted ref is a default branch of the longest name', async () => {
+		const default_branch = 'b'.repeat(255);
+		const id = await seed_repo_cell(get_db(), create_pushed_repo_cell_data({ default_branch }));
+		fake_response = () => ({ stdout: fake_log_output(make_records(1)), code: 0 });
+		const res = await rpc_call({
+			app: test_app.app,
+			path: '/api/rpc',
+			method: 'fuz_forge_repo_log',
+			params: { id },
+			headers: admin.create_session_headers()
+		});
+		assert.isTrue(res.ok);
+		assert.lengthOf((res.result as { commits: Array<unknown> }).commits, 1);
+	});
+
+	test('an omitted ref is the default branch, whatever else has its name', async () => {
+		const store = await mkdtemp(join(tmpdir(), 'fuz_forge-log-rpc-'));
+		const work = await create_work_repo('log-rpc');
+		try {
+			current_spawn_collect = spawn_collect;
+			runtime.mock_env.set('FUZ_FORGE_REPO_STORE_PATH', store);
+			const older = await commit_files(work, { f: '1' }, 'older');
+			const tip = await commit_files(work, { f: '2' }, 'tip');
+			const id = await seed_repo_cell(get_db(), create_pushed_repo_cell_data({ head_sha: tip }));
+			const repo_path = join(store, `${id}.git`);
+			await git(store, ['clone', '--bare', work, repo_path]);
+
+			for (const other of ['refs/tags/main', 'refs/main']) {
+				await git(repo_path, ['update-ref', other, older]);
+				const res = await rpc_call({
+					app: test_app.app,
+					path: '/api/rpc',
+					method: 'fuz_forge_repo_log',
+					params: { id },
+					headers: admin.create_session_headers()
+				});
+				assert.isTrue(res.ok);
+				const result = res.result as { commits: Array<{ subject: string }>; ref: string };
+				assert.deepEqual(
+					result.commits.map((c) => c.subject),
+					['tip', 'older'],
+					other
+				);
+				assert.strictEqual(result.ref, 'main', 'the answer names the branch as the cell does');
+				await git(repo_path, ['update-ref', '-d', other]);
+			}
+		} finally {
+			await rm(store, { recursive: true, force: true });
+			await rm(work, { recursive: true, force: true });
+		}
 	});
 });
