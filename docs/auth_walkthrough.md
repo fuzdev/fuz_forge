@@ -114,7 +114,7 @@ writes no forge policy row.
         id, and a slug is refused at mint rather than minting a token that
         silently never authorizes anything)
       - `files_read` / `files_write` / `files_read_write` — `'*'` wildcard
-        or explicit filename list. No template grants `files.delete`
+        or explicit filename list. No `files_*` template grants a delete
       - `rpc_subset` — array of method names
 - [ ] Denied forge REST operations return 403 with
       `{error: 'forbidden', required: '<capability>'}`. Capability strings:
