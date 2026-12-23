@@ -3,8 +3,8 @@
  *
  * The list endpoint joins fuz_app's `api_token` rows with fuz_forge's
  * `fuz_forge_api_token_policy` rows to surface the template name per
- * scoped token. Unscoped tokens (no policy row) MUST be absent
- * from the result — the UI treats absence as "admin (unscoped)".
+ * scoped token. A token with no policy row MUST be absent from the
+ * result.
  *
  * Authz invariants (admin-only, session-only) are covered by the
  * standard auth attack surface snapshot.

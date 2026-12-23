@@ -85,7 +85,7 @@ export const create_fuz_forge_token_rpc_actions = (
 							: token_scope_methods([]);
 
 				// The token and its policy row commit together or not at all. Without the row, the
-				// token would be refused by the forge's own surfaces and listed as unscoped.
+				// token would be refused by the forge's own surfaces and listed without its template.
 				const tx_deps: QueryDeps = { db: ctx.db };
 				// The session was checked before this transaction began. A password change or an
 				// account delete that has committed since must mint nothing, so the session is

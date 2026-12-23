@@ -1,3 +1,23 @@
+<script lang="ts" module>
+	/**
+	 * The filenames field as a `files_*` template takes it. Blank and a lone `*` both mean any
+	 * file. Beside other names, `*` is no wildcard, and matches no file.
+	 */
+	export const parse_template_filenames = (raw: string): '*' | Array<string> => {
+		if (raw.trim() === '') return '*';
+		const names = parse_list(raw);
+		return names.length === 1 && names[0] === '*' ? '*' : names;
+	};
+
+	// Parse comma-separated input into trimmed non-empty values. Used for
+	// the array fields (repo_ids, methods, explicit filename lists).
+	const parse_list = (raw: string): Array<string> =>
+		raw
+			.split(',')
+			.map((s) => s.trim())
+			.filter((s) => s !== '');
+</script>
+
 <script lang="ts">
 	import type { FuzForgeTokenTemplateInput } from '../action_specs.ts';
 
@@ -64,14 +84,6 @@
 		}
 	};
 
-	// Parse comma-separated input into trimmed non-empty values. Used for
-	// the array fields (repo_ids, methods, explicit filename lists).
-	const parse_list = (raw: string): Array<string> =>
-		raw
-			.split(',')
-			.map((s) => s.trim())
-			.filter((s) => s !== '');
-
 	const repo_ids_raw = $derived(
 		template.kind === 'forge_push' || template.kind === 'forge_pull'
 			? template.repo_ids.join(', ')
@@ -98,8 +110,7 @@
 		if (template.kind === 'rpc_subset') template = { kind: 'rpc_subset', methods: parse_list(raw) };
 	};
 	const set_filenames = (raw: string): void => {
-		const trimmed = raw.trim();
-		const filenames: '*' | Array<string> = trimmed === '' ? '*' : parse_list(raw);
+		const filenames = parse_template_filenames(raw);
 		if (template.kind === 'files_read') template = { kind: 'files_read', filenames };
 		else if (template.kind === 'files_write') template = { kind: 'files_write', filenames };
 		else if (template.kind === 'files_read_write')

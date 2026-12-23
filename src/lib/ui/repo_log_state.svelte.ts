@@ -43,8 +43,23 @@ export class RepoLogState {
 		this.#api = options.api;
 	}
 
+	/** Clears the log when the id changes, and fetches nothing: call `fetch_first_page` after. */
 	set_id(id: string): void {
+		if (id === this.#id) return;
 		this.#id = id;
+		this.#clear();
+	}
+
+	/**
+	 * Drops the rows, the cursor and any fetch in flight. Call it whenever the query changes: a
+	 * cursor belongs to the query it came from, and a failed fetch would leave the old rows up.
+	 */
+	#clear(): void {
+		this.first_page.reset();
+		this.next_page.reset();
+		this.commits = [];
+		this.next_cursor = null;
+		this.active_ref = '';
 	}
 
 	#build_params(cursor: string | undefined): FuzForgeRepoLogInput {
@@ -86,7 +101,16 @@ export class RepoLogState {
 	}
 
 	apply_filters(filters: RepoLogFilters): void {
+		const applied = this.#applied;
 		this.#applied = filters;
+		if (
+			filters.ref !== applied.ref ||
+			filters.author !== applied.author ||
+			filters.since !== applied.since ||
+			filters.path !== applied.path
+		) {
+			this.#clear();
+		}
 		void this.fetch_first_page();
 	}
 }

@@ -8,18 +8,19 @@ import {
 import type { FileMetaOutput } from '../fuz_forge/file_meta.ts';
 
 export class FilesState {
-	readonly list = new AsyncSlot<void>();
+	readonly list = new AsyncSlot<Array<FileMetaOutput>>();
 
 	files: Array<FileMetaOutput> = $state.raw([]);
 
 	async fetch(): Promise<void> {
-		await this.list.run(async () => {
+		const files = await this.list.run(async () => {
 			const response = await ui_fetch('/api/fuz_forge/files');
 			if (!response.ok) {
 				throw new ThrownRequestError(await to_request_error_from_response(response));
 			}
 			const data = await response.json();
-			this.files = data.files ?? [];
+			return data.files ?? [];
 		});
+		if (files) this.files = files;
 	}
 }

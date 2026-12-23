@@ -97,15 +97,18 @@ writes no forge policy row.
       and writes a `fuz_forge_api_token_policy` row when
       `template.kind !== 'admin'`. `admin` template skips the policy
       insert — the token is intentionally unscoped
-- [ ] `fuz_forge_token_policy_list` returns one row per scoped token owned by
-      the calling account, suitable for joining against
-      `account_token_list` in the UI. Unscoped tokens are absent
-- [ ] Token list UI surfaces `admin` chip for unscoped vs the template
-      name for scoped (`forge_push`, `forge_pull`, `files_read`,
-      `files_write`, `files_read_write`, `rpc_subset`)
+- [ ] `fuz_forge_token_policy_list` returns one row per token of the calling
+      account that has a policy row, suitable for joining against
+      `account_token_list` in the UI. A token without one is absent, one that
+      `account_token_create` narrowed included
+- [ ] Token list UI surfaces the template name for a token with a policy row
+      (`forge_push`, `forge_pull`, `files_read`, `files_write`,
+      `files_read_write`, `rpc_subset`), the `admin` chip for one without it
+      whose scope is `full`, and otherwise the scope's label (`N methods`,
+      `full (grandfathered)`)
 - [ ] Templates:
       - `admin` — no policy row written; behaves like
-        `account_token_create`
+        `account_token_create` with a `full` scope
       - `forge_push` / `forge_pull` — array of repo **cell-id UUIDs** (from
         `repo list` / `repo view`, not slugs — the git gate matches on the cell
         id, and a slug is refused at mint rather than minting a token that
@@ -169,5 +172,6 @@ The content-addressed file store at `/api/fuz_forge/files/<filename>`.
       per-template param inputs (repo ids / filenames / methods).
       Submitting routes to `account_token_create` for the `admin`
       template and `fuz_forge_token_create_scoped` for every other template
-- [ ] Each token row shows a scope chip — `admin` for unscoped, the
-      template name otherwise
+- [ ] Each token row shows a scope chip — the template name, `admin` for a
+      `full` scope with no template, or the scope's label
+- [ ] Revoking a token removes its row from the list

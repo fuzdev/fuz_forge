@@ -1,6 +1,6 @@
 /**
  * Reactive state for the account page's API tokens: fuz_app's token list, joined with the
- * template names of the scoped ones.
+ * template names of the tokens that have a policy row.
  *
  * @module
  */
@@ -20,7 +20,10 @@ export interface AccountTokensStateOptions {
 export class AccountTokensState {
 	#api: ThrowingApi<FrontendActionsApi>;
 
-	readonly list = new AsyncSlot<void>();
+	readonly list = new AsyncSlot<{
+		tokens: Array<ClientApiTokenJson>;
+		templates: Record<string, string>;
+	}>();
 	readonly create = new AsyncSlot<void>();
 	readonly revoke = new KeyedAsyncSlot<string, void>();
 
@@ -42,24 +45,30 @@ export class AccountTokensState {
 	}
 
 	/**
-	 * The template a token was minted from, or `admin` when it has no policy row. A token that
-	 * fuz_app's `account_token_create` narrowed has none either, so it reads as `admin` too.
+	 * What a token's chip says: the template it was minted from, or, with no policy row, `admin`
+	 * for a `full` scope and the scope's own label for any other. fuz_app's
+	 * `account_token_create` can narrow a token and writes no policy row.
 	 */
 	template_for(token_id: string): string {
-		return this.templates[token_id] ?? 'admin';
+		const template = this.templates[token_id];
+		if (template !== undefined) return template;
+		const scope = this.tokens.find((t) => t.id === token_id)?.scope;
+		return scope === undefined || scope === 'full' ? 'admin' : scope;
 	}
 
 	async fetch(): Promise<void> {
-		await this.list.run(async () => {
+		const result = await this.list.run(async () => {
 			const [tokens_result, policies_result] = await Promise.all([
 				this.#api.account_token_list(),
 				this.#api.fuz_forge_token_policy_list({})
 			]);
-			this.tokens = tokens_result.tokens;
-			const next: Record<string, string> = {};
-			for (const row of policies_result.policies) next[row.api_token_id] = row.template;
-			this.templates = next;
+			const templates: Record<string, string> = {};
+			for (const row of policies_result.policies) templates[row.api_token_id] = row.template;
+			return { tokens: tokens_result.tokens, templates };
 		});
+		if (!result) return; // failure or supersession, and the slot carries the error
+		this.tokens = result.tokens;
+		this.templates = result.templates;
 	}
 
 	/** Resolves to whether the token was created, with its secret then in `created_token`. */
@@ -100,9 +109,9 @@ export class AccountTokensState {
 	}
 
 	async submit_revoke(id: string): Promise<void> {
-		const result = await this.revoke.run(id, async () => {
+		await this.revoke.run(id, async () => {
 			await this.#api.account_token_revoke({ token_id: id });
 		});
-		if (result !== undefined) await this.fetch();
+		if (this.revoke.succeeded(id)) await this.fetch();
 	}
 }

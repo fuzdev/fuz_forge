@@ -141,11 +141,13 @@
 {#if log_state.first_page.loading && log_state.commits.length === 0}
 	<p class="text_50"><PendingAnimation /> loading commits…</p>
 {:else if log_state.commits.length === 0}
-	<p class="text_50" style:font-style="italic">
-		{repo && !repo.head_sha
-			? 'no commits yet — push to see history.'
-			: 'no commits match the current filters.'}
-	</p>
+	{#if log_state.first_page.succeeded}
+		<p class="text_50" style:font-style="italic">
+			{repo && !repo.head_sha
+				? 'no commits yet — push to see history.'
+				: 'no commits match the current filters.'}
+		</p>
+	{/if}
 {:else}
 	<ul class="unstyled column gap_xs">
 		{#each log_state.commits as commit (commit.sha)}

@@ -11,18 +11,19 @@ export interface TableInfo {
 }
 
 export class DbTablesState {
-	readonly list = new AsyncSlot<void>();
+	readonly list = new AsyncSlot<Array<TableInfo>>();
 
 	tables: Array<TableInfo> = $state.raw([]);
 
 	async fetch(): Promise<void> {
-		await this.list.run(async () => {
+		const tables = await this.list.run(async () => {
 			const response = await ui_fetch('/api/db/tables');
 			if (!response.ok) {
 				throw new ThrownRequestError(await to_request_error_from_response(response));
 			}
 			const data = await response.json();
-			this.tables = data.tables ?? [];
+			return data.tables ?? [];
 		});
+		if (tables) this.tables = tables;
 	}
 }

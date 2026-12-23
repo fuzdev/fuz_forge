@@ -14,7 +14,7 @@ import type { FrontendActionsApi } from '../action_metatypes.ts';
 export class ReposState {
 	readonly #api: ThrowingApi<FrontendActionsApi>;
 
-	readonly list = new AsyncSlot<void>();
+	readonly list = new AsyncSlot<Array<FuzForgeRepoOutput>>();
 
 	repos: Array<FuzForgeRepoOutput> = $state.raw([]);
 
@@ -23,9 +23,7 @@ export class ReposState {
 	}
 
 	async fetch(): Promise<void> {
-		await this.list.run(async () => {
-			const { repos } = await this.#api.fuz_forge_repo_list();
-			this.repos = repos;
-		});
+		const repos = await this.list.run(async () => (await this.#api.fuz_forge_repo_list()).repos);
+		if (repos) this.repos = repos;
 	}
 }
