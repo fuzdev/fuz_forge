@@ -25,8 +25,6 @@ export const free_space_bytes = async (path: string): Promise<number | null> => 
 		if (!Number.isFinite(bsize) || !Number.isFinite(bavail)) return null;
 		return bsize * bavail;
 	} catch {
-		// No `statfs` (older runtime), unprobeable path, permission error — fail
-		// open. The ENOSPC backstop still catches a real disk-full.
 		return null;
 	}
 };

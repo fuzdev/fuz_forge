@@ -3,12 +3,15 @@
  * `<store root>/<id>.git`.
  *
  * A repo is assembled in a temp directory beside its final path and renamed into place,
- * so a half-built one never appears there. What follows changes it in place: its `HEAD`
- * and its hook scripts.
+ * so a half-built one never appears there. `set_default_head` and `install_hooks` then
+ * change it in place.
  *
  * The two hook scripts call back into the server over `127.0.0.1`, authenticated by a
  * secret of the repo's own that they embed. `pre-receive` is the default branch's
  * force-push guard, and `post-receive` reports each push to the server.
+ *
+ * An error thrown here is for the log, not for a client: it can name paths on the host and
+ * carry git's output.
  *
  * Twin of `crates/fuz_forge_server/src/repo_storage.rs`, down to the text of the hook
  * scripts.
@@ -143,10 +146,8 @@ export const seed_clone_args = (url: string, dest: string): Array<string> => [
 /**
  * What the storage module runs `git` and `chmod` through.
  *
- * It takes a `SpawnCollect`, and not a runner that inherits the server's environment,
- * because the server's `HOME` would bring in `~/.gitconfig`. A `url.<base>.insteadOf`
- * there would send a seed clone to a host nothing checked, and a `credential.helper`
- * would hand it credentials.
+ * A `SpawnCollect` inherits nothing from the server, whose `HOME` would bring back the
+ * `~/.gitconfig` that `git_env` keeps out.
  */
 export interface RepoCommandDeps {
 	env_get: EnvDeps['env_get'];
@@ -155,8 +156,7 @@ export interface RepoCommandDeps {
 
 /**
  * Runs a storage subprocess under `git_env`, and throws unless it exits 0. The message
- * starts with `label` and carries what the command printed, which can name paths on the
- * host. It is for the log, not for a client.
+ * starts with `label` and carries what the command printed.
  *
  * The limit here is the longest any budget allows. A caller bounds a sequence of runs
  * by passing in a `spawn_collect` from `spawn_collect_within`.
@@ -272,7 +272,8 @@ export const init_bare_repo = async (
  *
  * @param seed_from_url - a URL from `seed_from_url_canonical` that the host policy let
  * through. Nothing here checks it.
- * @throws Error when something is already at that path
+ * @throws RepoStorageTimeoutError when the clone outlives its limit
+ * @throws Error when something is already at that path, or when the clone fails
  */
 export const clone_bare_repo = async (
 	deps: RepoStorageDeps,
@@ -433,8 +434,8 @@ if __name__ == "__main__":
 };
 
 /**
- * The post-receive hook script, which tells the server of a push. Of the refs that moved,
- * it posts the default branch alone, so an empty list means that another one did.
+ * The post-receive hook script, which tells the server of a push. It posts the default
+ * branch's update alone, so a push that leaves that branch as it was posts an empty list.
  *
  * By then the refs have moved, so a failed call can't refuse the push. It leaves the
  * repo's cell stale, which `fuz_forge_repo_resync` mends for `head_sha` alone.
@@ -594,8 +595,9 @@ export const restore_hooks = async (
 const DEFAULT_CALLBACK_PORT = 4040;
 
 /**
- * The base URL the hook scripts call back to: `127.0.0.1`, on the port in `PORT`. When
- * the server isn't listening there, the pre-receive hook refuses every push.
+ * The base URL the hook scripts call back to: `127.0.0.1`, on the port in `PORT`, or 4040
+ * when that is unset. When the server isn't listening there, the pre-receive hook refuses
+ * every push.
  */
 export const build_callback_url_base = (deps: Pick<EnvDeps, 'env_get'>): string => {
 	const raw_port = deps.env_get('PORT');

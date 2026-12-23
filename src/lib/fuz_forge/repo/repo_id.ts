@@ -2,9 +2,8 @@
  * The two names of a forge repo: `RepoId`, the UUID of its cell, and `RepoSlug`, its
  * human `org/repo`.
  *
- * The id never changes and has no slash, so it is what the browse URLs, the repo RPCs,
- * and the bare repo's directory on disk (`<id>.git`) use. The slug is the clone URL's
- * path.
+ * The id never changes and has no slash, so it is what the browse URLs and the bare repo's
+ * directory on disk (`<id>.git`) use. The slug is the clone URL's path.
  *
  * @module
  */
@@ -53,9 +52,8 @@ export type RepoId = Infer<typeof RepoId>;
  * A forge repo's `org/repo` name, such as `fuzdev/fuz_app`. Takes either case and
  * outputs lowercase.
  *
- * The clone URL ends in `<slug>.git`. The repo's `cell.path` is `repos/<slug>`, whose
- * unique index keeps slugs unique across the forge. The Rust twin is
- * `validate_repo_slug` in the `fuz_forge_wire` crate.
+ * The clone URL ends in `<slug>.git`. The Rust twin is `validate_repo_slug` in the
+ * `fuz_forge_wire` crate.
  */
 export const RepoSlug = pipe(
 	pipe(

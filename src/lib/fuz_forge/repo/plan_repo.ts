@@ -80,9 +80,11 @@ const is_optional_stamp = (v: unknown): v is string | null | undefined =>
 	v === undefined || v === null || (typeof v === 'string' && ISO8601_SECONDS.test(v));
 
 /**
- * Reads a cell's `data` as `RepoCellData`. Returns `null` when a required field is
- * missing or a field has the wrong type. Callers treat that as a missing cell, so one
- * corrupt cell doesn't fail a listing. `cell.kind` is the caller's to check.
+ * Reads a cell's `data` as `RepoCellData`. Returns `null` when `slug`, `name`,
+ * `default_branch`, or `hook_secret_hash` is missing, when a field has the wrong type, or
+ * when a timestamp isn't in the `ISO8601_SECONDS` form. Any other field reads as `null`
+ * when absent. Callers treat a `null` result as a missing cell, so one corrupt cell doesn't
+ * fail a listing. `cell.kind` is the caller's to check.
  *
  * Keys the shape doesn't name are left out of the result. An update spreads over the
  * cell's raw `data`, not over this, or it loses them.

@@ -67,8 +67,6 @@ export const is_safe_ref_name = (ref: string): boolean => {
 	// A sanity cap, since git has none.
 	const name = ref.startsWith('refs/heads/') ? ref.slice('refs/heads/'.length) : ref;
 	if (ref.length === 0 || name.length > 255) return false;
-	// Leading `-` is stricter than git itself — an arg-injection guard so a ref
-	// can never be read as a `git` flag.
 	if (ref.startsWith('-') || ref.startsWith('.') || ref.startsWith('/')) return false;
 	if (ref.endsWith('.') || ref.endsWith('/') || ref.endsWith('.lock')) return false;
 	// `..`, `//`, `@{`, and the single `@` are all rejected by check-ref-format.
@@ -108,9 +106,8 @@ export const is_full_sha = (s: string): boolean => /^[0-9a-f]{40}$/.test(s);
  * Reads a `next_cursor` of `fuz_forge_repo_log`, which is `<tip>:<offset>`: the full SHA the
  * pages are read from, and how many commits come before the page. Anything else is `null`.
  *
- * The offset stays under 10^9, which git's `--skip` can hold. It needs no lower cap: git
- * stops at the root, so a larger one costs no more than an `author` that matches nobody. Twin
- * of `parse_log_cursor` in `forge_git/parse.rs`.
+ * The offset stays under 10^9, which git's `--skip` can hold. Twin of
+ * `parse_log_cursor` in `forge_git/parse.rs`.
  */
 export const parse_log_cursor = (cursor: string): { tip: string; offset: number } | null => {
 	const match = /^([0-9a-f]{40}):([1-9][0-9]{0,8})$/.exec(cursor);
@@ -193,7 +190,6 @@ export const parse_commit_detail = (output: Uint8Array): CommitDetailRecord | nu
 	const trimmed = output.subarray(0, end);
 	const fields: Array<Uint8Array> = [];
 	let cursor = 0;
-	// Everything past the tenth separator is the body.
 	while (fields.length < 10) {
 		const sep = index_of_byte(trimmed, FIELD_SEPARATOR, cursor, trimmed.length);
 		if (sep === -1) return null;
@@ -349,8 +345,8 @@ export const parse_tree_records = (output: Uint8Array): Array<TreeEntry> => {
  * Whether a client's path may go in the `<rev>:<path>` of a git command. The empty
  * string passes and means the root tree.
  *
- * Refuses an absolute path, a leading `-`, an empty, `.`, or `..` segment, a control
- * character other than tab, and a path longer than 4096.
+ * Refuses an absolute path, a leading `-`, an empty, `.`, or `..` segment, an ASCII
+ * control character other than tab, and a path longer than 4096.
  */
 export const is_safe_path = (path: string): boolean => {
 	if (path.length === 0) return true;
@@ -382,9 +378,7 @@ export const is_safe_path = (path: string): boolean => {
  *   or only lacks the ref.
  * - `git log` with no rev, which nothing here runs: `does not have any commits yet`.
  *
- * `git rev-parse --revs-only` prints nothing for a miss, and exits 0. `read_blob` goes by
- * the exit code of its `git rev-parse --verify`. Twin of `is_no_such_ref_stderr` in
- * `forge_git/parse.rs`.
+ * Twin of `is_no_such_ref_stderr` in `forge_git/parse.rs`.
  */
 export const is_no_such_ref_stderr = (stderr: string): boolean =>
 	stderr.includes('bad revision') ||
@@ -397,7 +391,6 @@ export const is_no_such_ref_stderr = (stderr: string): boolean =>
  *
  * - `Not a valid object name <rev>:<path>`: what `git ls-tree` prints for a missing
  *   path. It prints the same for a missing rev, so resolve the rev first.
- *   `read_tree` does, but `git rev-parse` passes an absent full sha through.
  * - `not a tree object`: from `git ls-tree` when the path names a file, or a submodule
  *   whose commit isn't in this repo. A tree object that is missing or corrupt reads the
  *   same, and so is answered as a missing path.

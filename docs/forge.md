@@ -289,8 +289,9 @@ Filter grammars:
   excluded when it is set; anything else is `-32602` on both backends, which is
   what keeps them agreeing.
 - `repo log --since` (and the browse filter) is handed to `git log --since=`,
-  so it is git's approxidate: `2 weeks ago` works, and an unrecognized spelling
-  resolves to *now*, dropping every past commit, rather than erroring.
+  so it is git's approxidate: `2 weeks ago` works, and a misspelled date never
+  errors. Git takes what it can from it, and `garbage` is *now*, which drops
+  every past commit.
 - `repo log --author` is a regex handed to `git log --author`; one git refuses
   is `-32602 invalid author pattern`.
 - A branch, tag or cursor that resolves to nothing is an empty page. A full sha

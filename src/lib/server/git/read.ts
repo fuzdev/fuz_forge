@@ -49,12 +49,7 @@ import {
 	parse_tree_records
 } from './parse.ts';
 
-/**
- * Shared UTF-8 decoder. `decode()` is stateless for one-shot (non-streaming)
- * use, so a single module-level instance is safe to reuse everywhere stdout or
- * stderr bytes are turned into a string. `ignoreBOM` keeps a leading byte-order mark,
- * which is part of a file.
- */
+/** `ignoreBOM` keeps a leading byte-order mark, which is part of a file. */
 const text_decoder = new TextDecoder('utf-8', { ignoreBOM: true });
 const decode = (bytes: Uint8Array): string => text_decoder.decode(bytes);
 
@@ -74,7 +69,10 @@ export const MAX_LOG_BYTES = 1_000_000;
 /** Page size of `fuz_forge_repo_log`, and of `read_log`, when no `limit` is given. */
 export const DEFAULT_LOG_LIMIT = 50;
 
-/** Largest page `fuz_forge_repo_log` serves. The handler enforces it, not `read_log`. */
+/**
+ * Largest `limit` that `fuz_forge_repo_log` takes. `FuzForgeRepoLogInput` refuses a larger
+ * one, by a 200 of its own, and `read_log` doesn't check.
+ */
 export const MAX_LOG_LIMIT = 200;
 
 /**
@@ -141,7 +139,10 @@ export interface ReadLogOptions {
 	cursor?: string;
 	/** A basic regex for `--author`, matched against the author's `Name <email>`. */
 	author?: string;
-	/** `--since=<approxidate>` (e.g. "2 weeks ago", ISO date). */
+	/**
+	 * A date as git reads one, such as `2 weeks ago`. Git never fails on a misspelled one. It
+	 * takes what it can, and `garbage` is now, which leaves out every past commit.
+	 */
 	since?: string;
 	/**
 	 * A git pathspec, not a plain path: glob characters such as `*`, and a leading `:`,
@@ -259,15 +260,8 @@ const collect_git_log = async (
 	if (r.ok || r.kind === 'too_large') {
 		return { ok: true, commits: parse_log_records(r.stdout), is_cut: !r.ok };
 	}
-	// The pattern check runs FIRST, and the order is load-bearing rather than
-	// stylistic: git echoes the client's `--author` pattern into this stderr,
-	// so `--author=bad revision [` produces a message the substring
-	// `is_no_such_ref_stderr` below also matches — and would answer the empty
-	// page where `-32602` is the truth. `is_invalid_pattern_stderr` is anchored
-	// (a line must *start with* git's prefix), so it can only fire on a real
-	// compile failure; asking it first therefore cannot steal a genuine ref
-	// miss, while asking it second would let a client forge one. Same order,
-	// same reason, in the Rust `read_log`.
+	// Before the ref check: git echoes the client's pattern into this stderr, where it can
+	// read as a missing ref (`is_invalid_pattern_stderr`).
 	if (r.kind === 'nonzero' && is_invalid_pattern_stderr(r.stderr)) {
 		return { ok: false, reason: 'invalid_pattern', detail: r.stderr };
 	}
@@ -384,9 +378,6 @@ export const read_log = async (
 	// git counts what it skips after the filters
 	if (offset > 0) args.push(`--skip=${offset}`);
 	if (author !== undefined && author.length > 0) {
-		// A regex passed through unmodified: git compiles it, and an
-		// uncompilable one comes back as the `invalid_pattern` reason via
-		// `is_invalid_pattern_stderr` rather than a transient failure.
 		args.push(`--author=${author}`);
 	}
 	if (since !== undefined && since.length > 0) {
@@ -394,9 +385,7 @@ export const read_log = async (
 	}
 	args.push(rev, '--');
 	if (path !== undefined && path.length > 0) {
-		// `path` lands after `--`; git treats it as a pathspec, not a
-		// flag, so leading-dash strings are safe here. Skip empties to
-		// keep the argv tight.
+		// after `--`, so git reads it as a pathspec and never as a flag
 		args.push(path);
 	}
 	// one past the page, so that a longer result means there are more pages
@@ -461,7 +450,7 @@ export const read_default_branch_tip = async (
 
 export interface ReadCommitOptions {
 	repo_path: string;
-	/** Full 40-char SHA-1 of the commit. Validated as hex before spawn. */
+	/** The commit's full SHA-1, in lowercase hex. Any other form is `no_such_ref`. */
 	sha: string;
 }
 
@@ -483,8 +472,6 @@ export type GitCommitResult =
  *
  * The diff of a merge is git's combined form, which leaves out what the merge took whole
  * from one parent. So a merge that drops a side's changes can show an empty diff.
- *
- * It runs `git show` twice, so that a diff over its cap doesn't cost the metadata.
  */
 export const read_commit = async (
 	deps: GitReadDeps,
@@ -492,9 +479,6 @@ export const read_commit = async (
 ): Promise<GitCommitResult> => {
 	const { repo_path, sha } = options;
 	if (!is_full_sha(sha)) {
-		// The SHA lands in an argv slot before `--`. A non-hex value
-		// could be interpreted as a `-flag` if anything slipped past
-		// the spec's max-length check.
 		return { ok: false, reason: 'no_such_ref', detail: `invalid sha: ${sha}` };
 	}
 	// Metadata fetch — `--no-patch` suppresses the diff so the small
@@ -514,28 +498,13 @@ export const read_commit = async (
 		}
 		return { ok: false, reason: 'subprocess_failed', detail: fail_detail(meta) };
 	}
-	// Unparseable metadata is a *client* miss, not a server bug: `git show
-	// --no-patch --format=… <sha> --` exits 0 with non-commit output whenever
-	// `sha` names a blob or a tree — and `read_blob` hands clients blob SHAs to
-	// paste back here. `no_such_ref` → the handler's `not_found('commit')`,
-	// matching the Rust twin's `read_commit`.
+	// `git show` also exits 0 on a blob or a tree, and prints no commit record
 	const commit = parse_commit_detail(meta.stdout);
 	if (!commit) {
 		return { ok: false, reason: 'no_such_ref', detail: 'malformed commit metadata' };
 	}
-	// The parse succeeding is not enough: `git show --no-patch --format=…
-	// <annotated-tag-sha> --` exits **0** and prints git's tag preamble
-	// (`tag <name>` / `Tagger: …` / the tag message) followed by the *peeled*
-	// commit's full 11-field record — so the parse succeeds and `%H` comes back
-	// carrying the preamble ahead of the commit sha. `read_refs` hands clients
-	// exactly that sha for every `refs/tags/*` annotated tag, so it is trivially
-	// reachable. Requiring `%H` to be the sha the client asked for rejects it
-	// (and, by construction, every other non-commit object: a blob or tree
-	// prints bytes that either fail the field-count check or can't echo the
-	// requested sha). 404 `commit`, matching the Rust twin's `read_commit`.
-	// It is *not* what rejects a case-variant sha: `is_full_sha` is
-	// lowercase-only on both backends, so an uppercase sha is refused by the
-	// argv guard above and never reaches git (which would happily resolve it).
+	// On an annotated tag `git show` prints the tag's preamble and then the tagged commit's
+	// record. That parses, with the preamble ahead of the sha.
 	if (commit.sha !== sha) {
 		return { ok: false, reason: 'no_such_ref', detail: 'sha does not name a commit' };
 	}
@@ -587,7 +556,10 @@ export type GitRefsResult =
 	| { ok: true; refs: Array<RefRecord> }
 	| { ok: false; reason: 'subprocess_failed' | 'output_too_large'; detail: string };
 
-/** Lists a repo's branches and tags. Refs outside `refs/heads` and `refs/tags` are left out. */
+/**
+ * Lists a repo's branches and then its tags, each sorted by name. Refs outside `refs/heads`
+ * and `refs/tags` are left out.
+ */
 export const read_refs = async (
 	deps: GitReadDeps,
 	options: { repo_path: string }
@@ -604,6 +576,10 @@ export const read_refs = async (
 	return { ok: false, reason: 'subprocess_failed', detail: fail_detail(r) };
 };
 
+/**
+ * Outcome of `read_tree`. `no_such_path` also covers a path that names a file, and a full
+ * sha as the `ref` that the repo doesn't have.
+ */
 export type GitTreeResult =
 	| { ok: true; entries: Array<TreeEntry>; resolved_sha: string }
 	| {
@@ -656,6 +632,7 @@ export type BlobBody =
 export type GitBlobResult =
 	| {
 			ok: true;
+			/** The blob's own object id, not the commit's. */
 			sha: string;
 			size: number;
 			body: BlobBody;
@@ -707,8 +684,7 @@ export const read_blob = async (
 	// `<sha>:<path>` names the object directly via `git rev-parse`. Do NOT
 	// append a `^{blob}` peel suffix — git parses the trailing `^{blob}` as
 	// part of the *path* (`<path>^{blob}`), turning a valid blob into a
-	// no-such-path miss. The object's type is asserted separately below via
-	// `cat-file -t` so a tree (directory) path still maps to `not_a_blob`.
+	// no-such-path miss.
 	const rev = `${at.sha}:${path}`;
 
 	const sha_run = await run_git(deps, repo_path, ['rev-parse', '--verify', rev], 4096);
@@ -718,14 +694,9 @@ export const read_blob = async (
 		if (sha_run.kind !== 'nonzero') {
 			return { ok: false, reason: 'subprocess_failed', detail: sha_run.detail };
 		}
-		// `resolve_ref` takes a full sha as it is, whether or not the repo has it, and
-		// an absent sha and an absent path share stderr shape. A second probe
-		// against the sha alone disambiguates: if it resolves, the path is
-		// the problem. The probe's own failure (throw or non-zero) falls back
-		// to the conservative `no_such_ref` bucket — the caller maps both to
-		// 404 anyway, and a partial 5xx here would lose the original stderr —
-		// except a timeout, which says nothing about the ref: the transient
-		// failure.
+		// Git exits non-zero alike for a full sha the repo lacks, which `resolve_ref` passes
+		// through, and for an absent path, so ask whether the sha names a commit. If that fails
+		// too the answer is `no_such_ref`, except on a timeout, which says nothing about the ref.
 		const ref_only = await run_git(
 			deps,
 			repo_path,
@@ -770,12 +741,8 @@ export const read_blob = async (
 
 	const body_run = await run_git(deps, repo_path, ['cat-file', 'blob', sha], MAX_BLOB_BYTES);
 	if (!body_run.ok) {
-		// A cap overflow degrades to the structured `truncated` body rather than
-		// a failure — the same arm the Rust twin's `read_blob` takes on
-		// `GitFail::TooLarge`. Unreachable while the `size > MAX_BLOB_BYTES`
-		// pre-check above fires first, but the two unions have to match
-		// branch-for-branch or a future change to that pre-check silently
-		// diverges the backends (503 here, `truncated` there).
+		// Unreachable while the size check above comes first. Kept so that the branches match
+		// the Rust twin's `read_blob`.
 		if (body_run.kind === 'too_large') {
 			return { ok: true, sha, size, body: { kind: 'truncated', size } };
 		}
