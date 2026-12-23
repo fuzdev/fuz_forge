@@ -1,6 +1,7 @@
 import type { Gen } from '@fuzdev/gro';
 import { fs } from '@fuzdev/gro/fs.ts';
 
+/** @nodocs */
 export const gen: Gen = async ({ origin_path }) => {
 	const pkg = JSON.parse(await fs.project.read_text('package.json'));
 
