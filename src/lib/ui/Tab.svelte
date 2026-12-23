@@ -1,7 +1,7 @@
 <!--
 @component
 One tab of a `Tabs` bar, a link marked `.selected` on its own page unless `selected` says
-otherwise. On its own page it has `aria-current="page"` either way.
+otherwise.
 -->
 
 <script lang="ts">
@@ -21,7 +21,7 @@ otherwise. On its own page it has `aria-current="page"` either way.
 		href: ResolvedPathname;
 		/**
 		 * Whether the tab is marked selected. By default it is on the page its `href` names, and not
-		 * on a page beneath it.
+		 * on a page beneath it. `false` also drops `aria-current`.
 		 */
 		selected?: boolean;
 		children: Snippet;

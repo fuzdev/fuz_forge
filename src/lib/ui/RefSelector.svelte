@@ -36,17 +36,15 @@
 
 	const result = $derived(refs_slot.data);
 	const refs = $derived(result && result.id === id ? result.refs : []);
-	/** Whether `refs` holds a settled read of *this* repo. */
+	// whether `refs` holds a settled read of *this* repo
 	const is_current = $derived(refs_slot.succeeded && result?.id === id);
 
-	/**
-	 * The repo the slot's last `run` targeted. The slot's *pending* and
-	 * *failed* states belong to that repo, not necessarily to `id` — the
-	 * payload's own `id` can't say, because it exists only on success.
-	 */
+	// The repo the slot's last `run` targeted. The slot's *pending* and
+	// *failed* states belong to that repo, not necessarily to `id` — the
+	// payload's own `id` can't say, because it exists only on success.
 	let requested_id: string | null = $state(null);
 
-	/** The slot's error, but only while it belongs to the repo on screen. */
+	// the slot's error, but only while it belongs to the repo on screen
 	const error = $derived(requested_id === id ? refs_slot.error : null);
 
 	/**

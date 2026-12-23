@@ -1,7 +1,7 @@
 <script lang="ts" module>
 	/**
-	 * The filenames field as a `files_*` template takes it. Blank and a lone `*` both mean any
-	 * file. Beside other names, `*` is no wildcard, and matches no file.
+	 * The comma-separated filenames field as a `files_*` template takes it. Blank and a lone `*`
+	 * both mean any file. Beside other names, `*` is no wildcard, and matches no file.
 	 */
 	export const parse_template_filenames = (raw: string): '*' | Array<string> => {
 		if (raw.trim() === '') return '*';
@@ -9,8 +9,7 @@
 		return names.length === 1 && names[0] === '*' ? '*' : names;
 	};
 
-	// Parse comma-separated input into trimmed non-empty values. Used for
-	// the array fields (repo_ids, methods, explicit filename lists).
+	/** Splits a comma-separated field into its trimmed, non-empty values. */
 	const parse_list = (raw: string): Array<string> =>
 		raw
 			.split(',')

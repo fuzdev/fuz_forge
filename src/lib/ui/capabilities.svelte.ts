@@ -45,13 +45,8 @@ const probe_needs_check = <T>(slot: AsyncSlot<T>): boolean => slot.initial || sl
 
 /** The state of the three probes. None runs until `init` or its own `check_*` is called. */
 export class Capabilities {
-	/** Whether the backend answers, by the public `/health`. */
 	readonly backend = new AsyncSlot<BackendInfo>();
-
-	/** The server build, from the authenticated `/api/server/status`. */
 	readonly server = new AsyncSlot<ServerInfo>();
-
-	/** The database, from the authenticated `/api/db/health`. */
 	readonly database = new AsyncSlot<DatabaseInfo>();
 
 	/**

@@ -59,10 +59,6 @@ export const create_fuz_forge_app = (): FuzForgeApp => {
 	// this is safe during SSR
 	const socket = new FrontendWebsocketClient(to_same_origin_ws_url('/api/ws'));
 
-	// `action_specs` (from `action_collections.gen.ts`) is the SAME source that
-	// drives `FrontendActionsApi` in `action_metatypes.gen.ts`, so the runtime
-	// dispatcher and the typed surface cannot drift — an unknown method surfaces
-	// as `rpc method not found` from the throwing-api wrapper.
 	const { api, api_result } = create_frontend_rpc_client<FrontendActionsApi>({
 		specs: action_specs,
 		ws: { client: socket },

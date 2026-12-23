@@ -81,14 +81,11 @@ export class AccountTokensState {
 		let succeeded = false as boolean;
 		await this.create.run(async () => {
 			if (input.template.kind === 'admin') {
-				// fuz_app's own action, since there is no policy row to write. `full` is
-				// what the `admin` template means, and it must be spelled: the spine
-				// has no permissive default, which is the whole point of scoping.
+				// fuz_app's own action, since `admin` writes no policy row
 				const result = await this.#api.account_token_create({
 					name: input.name,
 					scope: { kind: 'full' },
-					// TODO expose a ttl picker in the mint form; eternal is the
-					// pre-lifetime behavior, now spelled explicitly
+					// TODO expose a ttl picker in the mint form
 					lifetime: { kind: 'eternal' }
 				});
 				this.created_token = result.token;

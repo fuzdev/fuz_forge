@@ -17,9 +17,7 @@ const join_path_segments = (path: string): string =>
 		.filter((segment) => segment !== '')
 		.join('/');
 
-/**
- * Drops a leading `refs/heads/` or `refs/tags/`, so the result doesn't say which it was.
- */
+/** Drops a leading `refs/heads/` or `refs/tags/`, so the result doesn't say which it was. */
 export const ref_short_name = (full: string): string => {
 	if (full.startsWith('refs/heads/')) return full.slice('refs/heads/'.length);
 	if (full.startsWith('refs/tags/')) return full.slice('refs/tags/'.length);
@@ -30,10 +28,11 @@ export const ref_short_name = (full: string): string => {
  * The name to link a ref by, from its full name: a branch's short name, and the full name of
  * a tag, since the server takes a short name for the branch when both exist. A branch whose
  * short name would read as `HEAD`, as a sha, or as a full name keeps its full name.
+ *
+ * A full name over 255 characters, the most a request's `ref` holds, gives the short name.
  */
 export const ref_link_name = (full: string): string => {
 	const short = ref_short_name(full);
-	// a request's `ref` holds at most 255
 	if (full.length > 255) return short;
 	const is_plain =
 		full.startsWith('refs/heads/') &&

@@ -61,10 +61,8 @@ export const fuz_forge_own_migration_namespaces: Array<MigrationNamespace> = [
 ];
 
 /**
- * The full migration chain fuz_forge applies, in order (auth first). The
- * `db:status` reader (`setup/db_status.ts`) and the test databases take it
- * from here, built on the list the server runs, so they can't drift from it.
- * Twin of the Rust `fuz_forge_migration_namespaces()`, in the same order.
+ * The full migration chain fuz_forge applies, auth first. Twin of the Rust
+ * `fuz_forge_migration_namespaces()`, in the same order.
  */
 export const fuz_forge_migration_namespaces: Array<MigrationNamespace> = [
 	AUTH_MIGRATION_NS,

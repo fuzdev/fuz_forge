@@ -51,12 +51,11 @@ const token_policy_expr = iso8601_timestamp_expr(FUZ_FORGE_API_TOKEN_POLICY_COLU
 ]);
 
 /**
- * Look up a token's policy row by `api_token.id`. `null` means the token is unscoped.
+ * Look up a token's policy row by `api_token.id`. `null` means the token has no policy row,
+ * so its `api_token.scope` decides.
  *
- * A stored document that fails the schema is logged and comes back as `DENY_ALL_POLICY`,
- * never as `null`: the row exists, so the token is scoped, and `null` would widen it to
- * unscoped. A document of a later version fails the schema too, so v1 rules never judge
- * it.
+ * A stored document that fails the schema, as one of a later version does, is logged and
+ * comes back as `DENY_ALL_POLICY`.
  */
 export const query_token_policy_by_id = async (
 	deps: QueryDeps & { log: Pick<Logger, 'error'> },
@@ -99,10 +98,7 @@ const TOKEN_POLICY_LIST_COLUMNS = omit_columns(
 	'created_at'
 );
 
-/**
- * List an account's scoped tokens, oldest first. An unscoped token has no policy row, so
- * it isn't listed.
- */
+/** List an account's tokens that have a policy row, oldest first. */
 export const query_token_policies_by_account = async (
 	deps: QueryDeps,
 	account_id: string

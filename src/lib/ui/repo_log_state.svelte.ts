@@ -86,6 +86,7 @@ export class RepoLogState {
 		this.active_ref = result.ref;
 	}
 
+	/** Appends the next page. Does nothing without one, or while the first page loads. */
 	async load_more(): Promise<void> {
 		// Pagination is only valid while the base list is settled; the
 		// cursor would be stale by the time we appended otherwise.
@@ -100,6 +101,7 @@ export class RepoLogState {
 		this.next_cursor = result.next_cursor;
 	}
 
+	/** Sets the filters and fetches the first page. Changed ones clear the old rows first. */
 	apply_filters(filters: RepoLogFilters): void {
 		const applied = this.#applied;
 		this.#applied = filters;

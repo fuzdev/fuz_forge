@@ -114,8 +114,7 @@ writes no forge policy row.
         id, and a slug is refused at mint rather than minting a token that
         silently never authorizes anything)
       - `files_read` / `files_write` / `files_read_write` — `'*'` wildcard
-        or explicit filename list. No template grants `files.delete`, so no
-        scoped token can delete
+        or explicit filename list. No template grants `files.delete`
       - `rpc_subset` — array of method names
 - [ ] Denied forge REST operations return 403 with
       `{error: 'forbidden', required: '<capability>'}`. Capability strings:
@@ -145,9 +144,8 @@ writes no forge policy row.
       object `{}` — `false`, a number, a string, `[]`, and `{branches: [...]}`
       are all outside the grammar
 - [ ] A policy row that fails that grammar is read as the deny-all document,
-      **not** as an absent row: the row says the token is scoped, and treating
-      it as unscoped is the one outcome that would widen the token. The parse
-      failure is logged; the token then reaches no forge resource
+      **not** as an absent row, which would leave the token's own scope to
+      decide. The parse failure is logged
 
 ## File store download auth
 

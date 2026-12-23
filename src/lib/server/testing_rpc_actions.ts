@@ -35,9 +35,7 @@ import { fuz_forge_domain_truncate_tables } from './db/fuz_forge_schema.ts';
 import type { FinalRpcActionsFactory } from './app_assembly.ts';
 
 /**
- * Parks until the request's `ctx.signal` aborts or `timeout_ms` elapses, and reports which.
- * A `cancel` notification gets no reply, so this is how a test sees from the wire whether one
- * reached the handler.
+ * Parks until the request's `ctx.signal` aborts or `timeout_ms` elapses.
  *
  * It isn't gated on the daemon token as the rest of the `_testing_*` family is. The WS
  * transport it exists to exercise authenticates its upgrade with a session cookie and can't

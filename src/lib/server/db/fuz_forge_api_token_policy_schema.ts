@@ -16,8 +16,8 @@
  * runs it, after the auth namespace that creates `api_token`.
  *
  * It is the Rust twin's `FUZ_FORGE_INITIAL_DDL` byte for byte, comment included: the
- * tracker records a checksum of the text, and a backend refuses a database that ran
- * another one.
+ * tracker records a checksum of the text, and a backend refuses a database whose
+ * recorded checksum differs.
  *
  * `IF NOT EXISTS` lets that migration pass on a database that has the table but no
  * `fuz_forge` row in `schema_version`.

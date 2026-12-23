@@ -127,8 +127,6 @@ export const build_fuz_forge_testing_app = async (
 					session_cookie_name
 				});
 			},
-			// last-position: `_testing_action_manifest` dumps the live method set,
-			// so it is built from the assembled list
 			final_rpc_actions_factory: create_fuz_forge_testing_final_rpc_actions
 		}
 	});

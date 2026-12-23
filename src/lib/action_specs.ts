@@ -67,9 +67,7 @@ import { seed_from_url_canonical, SEED_FROM_URL_MESSAGE } from './fuz_forge/repo
 export const FuzForgeRepoOutput = object({
 	/** Cell-id UUID — the repo's wire/dir/URL handle. */
 	id: string,
-	/** Canonical `org/repo` clone handle. */
 	slug: string,
-	/** Repo-name segment of the slug. */
 	name: string,
 	default_branch: string,
 	seed_from: nullable(string),
@@ -238,28 +236,17 @@ export const fuz_forge_repo_rotate_secret_action_spec = {
 } satisfies RequestResponseActionSpec;
 
 export const FuzForgeRepoCreateInput = object({
-	// Bounded plain string on the wire; the handler parses it as a strict
-	// `RepoSlug` (same loose-spec / strict-handler split as `sha` on the
-	// commit input). Keeping the regex off the spec lets the generated
-	// round-trip/attack-surface harness synthesize a body — its generator
-	// can't satisfy the two-segment `org/repo` pattern.
+	// bounded plain string on the wire; the handler parses it as a strict `RepoSlug`
 	slug: meta(pipe(string, min_length(3), max_length(129)), {
 		description: 'org/repo clone handle (canonical human id); validated server-side'
 	}),
 	default_branch: meta(with_default(pipe(string, min_length(1), max_length(255)), 'main'), {
 		description: 'default branch name (force-push protected)'
 	}),
-	// Unlike `slug`, the grammar lives ON the schema: `seed_from` is optional,
-	// so the generated attack-surface/round-trip harness never has to
-	// synthesize one, and the value is handed to `git clone --bare` as the
-	// remote — a boundary that belongs at dispatch, before any disk or DB
-	// work. Rust twin: `require_seed_from_url` in `handlers/seed_from.rs`.
-	//
-	// The check only *admits* the value; it deliberately does not normalize
-	// it, so the schema stays a plain string in the generated attack surface —
-	// the handler re-runs `seed_from_url_canonical` right after parse and
-	// stores/clones the canonical form (see
-	// `server/routes/fuz_forge_repo_write.ts`).
+	// Checked here and not only in the handler, since the value goes to `git clone --bare` as
+	// the remote. The check only admits it: the handler stores and clones the form that
+	// `seed_from_url_canonical` gives. Twin of `require_seed_from_url` in
+	// `handlers/seed_from.rs`.
 	seed_from: meta(
 		optional(
 			pipe(
@@ -290,8 +277,7 @@ export const fuz_forge_repo_create_action_spec = {
 	initiator: 'frontend',
 	// Admin role, any credential type — the forge CLI (API-token auth) is
 	// the primary creation path, so this is NOT session-only (unlike
-	// rotate_secret). Slug uniqueness is enforced by the `repos/<slug>`
-	// cell-path unique index.
+	// rotate_secret).
 	auth: { account: 'required', actor: 'required', roles: ['admin'] },
 	side_effects: true,
 	async: true,
@@ -326,9 +312,9 @@ export const LOG_SINCE_MAX_LENGTH = 64;
 /**
  * The filters and the paging of `fuz_forge_repo_log`.
  *
- * An absent branch, tag, or `cursor` answers an empty page, not an error, but an absent full
- * sha as the `ref` is an error. The first page is empty too for a repo whose `head_sha` is
- * `null`, whichever branch `ref` names.
+ * A branch or tag the repo doesn't have answers an empty page, but a full sha it doesn't have,
+ * as the `ref`, is an error. The first page is empty too for a repo whose `head_sha` is
+ * `null`, whatever `ref` names.
  */
 export const FuzForgeRepoLogInput = object({
 	id: meta(RepoId, { id_access: { kind: 'admin', gate: 'role' } }),
@@ -342,17 +328,18 @@ export const FuzForgeRepoLogInput = object({
 	/**
 	 * The `next_cursor` of the previous page, with that page's filters. The pages keep to the
 	 * history the first one was read from, whatever is pushed in between. When a force push
-	 * drops that history and git has collected it, the page is empty.
+	 * drops that history and git has collected it, the page is empty, as it is for a malformed
+	 * cursor.
 	 */
 	cursor: optional(pipe(string, max_length(64))),
 	/**
-	 * A regex for the author's name and email. One git can't compile is refused as invalid
-	 * params.
+	 * A basic regex, matched against the author's `Name <email>`, so `|` and `+` are literal
+	 * without a backslash. One git can't compile is refused as invalid params.
 	 */
 	author: optional(meta(pipe(string, max_length(200)), { sensitivity: 'personal' })),
 	/**
-	 * A date as git reads one, such as `2 weeks ago`. A spelling git doesn't know means now,
-	 * which leaves out every past commit.
+	 * A date as git reads one, such as `2 weeks ago`. Git never fails on a misspelled one. It
+	 * takes what it can, and `garbage` is now, which leaves out every past commit.
 	 */
 	since: optional(pipe(string, max_length(LOG_SINCE_MAX_LENGTH))),
 	/**
@@ -485,10 +472,7 @@ export const fuz_forge_repo_refs_action_spec = {
 	description: 'List branches and tags on a forge-hosted repo'
 } satisfies RequestResponseActionSpec;
 
-/**
- * One entry of a directory, its fields as `TreeEntry` in `server/git/parse.ts` documents
- * them.
- */
+/** One entry of a directory, its fields as `TreeEntry` in `server/git/parse.ts` documents them. */
 export const FuzForgeRepoTreeEntry = object({
 	mode: string,
 	type: string,
@@ -500,9 +484,15 @@ export type FuzForgeRepoTreeEntry = Infer<typeof FuzForgeRepoTreeEntry>;
 
 export const FuzForgeRepoTreeInput = object({
 	id: meta(RepoId, { id_access: { kind: 'admin', gate: 'role' } }),
-	/** Read as the `ref` of `FuzForgeRepoLogInput` is. */
+	/**
+	 * A branch, a tag, or a sha, read as the `ref` of `FuzForgeRepoLogInput` is, but one the repo
+	 * doesn't have is a not-found error.
+	 */
 	ref: pipe(string, max_length(255)),
-	/** The directory to list, the root when empty. One `is_safe_path` refuses answers not found. */
+	/**
+	 * The directory to list, with no leading or trailing slash, or the root when empty. One that
+	 * isn't a directory at that ref is a not-found error.
+	 */
 	path: with_default(pipe(string, max_length(4096)), ''),
 	acting: ActingActor
 });
@@ -544,7 +534,10 @@ export type FuzForgeRepoBlobBody = Infer<typeof FuzForgeRepoBlobBody>;
 
 export const FuzForgeRepoBlobInput = object({
 	id: meta(RepoId, { id_access: { kind: 'admin', gate: 'role' } }),
-	/** Read as the `ref` of `FuzForgeRepoLogInput` is. */
+	/**
+	 * A branch, a tag, or a sha, read as the `ref` of `FuzForgeRepoLogInput` is, but one the repo
+	 * doesn't have is a not-found error.
+	 */
 	ref: pipe(string, max_length(255)),
 	path: pipe(string, min_length(1), max_length(4096)),
 	acting: ActingActor
@@ -571,20 +564,6 @@ export const fuz_forge_repo_blob_action_spec = {
 	description: 'Fetch a single file blob at a path within a ref'
 } satisfies RequestResponseActionSpec;
 
-// -- fuz_forge_token_create_scoped -----------------------------------------------
-//
-// Mint a per-account API token narrowed by a JSON policy. Issuer must
-// hold the global `admin` role (no privilege escalation through a
-// scoped token). `credential_types: ['session']` follows fuz_app's stance
-// on credential-channel mutations: they take a session, never a bearer, so a
-// leaked bearer can't compose this to widen its own surface.
-//
-// `FuzForgeTokenTemplateInput` is the one template grammar — the wire shape
-// and the server helpers' parameter type, so the two can't drift. Each
-// variant has the input fields the template builder needs;
-// `policy_from_template` is a pure function over this shape and produces a
-// `FuzForgeTokenPolicy` (or `null` for the `admin` template).
-
 /**
  * The repos a `forge_push` or `forge_pull` template names, by cell id and never by slug.
  * The git gate looks up the id, so a slug would mint a token that authorizes nothing, and
@@ -608,6 +587,8 @@ const FuzForgeTokenTemplateFilenames = union([
  * What a token minted by `fuz_forge_token_create_scoped` can do. `admin` narrows nothing: it
  * writes no policy row, and the token has its account's full authority. `forge_push` doesn't
  * grant a pull, and no `files_*` template grants a delete.
+ *
+ * Only `admin` and `rpc_subset` reach RPC methods.
  */
 export const FuzForgeTokenTemplateInput = tagged_union('kind', [
 	object({ kind: literal('admin') }),
@@ -656,6 +637,7 @@ export const fuz_forge_token_create_scoped_action_spec = {
 	auth: {
 		account: 'required',
 		actor: 'required',
+		// session-only, so that a leaked API token can't mint a wider one
 		credential_types: ['session'],
 		roles: ['admin']
 	},

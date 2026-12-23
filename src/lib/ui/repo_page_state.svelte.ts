@@ -28,6 +28,7 @@ export class RepoPageState {
 		this.#fuz_forge_app = options.fuz_forge_app;
 	}
 
+	/** Sets the `id` that the next `fetch` reads, and leaves `repo` as it was. */
 	set_id(next_id: string): void {
 		this.id = next_id;
 	}
