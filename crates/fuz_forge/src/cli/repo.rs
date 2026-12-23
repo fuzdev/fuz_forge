@@ -1,15 +1,20 @@
 //! `fuzf repo list|create|view|clone|log|show|refs|resync` — browse and manage
 //! forge-hosted repos via the forge's JSON-RPC endpoint.
 //!
-//! Human output is plain (no ANSI, ISO timestamps); `--json` echoes the raw RPC
+//! Human output is plain (no ANSI, ISO timestamps); `--json` echoes the RPC
 //! result (full server shape), except `repo list` which applies its
 //! client-side `--limit` first.
+//!
+//! A pusher chose a commit's text and a ref's name, so the human output escapes
+//! them (`escape_untrusted`). A diff is printed as it is, except with `--json`,
+//! which escapes every string (`render_json`).
 
 use std::process::Command;
 
 use argh::FromArgs;
 use base64::Engine as _;
 use base64::prelude::BASE64_STANDARD;
+use fuz_sys::text::escape_untrusted;
 use serde_json::{Map, Value, json};
 
 use crate::CliError;
@@ -134,7 +139,7 @@ pub struct LogRepo {
     /// limit to commits touching this path
     #[argh(option)]
     pub path: Option<String>,
-    /// continue after this SHA (pagination)
+    /// continue from the cursor the previous page printed
     #[argh(option)]
     pub cursor: Option<String>,
     /// max commits per page (1-200; the server rejects anything outside)
@@ -509,14 +514,22 @@ async fn cmd_log(args: LogRepo) -> Result<(), CliError> {
         println!("No commits.");
         return Ok(());
     }
-    println!("log of {}", out.ref_name);
+    println!("log of {}", escape_untrusted(&out.ref_name));
     println!();
     for commit in &out.commits {
-        println!("  {}  {}", commit.short_sha, commit.subject);
-        println!("         {} · {}", commit.author_name, commit.author_date);
+        println!(
+            "  {}  {}",
+            commit.short_sha,
+            escape_untrusted(&commit.subject)
+        );
+        println!(
+            "         {} · {}",
+            escape_untrusted(&commit.author_name),
+            commit.author_date
+        );
     }
     if let Some(cursor) = &out.next_cursor {
-        println!("\n--cursor {} for next page", short(cursor, SHORT_HASH_LEN));
+        println!("\n--cursor {cursor} for next page");
     }
     Ok(())
 }
@@ -541,7 +554,9 @@ async fn cmd_show(args: ShowRepo) -> Result<(), CliError> {
     }
     println!(
         "Author:    {} <{}>  {}",
-        c.author_name, c.author_email, c.author_date
+        escape_untrusted(&c.author_name),
+        escape_untrusted(&c.author_email),
+        c.author_date
     );
     if c.committer_name != c.author_name
         || c.committer_email != c.author_email
@@ -549,15 +564,20 @@ async fn cmd_show(args: ShowRepo) -> Result<(), CliError> {
     {
         println!(
             "Committer: {} <{}>  {}",
-            c.committer_name, c.committer_email, c.committer_date
+            escape_untrusted(&c.committer_name),
+            escape_untrusted(&c.committer_email),
+            c.committer_date
         );
     }
     println!();
-    println!("    {}", c.subject);
+    println!("    {}", escape_untrusted(&c.subject));
     if !c.body.is_empty() {
         println!();
         for line in c.body.split('\n') {
-            println!("    {line}");
+            // the CR of a CRLF message is dropped, and tabs stay: neither can hide text here
+            let line = line.strip_suffix('\r').unwrap_or(line);
+            let cells: Vec<String> = line.split('\t').map(escape_untrusted).collect();
+            println!("    {}", cells.join("\t"));
         }
     }
     println!();
@@ -601,8 +621,9 @@ async fn cmd_refs(args: RefsRepo) -> Result<(), CliError> {
             format!("  {date}")
         };
         println!(
-            "  {}  {short_name}{default_chip}{date_part}",
-            short(sha, SHORT_HASH_LEN)
+            "  {}  {}{default_chip}{date_part}",
+            short(sha, SHORT_HASH_LEN),
+            escape_untrusted(short_name)
         );
     };
 

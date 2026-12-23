@@ -56,7 +56,8 @@ Rust-side suites:
   and in the spine suites, with the tables in
   `cross_backend/fuz_forge_id_access_tables.ts`.
 - `crates/fuz_forge/tests/` — the real `fuzf` binary, offline: home
-  resolution, `tool publish`'s key loading, `repo clone`'s flag rules.
+  resolution, `tool publish`'s key loading, `repo clone`'s flag rules, and what
+  `repo log`, `show` and `refs` print of text a pusher chose.
 - `crates/testing_fuz_forge_server/tests/` — `testing_fuzfd_args.rs`, the test
   binary's command line.
 

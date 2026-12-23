@@ -2,6 +2,9 @@
 //! ISO-8601 timestamps (matching the `fuz` Rust CLI idiom). Deliberately
 //! plain: no colorized rendering, no relative-time companions.
 
+use std::fmt::Write as _;
+
+use fuz_sys::text::is_unprintable;
 use serde::Serialize;
 
 /// Missing-value placeholder across detail views.
@@ -72,13 +75,26 @@ pub fn render_kv_block(lines: &[(&str, String)]) {
 }
 
 /// Pretty-print a value as tab-indented JSON to stdout — the `--json`
-/// convention across the CLI.
+/// convention across the CLI. A character that doesn't print is written as its
+/// `\u` escape, so that no string in it drives a terminal.
 pub fn render_json<T: Serialize>(value: &T) -> Result<(), serde_json::Error> {
     let mut buf = Vec::new();
     let formatter = serde_json::ser::PrettyFormatter::with_indent(b"\t");
     let mut ser = serde_json::Serializer::with_formatter(&mut buf, formatter);
     value.serialize(&mut ser)?;
-    println!("{}", String::from_utf8_lossy(&buf));
+    let mut out = String::with_capacity(buf.len());
+    for c in String::from_utf8_lossy(&buf).chars() {
+        // Only a string holds one of these, but for the layout's own line ends and
+        // tabs. JSON has escaped the ASCII controls below U+0020 by now.
+        if is_unprintable(c) && !matches!(c, '\n' | '\t') {
+            for unit in c.encode_utf16(&mut [0; 2]) {
+                let _ = write!(out, "\\u{unit:04x}");
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    println!("{out}");
     Ok(())
 }
 
