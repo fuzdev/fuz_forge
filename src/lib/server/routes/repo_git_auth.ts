@@ -113,7 +113,8 @@ const parse_basic_auth = (
 
 /**
  * Identify the account behind a git request and find its repo. Every `null` must be
- * answered with `git_unauthorized()`.
+ * answered with `git_unauthorized()`. A request with an `Origin` or a `Referer` is refused
+ * too, since git sends neither.
  *
  * The HTTP Basic password is the API token. Any non-empty username will do, since
  * the token already identifies the account. The account needs a global `admin` role grant, to pull
@@ -121,6 +122,8 @@ const parse_basic_auth = (
  *
  * @param slug - `org/repo` as `RepoSlug` accepts it, or `''` for a URL without such a
  *   slug, which is refused before any database work, as the Rust twin refuses it
+ * @mutates `route.pending_effects` - queues the update of the token's last use, once its
+ *   account is found
  */
 export const authenticate_git_request = async (
 	deps: RepoGitAuthDeps,

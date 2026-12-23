@@ -16,18 +16,16 @@
  * ## Refusals
  *
  * An auth failure of any kind is the same 401, so a caller can't tell a repo that doesn't exist
- * from a bad token. Some requests are refused before the handler runs, and none of those answers
- * says anything about a repo: 403 for a `Host` or an `Origin` the app doesn't allow, 400 for a path
- * that doesn't decode, and 415 for a POST with no content type or one that a page could send across
- * origins without a preflight. A database failure is no refusal. It throws, and the pipeline
- * answers 500 or 503.
+ * from a bad token. Some requests are refused before the handler runs, such as one from an
+ * `Origin` the app doesn't allow, and none of those answers says anything about a repo. A
+ * database failure is no refusal. It throws, and the pipeline answers 500 or 503.
  *
  * ## Clone URLs
  *
  * Only `<base>/<org>/<repo>.git/<endpoint>` is served (`docs/forge.md` § Clone-URL
  * grammar). Any other URL never reaches `git http-backend`. Which status it gets isn't
- * held between the backends: a URL no route matches gets the SPA page here, where the Rust
- * server answers 404.
+ * held between the backends: a `GET` that no route matches can get the SPA page here, where
+ * the Rust server answers 404.
  *
  * @module
  */
@@ -68,7 +66,7 @@ export interface RepoGitRoutesDeps extends RepoGitAuthDeps, GitCgiDeps {}
  *
  * The pattern is wider than the slug grammar on purpose. An off-grammar URL that
  * it matches gets the 401 (`resolve_slug`), and one it doesn't match falls through to the
- * SPA fallback.
+ * app's fallback, which can answer a `GET` with the SPA page.
  */
 const SLUG_WITH_GIT_PATTERN = '.+\\.git';
 const GIT_SUFFIX = '.git';
@@ -94,16 +92,12 @@ export const first_service_param = (
 ): Result<{ value: string | undefined }, { error: PercentDecodeError }> =>
 	first_query_param(query_pairs, 'service');
 
-/** Compose the route path for a smart-HTTP endpoint. */
 const git_path = (suffix: string): string => `/:slug_with_git{${SLUG_WITH_GIT_PATTERN}}${suffix}`;
 
-/** The info/refs advertisement route template. */
 export const GIT_INFO_REFS_PATH = git_path('/info/refs');
 
-/** The fetch/clone pack route template. */
 export const GIT_UPLOAD_PACK_PATH = git_path('/git-upload-pack');
 
-/** The push pack route template. */
 export const GIT_RECEIVE_PACK_PATH = git_path('/git-receive-pack');
 
 /**

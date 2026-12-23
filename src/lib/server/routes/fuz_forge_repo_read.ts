@@ -54,7 +54,6 @@ import {
 	type FuzForgeRepoBlobOutput
 } from '../../action_specs.ts';
 
-/** Create the read-only RPC actions for hosted repos. */
 export const create_fuz_forge_repo_read_rpc_actions = (
 	fuz_forge_deps: FuzForgeRoutesDeps
 ): Array<RpcAction> => {

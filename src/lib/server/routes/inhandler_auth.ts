@@ -30,10 +30,7 @@ export interface UnauthorizedOptions {
 	headers?: Record<string, string>;
 }
 
-/**
- * Build the 401 answer, plain text with the fixed body `Unauthorized`. It names no cause,
- * so a caller can't tell an unknown repo from a bad credential.
- */
+/** Build the 401 answer, plain text with the fixed body `Unauthorized`. */
 export const unauthorized = (options: UnauthorizedOptions = {}): RouteRaw =>
 	route_raw({
 		status: 401,

@@ -17,13 +17,11 @@
  *    usually would.
  * 3. The callback's body parses. It is read only once the first two checks pass and the
  *    secret header is present, so a remote caller learns nothing of its schema.
- * 4. The `X-FuzForge-Repo-Secret` header matches the repo's cell, which holds only the
- *    secret's digest. The secret itself is in the repo's hook scripts on disk.
+ * 4. The hash of the `X-FuzForge-Repo-Secret` header is the repo cell's
+ *    `hook_secret_hash`.
  *
- * A refusal by any of these is the same bare 401. Others are refused before the
- * handler runs: 403 for a `Host` the app doesn't allow, 415 for a callback that isn't
- * `application/json`, 413 for a body over the app's cap, and 400 for a malformed
- * `Content-Length` or an `:id` that doesn't decode. A database failure is no refusal.
+ * A refusal by any of these is the same bare 401. Others are refused before the handler
+ * runs, such as a callback that isn't `application/json`. A database failure is no refusal.
  * It throws, and the route pipeline logs it and answers 500 or 503.
  *
  * @module
@@ -82,8 +80,7 @@ export interface RepoInternalRoutesDeps {
 type InternalRequest = Pick<RouteContext, 'request' | 'connection_ip'>;
 
 /**
- * Body of `POST /internal/repo-receive-callback`, which the handler parses itself, after
- * its loopback check.
+ * Body of `POST /internal/repo-receive-callback`.
  *
  * An update's `new` must be a full SHA (`is_full_sha`, which a deleted ref's all-zero id
  * passes), because the default branch's becomes the cell's `head_sha`. The Rust twin checks
@@ -187,10 +184,8 @@ const internal_verify_repo_secret = async (
 
 /**
  * Compute the cell's `data` after a push. `head_sha` changes only when the push updated
- * the default branch, and becomes `null` when it deleted it.
- *
- * Spreads `raw` rather than `narrow`, which would drop the keys `RepoCellData` doesn't
- * name. The Rust twin is `PushFacts::write_into`.
+ * the default branch, and becomes `null` when it deleted it. The Rust twin is
+ * `PushFacts::write_into`.
  */
 const compute_next_cell_data = (
 	prev: { raw: JsonObject; narrow: RepoCellData },
@@ -250,7 +245,7 @@ export const create_repo_internal_route_specs = (
 			auth: { account: 'none', actor: 'none' },
 			description:
 				'Post-receive hook callback: updates cell head_sha/last_pushed_* and broadcasts fuz_forge_repo_updated (in-handler auth, in-handler body validation)',
-			// parsed in the handler as `RepoReceiveCallbackBody`, after the loopback check
+			// parsed in the handler as `RepoReceiveCallbackBody`
 			input: literal(null),
 			output: object({ ok: literal(true) }),
 			// the handler opens its own around the write, so that the broadcast follows the commit

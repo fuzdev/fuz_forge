@@ -98,48 +98,35 @@ import type { FileMetaOutput } from '../../fuz_forge/file_meta.ts';
 /** The code of a file-store miss: no file at the key, or its bytes are gone. */
 export const ERROR_FILE_NOT_FOUND = 'file_not_found';
 
-/** The code of an upload whose body is empty. */
 export const ERROR_EMPTY_BODY = 'empty_body';
 
 /** The code of an upload refused for disk space, before or while streaming. */
 export const ERROR_STORAGE_FULL = 'storage_full';
 
-/** A file-store miss, at 404. */
 export const REST_FILE_NOT_FOUND = rest_error(404, ERROR_FILE_NOT_FOUND, { message: string });
 
-/** An upload with an empty body, at 400. */
 export const REST_EMPTY_BODY = rest_error(400, ERROR_EMPTY_BODY, { message: string });
 
 /**
- * An upload over `max_upload_bytes`, at 413 — fuz_app's `payload_too_large`
- * code, with the cap in `message`. The upload route is outside the generic
- * body cap, so this is the only 413 it answers.
+ * An upload over `max_upload_bytes`. The generic body cap skips the upload route, so it
+ * answers no other 413.
  */
 export const REST_FILE_TOO_LARGE = rest_error(413, ERROR_PAYLOAD_TOO_LARGE, { message: string });
 
-/** An upload the fact-store volume can't hold, at 507. */
 export const REST_STORAGE_FULL = rest_error(507, ERROR_STORAGE_FULL);
 
-/**
- * An upload whose create lost the file's path to concurrent writers twice —
- * the first conflict is retried (module doc §Concurrency) — at 409, the
- * spine's `cell_path_taken` code.
- */
+/** An upload that twice lost its path to a concurrent writer (module doc §Concurrency). */
 export const REST_CELL_PATH_TAKEN = rest_error(409, ERROR_CELL_PATH_TAKEN);
 
-/** The answer to a file-store miss, the body every per-file route shares. */
 const file_not_found = (): RouteFailOf<typeof REST_FILE_NOT_FOUND> =>
 	route_fail(REST_FILE_NOT_FOUND, { message: 'File not found' });
 
-/** The answer to an upload with an empty body. */
 const empty_body = (): RouteFailOf<typeof REST_EMPTY_BODY> =>
 	route_fail(REST_EMPTY_BODY, { message: 'Empty body' });
 
-/** The answer to an upload over `max_upload_bytes`. */
 const file_too_large = (message: string): RouteFailOf<typeof REST_FILE_TOO_LARGE> =>
 	route_fail(REST_FILE_TOO_LARGE, { message });
 
-/** Dependencies for file store routes. */
 export interface FileRoutesDeps {
 	query_deps: QueryDeps;
 	max_upload_bytes: number;
@@ -155,8 +142,7 @@ export interface FileRoutesDeps {
 	disk_root?: string;
 	/**
 	 * Free bytes to keep beyond a declared upload, which is refused with `507 storage_full`
-	 * when `free < declared + margin`. What other uploads have still to write isn't counted,
-	 * so concurrent ones can eat into the margin.
+	 * when `free < declared + margin`.
 	 */
 	free_space_margin_bytes: number;
 	/** Bounds how many uploads stream at once. An upload past the bound waits for its turn. */
@@ -194,8 +180,9 @@ const FILE_KEY_CHARSET = /^[A-Za-z0-9._/-]+$/;
  * `[A-Za-z0-9._/-]`, in segments split by `/` that aren't empty and don't start with `.`.
  * Must agree with the Rust `fuz_storage::validate_forge_key`.
  *
- * A key is only ever part of a cell's path. The bytes are stored by hash, so no file on
- * disk is named by one.
+ * The bytes are stored by hash, so no file on disk is named by a key. The download puts
+ * the key unescaped in a quoted `Content-Disposition` parameter, so the charset must not
+ * admit a quote.
  */
 const is_valid_file_key = (key: string): boolean => {
 	if (key.length === 0 || key.length > 512) return false;
@@ -215,7 +202,7 @@ const is_valid_file_key = (key: string): boolean => {
  */
 const FileKeyParams = object({ filename: string });
 
-/** Create the route specs of the file store. */
+/** Create the route specs of the file store, with paths relative to `/api/fuz_forge/files`. */
 export const create_file_route_specs = (deps: FileRoutesDeps): Array<RouteSpec> => {
 	const {
 		query_deps,
@@ -599,8 +586,7 @@ const infer_content_type = (filename: string): string => {
 
 /**
  * Parse a declared `Content-Length`. `null` when it is absent, as for a chunked upload, or
- * not a run of ASCII digits. An upload without one skips the two early refusals, for size
- * and for space, and is held to the size cap as it streams.
+ * not a run of ASCII digits.
  */
 const parse_content_length = (header: string | null): number | null =>
 	header !== null && /^\d+$/.test(header) ? Number(header) : null;

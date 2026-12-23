@@ -91,20 +91,14 @@ export const REPO_CREATE_SEED_FAILED_MESSAGE = 'repo create failed: seed clone f
 /** The unseeded form of `REPO_CREATE_SEED_FAILED_MESSAGE`. */
 export const REPO_CREATE_ASSEMBLY_FAILED_MESSAGE = 'repo create failed: repo assembly failed';
 
-/** The 503 message for a seeded create that ran past `REPO_ASSEMBLY_TIMEOUT_MS`. */
+/** The 503 message for a seeded create that ran out of time. */
 export const REPO_CREATE_SEED_TIMED_OUT_MESSAGE = 'repo create failed: seed clone timed out';
 /** The unseeded form of `REPO_CREATE_SEED_TIMED_OUT_MESSAGE`. */
 export const REPO_CREATE_ASSEMBLY_TIMED_OUT_MESSAGE = 'repo create failed: repo assembly timed out';
 
-/**
- * The message for a rotation that couldn't read the installed hook scripts, and so changed
- * nothing.
- */
 export const ROTATE_SECRET_UNREADABLE_MESSAGE =
 	'rotate-secret failed; hook scripts unreadable, nothing changed';
-/** The message for a rotation that couldn't write the new scripts and restored the old ones. */
 export const ROTATE_SECRET_REVERTED_MESSAGE = 'rotate-secret failed; reverted to old secret';
-/** The message for a rotation that couldn't write the new scripts nor restore the old ones. */
 export const ROTATE_SECRET_PARTIAL_MESSAGE =
 	'rotate-secret partially applied: hook scripts on disk may not match cell.hook_secret_hash; manual reconciliation required';
 
@@ -186,7 +180,7 @@ const assemble_repo = async (
 	});
 	if (!seed_from) return null;
 	// `fuz_forge_repo_log` answers an empty first page while `head_sha` is null, so without
-	// this a seeded repo would show no commits until its first push or a resync.
+	// this a seeded repo would show no commits until a push to its default branch or a resync.
 	//
 	// `no_such_ref` is no failure: the upstream may have no branch by this name, as when a
 	// `master` upstream seeds a `main` repo.
@@ -206,7 +200,6 @@ const assemble_repo = async (
 	});
 };
 
-/** Create the mutation RPC actions for hosted repos. */
 export const create_fuz_forge_repo_write_rpc_actions = (
 	fuz_forge_deps: FuzForgeRoutesDeps
 ): Array<RpcAction> => {
@@ -369,7 +362,6 @@ export const create_fuz_forge_repo_write_rpc_actions = (
 				const previous_head_sha = data.head_sha;
 				const head_sha = tip.ok ? tip.sha : null;
 				if (head_sha !== previous_head_sha) {
-					// over the raw object, so that keys `RepoCellData` doesn't name survive
 					const next_data: JsonObject = { ...raw_data, head_sha };
 					await query_cell_update(tx_deps, cell.id, { data: next_data });
 				}

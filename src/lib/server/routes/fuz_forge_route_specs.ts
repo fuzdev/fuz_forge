@@ -105,9 +105,7 @@ export const create_fuz_forge_app_route_specs = (
 	// `GET /api/cells/:cell_id/facts/:hash`, for whoever can view the cell, and
 	// `GET /api/facts/:hash`, for admins. Both specs carry their full path.
 	//
-	// Without an `x_accel` option the server streams the bytes itself. Passing one takes a
-	// validated `XAccelConfig`, whose nginx location must be `internal;`, or it would serve
-	// facts past the cell check.
+	// Without an `x_accel` option the server streams the bytes itself.
 	create_serve_cell_fact_route_spec({
 		facts_dir: fuz_forge_deps.facts_dir,
 		log: ctx.deps.log
@@ -177,8 +175,7 @@ export const build_rpc_endpoint_specs = (
 		...create_fuz_forge_mount_actions(ctx, fuz_forge_deps, extra_actions),
 		// The other protocol actions, `heartbeat` and `cancel`, are for the WebSocket alone. A
 		// ping asks the server to call back, which HTTP can't do, so its handler refuses there
-		// with `peer_no_transport`. Without it here, HTTP would answer `method_not_found`. The
-		// WebSocket registers it once (`to_ws_actions`).
+		// with `peer_no_transport`. Without it here, HTTP would answer `method_not_found`.
 		peer_ping_action
 	];
 	return [
@@ -197,9 +194,7 @@ export const build_rpc_endpoint_specs = (
  * broadcast to admins: it has no `should_deliver` check of its own. Each message still
  * passes its action's own auth.
  *
- * @param registry - the registry the broadcast API already holds. `create_app_server` also
- *   adds it to `AppDeps.connection_closer`, so that a revocation closes its sockets, and
- *   to `AppDeps.notification_sender`
+ * @param registry - the registry the broadcast API already holds
  */
 export const build_ws_endpoint_specs = (registry: ConnectionRegistry): Array<WsEndpointSpec> => [
 	{ path: '/api/ws', required_roles: [ROLE_ADMIN], registry }

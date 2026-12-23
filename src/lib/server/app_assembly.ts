@@ -89,12 +89,8 @@ const is_generic_body_cap_path = (path: string): boolean =>
  * `create_app_server` puts on every path, which the forge turns off with
  * `max_body_size: null`.
  *
- * Mount it first, ahead of the origin check and auth, so that an over-cap body from a
- * refused origin answers 413 and not 403, as on the Rust server.
- *
- * The servers differ on a `Content-Length` repeated with the same value. Node's parser
- * refuses it with a 400 before the app sees the request, and the Rust server's parser
- * accepts it as one.
+ * Mount it first, ahead of the origin check and auth, so that a body declared over the cap
+ * from a refused origin answers 413 and not 403, as on the Rust server.
  */
 export const generic_body_cap_middleware = (): MiddlewareSpec => {
 	const body_limit = create_body_limit_middleware(GENERIC_BODY_CAP_BYTES);
@@ -102,10 +98,8 @@ export const generic_body_cap_middleware = (): MiddlewareSpec => {
 		name: 'generic_body_cap',
 		path: '*',
 		errors: [REST_PAYLOAD_TOO_LARGE, REST_INVALID_CONTENT_LENGTH],
-		// the surface's half of `is_generic_body_cap_path`: the file store and the
-		// git routes answer neither error of the cap. The git templates also match
-		// one- and three-segment slugs, which the runtime caps; those are refused
-		// 401 (TS) or 404 (Rust) and never reach git.
+		// The surface's half of `is_generic_body_cap_path`. The git templates also match
+		// slugs of other than two segments, which `handler` does cap.
 		carve_outs: [
 			{
 				path: `${FILE_STORE_PATH_PREFIX}/*`,
@@ -116,16 +110,13 @@ export const generic_body_cap_middleware = (): MiddlewareSpec => {
 				reason: 'git http-backend owns pack limits'
 			}))
 		],
-		// the handler-owned groups (file store, git smart-HTTP) pass straight
-		// through — they stream + cap in-handler
 		handler: (c, next) => (is_generic_body_cap_path(c.req.path) ? body_limit(c, next) : next())
 	};
 };
 
 /**
- * The paths fuz_app's origin check skips. The hook callbacks refuse any `Origin` or
- * `Referer` themselves, along with any peer that isn't loopback and any request without the
- * repo's secret. The Rust stack carves out the same group (`router/compose.rs`).
+ * The paths fuz_app's origin check skips. The Rust stack carves out the same group
+ * (`router/compose.rs`).
  */
 export const FUZ_FORGE_ORIGIN_CARVE_OUTS: ReadonlyArray<MiddlewareCarveOut> = [
 	{
@@ -137,7 +128,6 @@ export const FUZ_FORGE_ORIGIN_CARVE_OUTS: ReadonlyArray<MiddlewareCarveOut> = [
 /** The validated (`ok: true`) branch of `validate_server_env`. */
 type ValidatedServerEnv = Extract<ReturnType<typeof validate_server_env>, { ok: true }>;
 
-/** Resolved, validated configuration the app factory needs before assembly. */
 export interface ServerConfig {
 	env: ServerEnv;
 	keyring: ValidatedServerEnv['keyring'];
@@ -171,10 +161,7 @@ export const resolve_server_config = (runtime: RuntimeDeps): ServerConfig => {
 	console.log('[server] Cookie signing keyring initialized');
 	console.log(`[server] Origin verification enabled: ${allowed_origins.length} pattern(s)`);
 
-	// The bootstrap token path, `~` already expanded by `validate_server_env`.
-	// Conditionally construct `bootstrap` so an unset env var lands on `{mode: 'disabled'}`
-	// — a conscious deployment decision rather than a permanently-403 route
-	// in the surface.
+	// An unset path mounts no bootstrap route, rather than one that always answers 403.
 	const { bootstrap_token_path } = env_config;
 	const bootstrap_options: BootstrapServerOptions = bootstrap_token_path
 		? {
@@ -186,7 +173,6 @@ export const resolve_server_config = (runtime: RuntimeDeps): ServerConfig => {
 	return { env, keyring, allowed_origins, allow_origin_wildcards, bootstrap_options };
 };
 
-/** The WebSocket connection registry and broadcast API. */
 export interface WsMessaging {
 	connection_registry: ConnectionRegistry;
 	broadcast_api: ReturnType<typeof create_backend_actions_api>;
@@ -203,7 +189,6 @@ export const create_ws_messaging = (log: Logger): WsMessaging => {
 	return { connection_registry, broadcast_api };
 };
 
-/** The fact store, its disk root, the upload semaphore, and the sweep stopper. */
 export interface FactStoreBundle {
 	fact_store: PgFactStore;
 	fact_store_path: string;
@@ -235,16 +220,8 @@ export const create_fact_store = async (
 	const fact_store = new PgFactStore({ deps, disk_root: fact_store_path, fs: runtime, log });
 	console.log(`[server] Fact store disk root: ${fact_store_path}`);
 
-	// Bound concurrent streaming uploads (a permit held across `put_stream`) so
-	// excess uploads wait rather than racing to fill the disk — caps aggregate
-	// in-flight temp churn on top of the per-request free-space preflight.
 	const upload_semaphore = new AsyncSemaphore(env.FUZ_FORGE_FILE_STORE_MAX_CONCURRENT_UPLOADS);
 
-	// Reap stale `.tmp/*` orphans left by a hard crash mid-stream — a pass at
-	// boot, then one per interval. Mirrors the Rust `sweep_orphan_temps`.
-	// Best-effort: the loop logs a failed pass at `warn` and retries on the next
-	// interval, so a sweep failure never crashes the server, and its timer is
-	// unref'd, so it never holds the process open.
 	const orphan_sweep = start_periodic(
 		'orphan-temp sweep',
 		FACT_TMP_SWEEP_INTERVAL_MS,
@@ -293,9 +270,7 @@ export type FinalRpcActionsFactory = (
  * What the test mode changes in `create_app_server`, inert in production.
  *
  * Production passes no limiter of its own, so every rate limit is fuz_app's default, which
- * is what keeps them equal to the Rust server's. Passing a tuned limiter would break that
- * with `src/test/server/action_rate_limit_bounds.test.ts` still green, since the test
- * checks fuz_app's defaults and not what is passed.
+ * is what keeps them equal to the Rust server's. Passing a tuned limiter would break that.
  */
 export interface TestingWiring {
 	/** Daemon-token state for `create_app_server` (`undefined` in production). */
@@ -347,7 +322,7 @@ const parse_testing_gate = (runtime: EnvDeps, name: string): boolean => {
  * The mode of the auth rate limiters (login, signup and bootstrap) in test mode:
  * `'enforced'` when `FUZ_LOGIN_RATE_LIMIT_ENABLED` is on, else `'disabled_for_testing'`, so
  * a suite can log in hundreds of times from one host. Twin of
- * `resolve_login_rate_limiter_mode` in the Rust `testing_fuz_forge_server`.
+ * `login_rate_limiter_mode_from_vars` in the Rust `fuz_testing`.
  *
  * @throws Error when the variable isn't a boolean
  */
@@ -394,8 +369,8 @@ const parse_action_rate_limit_max_attempts = (
  * The action rate limiters in test mode. They are all `null` unless
  * `FUZ_ACTION_RATE_LIMIT_ENABLED` is on, and then fuz_app's defaults, with each
  * `max_attempts` replaced by `FUZ_ACTION_RATE_LIMIT_MAX_ATTEMPTS` when that is set. The
- * caller disposes them. Twin of `resolve_action_rate_limits` in the Rust
- * `testing_fuz_forge_server`.
+ * caller disposes them. The Rust `fuz_testing` reads the same variables in
+ * `action_rate_limit_gate_from_vars`.
  *
  * @throws Error on a gate that isn't a boolean, an invalid cap, or a cap without the gate
  */
@@ -432,7 +407,7 @@ export const resolve_testing_action_rate_limiters = (
  * The Rust backend keeps these seams in crates of their own (`testing_fuz_forge_server`,
  * `fuz_testing`), so the shapes aren't meant to match.
  *
- * @throws Error when a limiter gate or the cap doesn't parse
+ * @throws Error when a limiter env var is refused, such as a cap set without its gate
  */
 export const create_testing_wiring = async (
 	testing: ServerTestingOptions | undefined,
@@ -464,12 +439,8 @@ export const create_testing_wiring = async (
 		action_rate_limiters.action_mutation_rate_limiter?.dispose();
 	};
 
-	// The daemon-token file — the `_testing_reset` action gates on the
-	// daemon-token credential, and the cross-process harness reads the
-	// token to authenticate the keeper channel. Its producer is in fuz_app's
-	// `testing/`, behind the dev-env guard, so it is imported lazily here:
-	// only the `testing` branch reaches it, keeping test-only modules off the
-	// production path.
+	// Imported here and not at the top because the module throws on import outside a
+	// development environment.
 	let daemon_token_file: DaemonTokenFile;
 	try {
 		const { create_daemon_token_file } =
@@ -486,8 +457,6 @@ export const create_testing_wiring = async (
 		throw error;
 	}
 
-	// Injected `_testing_*` actions, closing over the backend deps + daemon-token
-	// state.
 	const extra_rpc_actions = testing.extra_rpc_actions_factory(deps, {
 		daemon_token_state: daemon_token_file.state,
 		session_cookie_name: FUZ_FORGE_SESSION_COOKIE_NAME

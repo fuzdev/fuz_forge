@@ -67,8 +67,8 @@ URL. The create's whole on-disk assembly has 25 s; a seed that needs longer
 answers 503 and its partial clone is removed, so create the repo unseeded and push the
 mirror instead. A seeded create resolves the upstream's default-branch tip into
 `head_sha` before it answers, so a mirror browses immediately; an unseeded repo
-has `head_sha: null` until its first push. The rationale for each gate is the
-TSDoc of `src/lib/fuz_forge/repo/seed_from.ts`.
+has `head_sha: null` until a push to its default branch. The rationale for each
+gate is the TSDoc of `src/lib/fuz_forge/repo/seed_from.ts`.
 
 ### seed_from host policy
 
@@ -176,8 +176,8 @@ work and never reaches `git http-backend`. Refused spellings include:
   bytes decode before the check (`%2Egit` serves as `.git`)
 
 The refusal's shape is not contractual: `fuzfd` answers its router 404, while
-the TS reference server, which also mounts the SPA fallback, answers the SPA or
-a generic 401.
+the TS reference server, which also mounts the SPA fallback, answers the SPA, a
+404, or a generic 401.
 
 A percent escape that doesn't decode (`%G0`, a bare `%`, bytes that aren't
 UTF-8) in a URL whose raw path ends `<repo>.git/<endpoint>` is refused before
@@ -258,9 +258,9 @@ The cell's `kind` is `repo` (the write-once column, never in `data`). Its `data`
 }
 ```
 
-Push-derived fields are `null` until the first push, except a seeded repo's
-`head_sha`. The last-push fields are overwritten on every push and
-`seed_completed_at` never is; there is no per-push history (see [Not
+The last-push fields are `null` until the first push, and an unseeded repo's
+`head_sha` until a push to its default branch. No push overwrites
+`seed_completed_at`, and there is no per-push history (see [Not
 built](#not-built)).
 
 Every forge timestamp on the wire — these, the repo DTO's `created_at` /

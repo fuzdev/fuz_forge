@@ -146,7 +146,8 @@ const pipe_request_body = (
 /**
  * Run a request through `git http-backend` and stream back its answer. Answers 503 when
  * `spawn_streaming` isn't wired or git can't start, and 502 when the child closes its
- * stdout without a complete header block or writes too long a one.
+ * stdout without a complete header block or sends more than `CGI_HEAD_MAX_BYTES` without
+ * one.
  *
  * Checks no authority itself: call it after `authenticate_git_request` and
  * `check_repo_capability`. `options.path_info` names the repo that is served.
@@ -182,8 +183,7 @@ export const proxy_to_git_http_backend = async (
 	}
 	const { status, headers } = parse_cgi_head(deps, head_buffer);
 
-	// git's own refusals carry a plain-text message and no `Content-Type`, which a raw
-	// answer with a body must have
+	// git's own refusals name no `Content-Type`, which a raw answer with a body must have
 	headers['content-type'] ??= [CGI_DEFAULT_CONTENT_TYPE];
 
 	if (status >= 400) {
@@ -199,8 +199,7 @@ export const proxy_to_git_http_backend = async (
 };
 
 /**
- * The `Content-Type` of a CGI answer whose header block names none, as in git's own
- * refusals, whose body is a plain-text message. Twin of the Rust
+ * The `Content-Type` of a CGI answer whose header block names none. Twin of the Rust
  * `CGI_DEFAULT_CONTENT_TYPE` (`forge_git/cgi.rs`).
  */
 const CGI_DEFAULT_CONTENT_TYPE = 'text/plain';
@@ -327,7 +326,6 @@ const ROUTE_RAW_REFUSED: ReadonlySet<string> = new Set(ROUTE_RAW_REFUSED_HEADERS
 /** A header value's bytes as axum's `HeaderValue::from_str` admits them: visible ASCII, SP, HTAB. */
 const HEADER_VALUE_BYTES = /^[\t\x20-\x7e]*$/;
 
-/** Whether the `Headers` API accepts the name and value, and the value's bytes are `HEADER_VALUE_BYTES`. */
 const is_representable_header = (name: string, value: string): boolean => {
 	if (!HEADER_VALUE_BYTES.test(value)) return false;
 	try {

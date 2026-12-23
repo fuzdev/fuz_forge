@@ -12,8 +12,7 @@ export const ServerEnv = object({
 	...BaseServerEnv.def,
 	/**
 	 * The largest upload the file store admits. Uploads stream to disk, but this server reads a
-	 * whole file into memory to download it. The file-store routes are exempt from the generic body
-	 * cap (`server/app_assembly.ts`), so this is the only size limit the server puts on them.
+	 * whole file into memory to download it.
 	 */
 	FUZ_FORGE_FILE_STORE_MAX_BYTES: meta(with_default(env_integer({ min: 1 }), 10 * 1024 ** 3), {
 		description: 'Maximum upload size in bytes for the file store (default 10 GiB)'
@@ -31,7 +30,7 @@ export const ServerEnv = object({
 		description:
 			'Free-space headroom in bytes kept beyond a declared upload, else 507 storage_full (default 1 GiB, 0 disables)'
 	}),
-	/** How many uploads may stream to disk at once. The rest wait their turn. */
+	/** Uploads past this many wait their turn. */
 	FUZ_FORGE_FILE_STORE_MAX_CONCURRENT_UPLOADS: meta(with_default(env_integer({ min: 1 }), 4), {
 		description: 'Ceiling on concurrent streaming uploads to the file store (default 4)'
 	}),
