@@ -86,8 +86,8 @@ type InternalRequest = Pick<RouteContext, 'request' | 'connection_ip'>;
  * its loopback check.
  *
  * An update's `new` must be a full SHA (`is_full_sha`, which a deleted ref's all-zero id
- * passes), because it becomes the cell's `head_sha`, which the read RPCs hand to git. The
- * Rust twin checks the same in `updates_are_valid` (`internal_routes.rs`).
+ * passes), because the default branch's becomes the cell's `head_sha`. The Rust twin checks
+ * the same in `updates_are_valid` (`internal_routes.rs`).
  */
 export const RepoReceiveCallbackBody = object({
 	repo_id: pipe(string, min_length(1)),

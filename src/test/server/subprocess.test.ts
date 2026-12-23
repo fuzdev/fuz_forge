@@ -1,7 +1,7 @@
 /**
- * `spawn_collect`'s byte cap and wall-clock limit, over real subprocesses. Twin
- * of the `subprocess.rs` test module. Linux-only where a process's state is read
- * from `/proc`.
+ * `spawn_collect`'s byte cap and wall-clock limit, twin of the `subprocess.rs` test
+ * module, and `spawn_streaming`'s start and pipes, over real subprocesses. Linux-only
+ * where a process's state is read from `/proc`.
  *
  * @module
  */
@@ -18,6 +18,7 @@ import {
 	SpawnTimeoutError,
 	spawn_collect,
 	spawn_collect_within,
+	spawn_streaming,
 	type SpawnCollect
 } from '#lib/server/subprocess.ts';
 
@@ -194,5 +195,25 @@ describe('spawn_collect_within', () => {
 		const { spawn, timeouts } = recording();
 		await spawn_collect_within(spawn, -1)('x', [], { env, timeout_ms: 5000 });
 		assert.deepEqual(timeouts, [0]);
+	});
+});
+
+describe('spawn_streaming', () => {
+	test('a command that cannot start throws, and its late error event is handled', async () => {
+		assert.throws(
+			() => spawn_streaming('fuz_forge_no_such_binary', [], { env }),
+			'fuz_forge_no_such_binary'
+		);
+		// node emits `error` on a later tick, and vitest fails the run if nothing listens
+		await sleep(50);
+	});
+
+	test('pipes stdin through to stdout and settles the status', async () => {
+		const handle = spawn_streaming('cat', [], { env });
+		const writer = handle.stdin.getWriter();
+		await writer.write(new TextEncoder().encode('through'));
+		await writer.close();
+		assert.strictEqual(await new Response(handle.stdout).text(), 'through');
+		assert.deepEqual(await handle.status, { code: 0, success: true });
 	});
 });

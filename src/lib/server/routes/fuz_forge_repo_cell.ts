@@ -72,11 +72,10 @@ export const repo_cell_to_output = (cell: CellRow): FuzForgeRepoOutput | null =>
 };
 
 /**
- * Look a repo's cell up by `id` or `slug`. Checks neither the cell's `kind` nor its
- * `data`.
+ * Look a repo's cell up by `id` or `slug`. Doesn't check its `data`.
  *
- * @throws ThrownJsonrpcError `not_found('repo')` when there is no such cell, or the `id`
- *   is no `RepoId`
+ * @throws ThrownJsonrpcError `not_found('repo')` when there is no such cell of kind
+ *   `repo`, or the `id` is no `RepoId`
  */
 export const lookup_repo_cell = async (
 	query_deps: QueryDeps,
@@ -89,7 +88,8 @@ export const lookup_repo_cell = async (
 	} else if (input.slug !== undefined) {
 		cell = await query_cell_get_by_path(query_deps, repo_cell_path(input.slug));
 	}
-	if (!cell) throw jsonrpc_errors.not_found('repo');
+	// an admin can put a cell of another kind at `repos/<slug>`
+	if (cell?.kind !== 'repo') throw jsonrpc_errors.not_found('repo');
 	return cell;
 };
 

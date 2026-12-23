@@ -78,7 +78,10 @@ const build_cgi_env = (
 	return env;
 };
 
-/** Spawn `git http-backend`, or return the 503 to answer when `spawn_streaming` isn't wired. */
+/**
+ * Spawn `git http-backend`, or return the 503 to answer when `spawn_streaming` isn't wired
+ * or git can't start.
+ */
 const spawn_http_backend = (
 	deps: GitCgiDeps,
 	env: Record<string, string>
@@ -88,7 +91,12 @@ const spawn_http_backend = (
 		deps.log.error('repo_git: spawn_streaming not configured');
 		return plain_text_answer(503, 'Forge subprocess unavailable\n');
 	}
-	return spawn('git', ['http-backend'], { env });
+	try {
+		return spawn('git', ['http-backend'], { env });
+	} catch (err) {
+		deps.log.error(`repo_git: git http-backend spawn failed: ${to_error_message(err)}`);
+		return plain_text_answer(503, 'Forge subprocess unavailable\n');
+	}
 };
 
 /**
@@ -137,8 +145,8 @@ const pipe_request_body = (
 
 /**
  * Run a request through `git http-backend` and stream back its answer. Answers 503 when
- * `spawn_streaming` isn't wired, and 502 when the child ends without a complete header
- * block or writes too long a one.
+ * `spawn_streaming` isn't wired or git can't start, and 502 when the child closes its
+ * stdout without a complete header block or writes too long a one.
  *
  * Checks no authority itself: call it after `authenticate_git_request` and
  * `check_repo_capability`. `options.path_info` names the repo that is served.
@@ -163,6 +171,8 @@ export const proxy_to_git_http_backend = async (
 		head_buffer = parsed.head_buffer;
 		body_stream = parsed.body_stream;
 	} catch (err) {
+		// a child that lives on would hold the wait below, and the request, open
+		handle.kill('SIGTERM');
 		await handle.status.catch(() => undefined);
 		const reason = to_error_message(err);
 		deps.log.error(

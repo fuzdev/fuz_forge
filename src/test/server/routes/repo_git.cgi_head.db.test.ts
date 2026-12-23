@@ -7,6 +7,8 @@
  * `\r\n\r\n` separator, or pumping bytes past the head-size cap — so
  * the route's CGI-head parser exercises its error path and we verify
  * the response is a 502 (not a default-200 with truncated bytes).
+ * A child that lives on past the failure is killed. One case runs the real
+ * `spawn_streaming` with no `git` on `PATH`, for the 503.
  *
  * @module
  */
@@ -17,7 +19,11 @@ import { ROLE_ADMIN } from '@fuzdev/fuz_app/auth/role_schema.ts';
 import type { TestApp } from '@fuzdev/fuz_app/testing/test_app.ts';
 import type { Db } from '@fuzdev/fuz_app/db/db.ts';
 
-import type { SpawnStreaming, SpawnStreamingHandle } from '#lib/server/subprocess.ts';
+import {
+	spawn_streaming,
+	type SpawnStreaming,
+	type SpawnStreamingHandle
+} from '#lib/server/subprocess.ts';
 
 import { basic_header } from '../../cross_backend/git_helpers.ts';
 import { describe_db } from '../../db_fixture.ts';
@@ -58,6 +64,31 @@ const make_fake_handle = (stdout_bytes: Uint8Array): SpawnStreamingHandle => ({
 		/* no-op */
 	}
 });
+
+/**
+ * A handle whose child writes `stdout_bytes`, closes stdout when `closes_stdout`, and
+ * then lives until it is killed. `killed` resolves with the signal.
+ */
+const make_lingering_handle = (
+	stdout_bytes: Uint8Array,
+	closes_stdout: boolean
+): { handle: SpawnStreamingHandle; killed: Promise<string | undefined> } => {
+	const killed = Promise.withResolvers<string | undefined>();
+	return {
+		handle: {
+			...make_fake_handle(new Uint8Array(0)),
+			stdout: new ReadableStream<Uint8Array>({
+				start(controller) {
+					controller.enqueue(stdout_bytes);
+					if (closes_stdout) controller.close();
+				}
+			}),
+			status: killed.promise.then(() => ({ code: 128, success: false })),
+			kill: (signal) => killed.resolve(signal)
+		},
+		killed: killed.promise
+	};
+};
 
 const build_test_app = (get_db: () => Db, spawn_streaming: SpawnStreaming): Promise<TestApp> =>
 	create_fuz_forge_test_app(get_db, {
@@ -114,6 +145,48 @@ describe_db('repo_git CGI head error paths', (get_db) => {
 				Authorization: basic_header(admin.account.username, admin.api_token)
 			});
 			assert.strictEqual(res.status, 502);
+		});
+
+		test.each([
+			['overruns the head cap', new Uint8Array(128 * 1024).fill(0x41), false, 'CGI head exceeded'],
+			[
+				'closes stdout without a separator',
+				new TextEncoder().encode('Status: 200 OK\n'),
+				true,
+				'CGI head missing separator'
+			]
+		] as const)(
+			'a child that %s and lives on is killed, and the request answers 502',
+			async (_label, stdout_bytes, closes_stdout, reason) => {
+				expect_logged_error(`repo_git: git http-backend CGI head parse failed (${reason}`);
+				const { handle, killed } = make_lingering_handle(stdout_bytes, closes_stdout);
+				const test_app = await build_test_app(get_db, () => handle);
+				const admin = await test_app.create_account({ roles: [ROLE_ADMIN] });
+				await seed_repo_cell(get_db());
+
+				const res = await advertise(test_app, SLUG, 'git-upload-pack', {
+					Authorization: basic_header(admin.account.username, admin.api_token)
+				});
+				assert.strictEqual(res.status, 502);
+				assert.strictEqual(await killed, 'SIGTERM');
+			}
+		);
+
+		test('503 when git cannot start', async () => {
+			// the real spawn, with a `PATH` that holds no `git`; twin of the Rust
+			// `spawn_http_backend`'s answer
+			expect_logged_error('repo_git: git http-backend spawn failed');
+			const spawn_without_git: SpawnStreaming = (cmd, args, options) =>
+				spawn_streaming(cmd, args, { ...options, env: { ...options.env, PATH: '/nonexistent' } });
+			const test_app = await build_test_app(get_db, spawn_without_git);
+			const admin = await test_app.create_account({ roles: [ROLE_ADMIN] });
+			await seed_repo_cell(get_db());
+
+			const res = await advertise(test_app, SLUG, 'git-upload-pack', {
+				Authorization: basic_header(admin.account.username, admin.api_token)
+			});
+			assert.strictEqual(res.status, 503);
+			assert.strictEqual(await res.text(), 'Forge subprocess unavailable\n');
 		});
 
 		test('happy path: separator present yields the parsed status', async () => {

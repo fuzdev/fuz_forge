@@ -40,7 +40,8 @@ const seed_malformed_repo_cell = async (
 	const deps = { db: get_db() };
 	const cell = await query_cell_create(deps, {
 		path: repo_cell_path(slug),
-		data: { not: 'a valid RepoCellData shape' }
+		data: { not: 'a valid RepoCellData shape' },
+		kind: 'repo'
 	});
 	return cell.id;
 };
@@ -187,6 +188,28 @@ describe_db('fuz_forge_repo_list / fuz_forge_repo_get', (get_db) => {
 			});
 			assert.isFalse(res.ok);
 			assert.include(res.error.message.toLowerCase(), 'repo');
+		});
+
+		test('returns 404 for a cell of another kind at a repo path, by id and by slug', async () => {
+			const cell = await query_cell_create(
+				{ db: get_db() },
+				{
+					path: repo_cell_path('fuzdev/fuz_app'),
+					data: create_repo_cell_data(),
+					kind: 'collection'
+				}
+			);
+			for (const params of [{ id: cell.id }, { slug: 'fuzdev/fuz_app' }]) {
+				const res = await rpc_call({
+					app: test_app.app,
+					path: '/api/rpc',
+					method: 'fuz_forge_repo_get',
+					params,
+					headers: admin.create_session_headers()
+				});
+				assert.isFalse(res.ok, JSON.stringify(params));
+				assert.include(res.error.message.toLowerCase(), 'repo');
+			}
 		});
 
 		test('looks up by slug when slug is provided', async () => {

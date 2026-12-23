@@ -75,9 +75,12 @@ const build_test_app = (
 		max_upload_bytes?: number;
 		/** Set, `put_stream` reads the body's first chunk and throws this, as a store failing mid-stream. */
 		put_stream_error?: () => Error;
+		/** `null` leaves out fuz_app's generic body cap, as the forge's own assembly does. */
+		max_body_size?: null;
 	}
 ): Promise<TestApp> =>
 	create_fuz_forge_test_app(get_db, {
+		...(options?.max_body_size === null && { app_options: { max_body_size: null } }),
 		route_deps: ({ deps: { db } }) => {
 			const fact_store = new PgFactStore({
 				deps: { db },
@@ -147,6 +150,30 @@ describe_db('files routes (cell-primary)', (get_db) => {
 			const res = await upload_file(test_app, admin, 'room.txt', bytes);
 			assert.strictEqual(res.status, 200);
 		});
+
+		// Twin of the Rust spine's `read_content_length`, a run of ASCII digits. Node's parser
+		// refuses these before a handler sees them, so the request is made in process.
+		test.each(['', '1e9', '0x7fffffff'])(
+			'a Content-Length of %j declares no length, so neither early refusal applies',
+			async (content_length) => {
+				// as a declared 0, `''` would be refused for space, and the others for size
+				const test_app = await build_test_app(get_db, {
+					max_upload_bytes: 1024,
+					free_space_margin_bytes: Number.MAX_SAFE_INTEGER,
+					max_body_size: null
+				});
+				const admin = await test_app.create_account({ roles: [ROLE_ADMIN] });
+				const res = await test_app.app.request('/api/fuz_forge/files/undeclared.bin', {
+					method: 'POST',
+					headers: admin.create_session_headers({
+						'Content-Type': 'application/octet-stream',
+						'Content-Length': content_length
+					}),
+					body: new Uint8Array([1, 2, 3])
+				});
+				assert.strictEqual(res.status, 200, await res.clone().text());
+			}
+		);
 
 		// A refusal before the body is read to its end closes the connection: on
 		// `@hono/node-server` a keep-alive answer is dropped once the adapter's

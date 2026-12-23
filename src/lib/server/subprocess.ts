@@ -45,8 +45,8 @@ export interface SpawnStreamingOptions {
 }
 
 /**
- * Starts a subprocess with all three of its streams piped, and no time limit.
- * `spawn_streaming` implements it.
+ * Starts a subprocess with all three of its streams piped, and no time limit. Throws when
+ * `cmd` can't start. `spawn_streaming` implements it.
  */
 export type SpawnStreaming = (
 	cmd: string,
@@ -290,6 +290,15 @@ export const spawn_streaming: SpawnStreaming = (cmd, args, options) => {
 		env: options.env,
 		stdio: ['pipe', 'pipe', 'pipe']
 	});
+
+	// A spawn that fails for a reason the message names leaves `pid` unset and emits `error`
+	// on a later tick, which ends the process when nothing listens. Any other throws above.
+	proc.on('error', () => undefined);
+	if (proc.pid === undefined) {
+		throw new Error(
+			`can't start ${cmd}: not found, not executable, or out of processes or file descriptors`
+		);
+	}
 
 	const status: Promise<{ code: number; success: boolean }> = new Promise((resolve) => {
 		proc.on('exit', (code, signal) => {

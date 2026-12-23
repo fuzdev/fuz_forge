@@ -599,14 +599,11 @@ const infer_content_type = (filename: string): string => {
 
 /**
  * Parse a declared `Content-Length`. `null` when it is absent, as for a chunked upload, or
- * not a non-negative integer. An upload without one skips the two early refusals, for size
+ * not a run of ASCII digits. An upload without one skips the two early refusals, for size
  * and for space, and is held to the size cap as it streams.
  */
-const parse_content_length = (header: string | null): number | null => {
-	if (header === null) return null;
-	const n = Number(header);
-	return Number.isInteger(n) && n >= 0 ? n : null;
-};
+const parse_content_length = (header: string | null): number | null =>
+	header !== null && /^\d+$/.test(header) ? Number(header) : null;
 
 /**
  * Whether the disk has room for a declared upload and the margin. Also `true` when that

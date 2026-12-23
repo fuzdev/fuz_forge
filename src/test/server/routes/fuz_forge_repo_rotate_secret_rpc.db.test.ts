@@ -32,11 +32,12 @@
 import { assert, test, beforeEach } from 'vitest';
 import { expect_logged_error } from '@fuzdev/fuz_app/testing/logged_errors.ts';
 import { ROLE_ADMIN } from '@fuzdev/fuz_app/auth/role_schema.ts';
+import { query_cell_create } from '@fuzdev/fuz_app/db/cell_queries.ts';
 import { rpc_call } from '@fuzdev/fuz_app/testing/rpc_helpers.ts';
 import type { TestApp, TestAccount } from '@fuzdev/fuz_app/testing/test_app.ts';
 
 import { HOOK_WRITE_TIMEOUT_MS } from '#lib/fuz_forge/repo/storage.ts';
-import { type RepoCellData } from '#lib/fuz_forge/repo/plan_repo.ts';
+import { repo_cell_path, type RepoCellData } from '#lib/fuz_forge/repo/plan_repo.ts';
 import { create_mock_runtime, type MockRuntime } from '@fuzdev/fuz_app/runtime/mock.ts';
 import { hash_hook_secret } from '#lib/server/routes/fuz_forge_repo_cell.ts';
 
@@ -198,6 +199,27 @@ describe_db('fuz_forge_repo_rotate_secret', (get_db) => {
 		// keys outside the legacy one survive the write-back
 		assert.strictEqual(after.slug, SAMPLE_DATA().slug);
 		assert.strictEqual(after.default_branch, SAMPLE_DATA().default_branch);
+	});
+
+	test('returns 404 for a cell of another kind, writing no hooks', async () => {
+		const { id } = await query_cell_create(
+			{ db: get_db() },
+			{ path: repo_cell_path('fuzdev/fuz_app'), data: SAMPLE_DATA(), kind: 'collection' }
+		);
+		const res = await rpc_call({
+			app: test_app.app,
+			path: '/api/rpc',
+			method: 'fuz_forge_repo_rotate_secret',
+			params: { id },
+			headers: admin.create_session_headers()
+		});
+		assert.isFalse(res.ok);
+		assert.include(res.error.message.toLowerCase(), 'repo');
+		assert.strictEqual(runtime.mock_fs.size, 0);
+		assert.strictEqual(
+			(await read_repo_cell_data(get_db(), id))?.hook_secret_hash,
+			hash_hook_secret(OLD_SECRET)
+		);
 	});
 
 	test('refuses before any write when the installed hooks cannot be read', async () => {

@@ -32,11 +32,13 @@ export const load_env = (runtime: Pick<RuntimeDeps, 'env_get'>): ServerEnv => {
 				console.error('Options:');
 				console.error('  npm run dev:server                Load .env.development');
 				console.error('  server_main.ts --env_file <path>  Load from an env file');
-				console.error('  Export vars directly              NODE_ENV=... FUZ_ALLOWED_ORIGINS=...');
+				console.error('  Export vars directly              each required variable below');
 				console.error('');
 				console.error('Required variables:');
-				console.error('  NODE_ENV             development | production');
-				console.error('  FUZ_ALLOWED_ORIGINS  e.g., http://localhost:5173');
+				console.error('  NODE_ENV                development | production');
+				console.error('  DATABASE_URL            e.g., postgres://localhost/fuz_forge_dev');
+				console.error('  SECRET_FUZ_COOKIE_KEYS  generate with: openssl rand -hex 32');
+				console.error('  FUZ_ALLOWED_ORIGINS     e.g., http://localhost:5173');
 			} else {
 				log_env_validation_error(e, 'fuz_forge daemon');
 			}
