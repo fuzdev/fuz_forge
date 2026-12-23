@@ -3,22 +3,15 @@
 	"source_ts": "src/lib/server/git/parse.ts",
 	"source_rust": "crates/fuz_forge_server/src/forge_git/parse.rs",
 	"counts": {
-		"no_such_ref": 5,
+		"no_such_ref": 4,
 		"no_such_path": 5,
 		"invalid_pattern": 4,
-		"invalid_pattern_collisions": 5,
+		"invalid_pattern_collisions": 3,
 		"neither": 3,
 		"anchor": 1
 	},
 	"tables": {
 		"no_such_ref": [
-			{
-				"stderr": "fatal: ambiguous argument 'nosuchref': unknown revision or path not in the working tree.",
-				"ref_miss": true,
-				"path_miss": false,
-				"bad_pattern": false,
-				"note": "`git rev-parse <ref>` (the tree reader's resolve): no `--verify` and no `--`, so git reports the rev-vs-pathspec ambiguity"
-			},
 			{
 				"stderr": "fatal: bad revision 'no-such-branch'",
 				"ref_miss": true,
@@ -33,11 +26,11 @@
 				"bad_pattern": false
 			},
 			{
-				"stderr": "fatal: Needed a single revision",
+				"stderr": "fatal: 'refs/heads/nosuchref' - not a valid ref",
 				"ref_miss": true,
 				"path_miss": false,
 				"bad_pattern": false,
-				"note": "`git rev-parse --verify refs/heads/<absent>`: `--verify` reports the arity failure and never names the rev; emitted for an empty repo, a never-pushed default branch, and a deleted branch alike"
+				"note": "`git show-ref --verify --hash refs/heads/<absent>`: the same for an empty repo, a never-pushed default branch, and a deleted branch"
 			},
 			{
 				"stderr": "fatal: your current branch 'main' does not have any commits yet",
@@ -117,19 +110,7 @@
 				"bad_pattern": true
 			},
 			{
-				"stderr": "fatal: header, 'unknown revision [': Invalid regular expression",
-				"ref_miss": true,
-				"path_miss": false,
-				"bad_pattern": true
-			},
-			{
-				"stderr": "fatal: header, 'ambiguous argument [': Invalid regular expression",
-				"ref_miss": true,
-				"path_miss": false,
-				"bad_pattern": true
-			},
-			{
-				"stderr": "fatal: header, 'Needed a single revision [': Invalid regular expression",
+				"stderr": "fatal: header, 'not a valid ref [': Invalid regular expression",
 				"ref_miss": true,
 				"path_miss": false,
 				"bad_pattern": true

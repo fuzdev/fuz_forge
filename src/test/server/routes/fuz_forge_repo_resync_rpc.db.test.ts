@@ -1,7 +1,7 @@
 /**
  * Handler-level tests for `fuz_forge_repo_resync`.
  *
- * Stubs `spawn_collect` to simulate `git rev-parse --verify
+ * Stubs `spawn_collect` to simulate `git show-ref --verify --hash
  * refs/heads/<default_branch>` and asserts the resync handler's three
  * branches:
  *
@@ -13,7 +13,7 @@
  *     `{previous_head_sha: <prior>, head_sha: null}` and the cell is
  *     updated to null.
  *   - transient subprocess failure → cell is left untouched and the
- *     handler throws `service_unavailable`, so a flaky `git rev-parse`
+ *     handler throws `service_unavailable`, so a flaky `git show-ref`
  *     never overwrites a known-good SHA.
  *
  * Surface auth + the schema shape are covered by the standard RPC
@@ -51,14 +51,23 @@ describe_db('fuz_forge_repo_resync', (get_db) => {
 	let admin: TestAccount;
 	let fake_calls: Array<SpawnCall>;
 	let fake_response: (call: SpawnCall) => SpawnResponse;
+	/** The time limit of each run. */
+	let timeouts: Array<number>;
 
 	beforeEach(async () => {
 		fake_response = () => ({ stdout: '', code: 0 });
+		timeouts = [];
 		const fake = create_fake_spawn_collect((call) => fake_response(call));
 		fake_calls = fake.calls;
 
 		test_app = await create_fuz_forge_admin_test_app(get_db, {
-			rpc_deps: { runtime: create_mock_runtime(), spawn_collect: fake.spawn_collect }
+			rpc_deps: {
+				runtime: create_mock_runtime(),
+				spawn_collect: (cmd, args, options) => {
+					timeouts.push(options.timeout_ms);
+					return fake.spawn_collect(cmd, args, options);
+				}
+			}
 		});
 	});
 
@@ -82,10 +91,10 @@ describe_db('fuz_forge_repo_resync', (get_db) => {
 		assert.isTrue(res.ok);
 		assert.deepStrictEqual(res.result, { previous_head_sha: SHA_OLD, head_sha: SHA_NEW });
 
-		// Argv shape: `git -C <path> rev-parse --verify refs/heads/main`.
+		// Argv shape: `git -C <path> show-ref --verify --hash refs/heads/main`.
 		assert.strictEqual(fake_calls.length, 1);
 		const args = fake_calls[0]!.args;
-		assert.include(args, 'rev-parse');
+		assert.include(args, 'show-ref');
 		assert.include(args, '--verify');
 		assert.include(args, 'refs/heads/main');
 
@@ -93,6 +102,22 @@ describe_db('fuz_forge_repo_resync', (get_db) => {
 		assert.strictEqual(after?.head_sha, SHA_NEW);
 		// hook_secret_hash stays put — resync only touches head_sha.
 		assert.strictEqual(after?.hook_secret_hash, 'secret-must-not-leak');
+	});
+
+	test('gives git less time than a push waits for its callback', async () => {
+		const id = await seed_repo_cell(get_db(), create_pushed_repo_cell_data());
+		fake_response = () => ({ stdout: `${SHA_NEW}\n`, code: 0 });
+		const res = await rpc_call({
+			app: test_app.app,
+			path: '/api/rpc',
+			method: 'fuz_forge_repo_resync',
+			params: { id },
+			headers: admin.create_session_headers()
+		});
+		assert.isTrue(res.ok);
+		assert.lengthOf(timeouts, 1);
+		// 5 s in the hook, less the second a killed run may take to be gone
+		assert.isBelow(timeouts[0]!, 4000);
 	});
 
 	test('skips the cell write when head_sha is unchanged', async () => {
@@ -123,7 +148,7 @@ describe_db('fuz_forge_repo_resync', (get_db) => {
 		const id = await seed_repo_cell(get_db(), create_pushed_repo_cell_data({ head_sha: SHA_OLD }));
 		fake_response = () => ({
 			stdout: '',
-			stderr: "fatal: ambiguous argument 'refs/heads/main': unknown revision\n",
+			stderr: "fatal: 'refs/heads/main' - not a valid ref\n",
 			code: 128
 		});
 

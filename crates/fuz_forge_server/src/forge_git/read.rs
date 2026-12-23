@@ -1,9 +1,9 @@
 //! Git subprocess read layer.
 //!
 //! Port of `src/lib/server/git/read.ts`: the `git log` / `git show` /
-//! `for-each-ref` / `ls-tree` / `cat-file` / `rev-parse` runners over the
-//! locked-down [`git_env`], each with its own byte cap and error mapping,
-//! plus the blob body union ([`BlobBody`] + [`blob_response`]) and the
+//! `for-each-ref` / `ls-tree` / `cat-file` / `rev-parse` / `show-ref` runners
+//! over the locked-down [`git_env`], each with its own byte cap and error
+//! mapping, plus the blob body union ([`BlobBody`] + [`blob_response`]) and the
 //! text/binary sniff. Parsing of the captured stdout is delegated to
 //! [`super::parse`]; this module owns the process spawn + I/O.
 //!
@@ -218,26 +218,26 @@ fn git_unavailable(label: &str, message: &str, fail: &GitFail) -> JsonrpcError {
 #[derive(Debug)]
 enum ResolveFail {
     /// git exited non-zero with its no-such-ref vocabulary
-    /// ([`is_no_such_ref_stderr`]): absent branch, empty repo, GC'd rev.
+    /// ([`is_no_such_ref_stderr`]), or exited 0 and printed nothing, as
+    /// `--revs-only` has it: absent branch, empty repo, GC'd rev.
     NoSuchRef,
     /// A spawn failure, a cap overflow, a timeout, or a non-zero exit whose stderr git's
     /// no-such-ref vocabulary doesn't cover.
     ReadFailed(GitFail),
-    /// `rev-parse` exited 0 but stdout wasn't a full SHA-1.
+    /// git exited 0 but stdout wasn't a full SHA-1.
     NonSha,
 }
 
-/// Resolve a rev to a full object SHA via `git rev-parse`, mapping the outcome
-/// to the [`ResolveFail`] split shared by [`read_default_branch_tip`] and
-/// [`read_tree`]. Twin of `read.ts:resolve_sha`. ([`read_blob`] resolves
-/// its own rev inline — it needs the extra ref-vs-path disambiguation probe.)
+/// Run a git command that prints one SHA and read it, mapping the outcome to the
+/// [`ResolveFail`] split shared by [`read_default_branch_tip`] and
+/// [`resolve_ref`]. Twin of `read.ts:resolve_sha`.
 async fn resolve_sha(
     git_path: &str,
     repo_path: &std::path::Path,
-    rev_args: Vec<String>,
+    args: Vec<String>,
     timeout: std::time::Duration,
 ) -> Result<String, ResolveFail> {
-    let stdout = match git_run_within(git_path, repo_path, rev_args, 4096, timeout).await {
+    let stdout = match git_run_within(git_path, repo_path, args, 4096, timeout).await {
         Ok(stdout) => stdout,
         Err(GitFail::Nonzero { ref stderr, .. }) if is_no_such_ref_stderr(stderr) => {
             return Err(ResolveFail::NoSuchRef);
@@ -245,10 +245,77 @@ async fn resolve_sha(
         Err(fail) => return Err(ResolveFail::ReadFailed(fail)),
     };
     let sha = String::from_utf8_lossy(&stdout).trim().to_owned();
-    if is_full_sha(&sha) {
+    if sha.is_empty() {
+        Err(ResolveFail::NoSuchRef)
+    } else if is_full_sha(&sha) {
         Ok(sha)
     } else {
         Err(ResolveFail::NonSha)
+    }
+}
+
+/// Read the SHA of `HEAD` or of a ref by its full name, and find no other ref for
+/// it. `git rev-parse` would take the tag `refs/tags/refs/heads/main` for a
+/// missing `refs/heads/main`. Twin of `read.ts:resolve_full_ref`.
+async fn resolve_full_ref(
+    git_path: &str,
+    repo_path: &std::path::Path,
+    ref_: &str,
+    timeout: std::time::Duration,
+) -> Result<String, ResolveFail> {
+    let args: Vec<String> = vec![
+        "show-ref".into(),
+        "--verify".into(),
+        "--hash".into(),
+        ref_.to_owned(),
+    ];
+    resolve_sha(git_path, repo_path, args, timeout).await
+}
+
+/// Resolve the `ref` of a request to a SHA, `Ok(None)` when the repo has no such
+/// ref. A name that a branch and a tag share is the branch, where git would take
+/// the tag. `HEAD` and a name under `refs/` are that ref alone. Git reads what is
+/// left: a full sha, of 40 or 64 digits, and a name that is no branch or tag.
+/// Check [`is_safe_ref_name`] first. `label` and `message` are the log line and
+/// the 503 of a failed read. Twin of `read.ts:resolve_ref`.
+async fn resolve_ref(
+    git_path: &str,
+    repo_path: &std::path::Path,
+    ref_: &str,
+    label: &str,
+    message: &str,
+) -> Result<Option<String>, JsonrpcError> {
+    let exact =
+        async |full: &str| resolve_full_ref(git_path, repo_path, full, GIT_READ_TIMEOUT).await;
+    let by_git = async || {
+        let args: Vec<String> = vec![
+            "rev-parse".into(),
+            "--revs-only".into(),
+            "--default".into(),
+            ref_.to_owned(),
+        ];
+        resolve_sha(git_path, repo_path, args, GIT_READ_TIMEOUT).await
+    };
+    let is_sha = matches!(ref_.len(), 40 | 64) && ref_.bytes().all(|b| b.is_ascii_hexdigit());
+    let resolved = if ref_ == "HEAD" || ref_.starts_with("refs/") {
+        exact(ref_).await
+    } else if is_sha {
+        by_git().await
+    } else {
+        let mut named = exact(&format!("refs/heads/{ref_}")).await;
+        if matches!(named, Err(ResolveFail::NoSuchRef)) {
+            named = exact(&format!("refs/tags/{ref_}")).await;
+        }
+        match named {
+            Err(ResolveFail::NoSuchRef) => by_git().await,
+            named => named,
+        }
+    };
+    match resolved {
+        Ok(sha) => Ok(Some(sha)),
+        Err(ResolveFail::NoSuchRef) => Ok(None),
+        Err(ResolveFail::ReadFailed(fail)) => Err(git_unavailable(label, message, &fail)),
+        Err(ResolveFail::NonSha) => Err(service_unavailable(message)),
     }
 }
 
@@ -265,12 +332,8 @@ pub struct LogFilters<'a> {
     pub path: Option<&'a str>,
 }
 
-/// Run `git log` against `repo_path` and parse the records. Fields are
-/// NUL-separated and records RS-terminated ([`LOG_RECORD_FORMAT`] plus the
-/// `%x1e` this argv appends): `sha`, `short_sha`, `subject`, `author_name`,
-/// `author_email`, `author_date`, `parents` (space-separated parent SHAs).
-/// Tab/newline-safe —
-/// subjects can contain tabs, which a `\t`-delimited format could not carry.
+/// Run `git log` against `repo_path` and parse the records, in
+/// [`LOG_RECORD_FORMAT`].
 ///
 /// `filters` add `--author` / `--since` before the rev and the path
 /// pathspec after the `--` separator, mirroring `read.ts:read_log`'s argv
@@ -302,15 +365,32 @@ pub async fn read_log(
     {
         return Ok(Vec::new());
     }
-    let rev = cursor.map_or_else(|| ref_.to_owned(), |c| format!("{c}^"));
+    let rev = if let Some(c) = cursor {
+        format!("{c}^")
+    } else {
+        let tip = resolve_ref(
+            git_path,
+            repo_path,
+            ref_,
+            "fuz_forge_repo_log: resolve",
+            "failed to read repo history",
+        )
+        .await?;
+        // an empty repo or a branch never pushed is an empty page
+        let Some(sha) = tip else {
+            return Ok(Vec::new());
+        };
+        sha
+    };
     let mut args: Vec<String> = vec![
         "log".into(),
+        "-z".into(),
         // `--author` matches the names a `.mailmap` on the default branch gives by
         // default, while the format prints the ones the commits record.
         "--no-mailmap".into(),
         "-n".into(),
         limit.to_string(),
-        format!("--format={LOG_RECORD_FORMAT}%x1e"),
+        format!("--format={LOG_RECORD_FORMAT}"),
     ];
     if let Some(author) = filters.author
         && !author.is_empty()
@@ -368,15 +448,11 @@ pub async fn read_log(
     Ok(parse_log_records(&String::from_utf8_lossy(&stdout)))
 }
 
-/// Read the default-branch tip from disk via `git rev-parse --verify`. `Ok(Some)`
+/// Read the default-branch tip from disk via `git show-ref --verify`. `Ok(Some)`
 /// is the tip SHA, `Ok(None)` is `no_such_ref` (empty repo / branch never
 /// pushed / branch deleted), and `Err` is a transient subprocess failure
 /// (mapped to 503 so a known-good `head_sha` isn't clobbered). Mirrors
 /// `read.ts:read_default_branch_tip`.
-///
-/// `--verify` on an absent `refs/heads/<b>` prints `Needed a single revision`,
-/// not the `bad revision` the log reader sees — see
-/// [`is_no_such_ref_stderr`]'s per-argv table.
 pub async fn read_default_branch_tip(
     git_path: &str,
     repo_path: &std::path::Path,
@@ -386,13 +462,9 @@ pub async fn read_default_branch_tip(
     if !is_safe_ref_name(default_branch) {
         return Ok(None);
     }
-    let args: Vec<String> = vec![
-        "rev-parse".into(),
-        "--verify".into(),
-        format!("refs/heads/{default_branch}"),
-    ];
+    let ref_ = format!("refs/heads/{default_branch}");
     let message = "failed to read default-branch tip";
-    match resolve_sha(git_path, repo_path, args, timeout).await {
+    match resolve_full_ref(git_path, repo_path, &ref_, timeout).await {
         Ok(sha) => Ok(Some(sha)),
         Err(ResolveFail::NoSuchRef) => Ok(None),
         Err(ResolveFail::ReadFailed(fail)) => Err(TipReadError {
@@ -533,7 +605,7 @@ pub async fn read_refs(
     Ok(parse_ref_records(&stdout))
 }
 
-/// Resolve `ref` to a SHA, then `git ls-tree -l <sha>:<path>`.
+/// Resolve `ref` with [`resolve_ref`], then `git ls-tree -l <sha>:<path>`.
 ///
 /// The argv guards live here rather than in the handler (mirroring
 /// `read.ts:read_tree`): the fn that builds the argv owns the validation, so
@@ -550,33 +622,19 @@ pub async fn read_tree(
     if !is_safe_path(path) {
         return Err(not_found("path", None));
     }
-    // `rev-parse <ref>` with no `--verify` and no `--`, so an absent ref comes
-    // back as `ambiguous argument … unknown revision` (not the `bad revision`
-    // the log reader sees, nor the `Needed a single revision` the
-    // default-branch tip sees) — see [`is_no_such_ref_stderr`].
-    let resolved_sha = match resolve_sha(
+    // One message for every non-ok read in this fn, matching the TS twin:
+    // `read.ts:read_tree`'s resolve failure falls through to the handler's
+    // single `'failed to read tree'` 503, which never names the rev-parse
+    // sub-step.
+    let resolved_sha = resolve_ref(
         git_path,
         repo_path,
-        vec!["rev-parse".into(), ref_.to_owned()],
-        GIT_READ_TIMEOUT,
+        ref_,
+        "fuz_forge_repo_tree: rev-parse",
+        "failed to read tree",
     )
-    .await
-    {
-        Ok(sha) => sha,
-        Err(ResolveFail::NoSuchRef) => return Err(not_found("ref", None)),
-        Err(ResolveFail::ReadFailed(fail)) => {
-            // One message for every non-ok read in this fn, matching the TS
-            // twin: `read.ts:read_tree`'s resolve failure falls through to the
-            // handler's single `'failed to read tree'` 503, which never names
-            // the rev-parse sub-step.
-            return Err(git_unavailable(
-                "fuz_forge_repo_tree: rev-parse",
-                "failed to read tree",
-                &fail,
-            ));
-        }
-        Err(ResolveFail::NonSha) => return Err(service_unavailable("failed to read tree")),
-    };
+    .await?
+    .ok_or_else(|| not_found("ref", None))?;
     let args: Vec<String> = vec![
         "ls-tree".into(),
         "-l".into(),
@@ -615,7 +673,8 @@ fn looks_binary(bytes: &[u8]) -> bool {
     bytes.iter().take(BLOB_BINARY_SNIFF_BYTES).any(|&b| b == 0)
 }
 
-/// Resolve `<ref>:<path>` to a blob SHA, read its size, then its body (capped).
+/// Resolve `ref` with [`resolve_ref`] and the path under it to a blob SHA, read
+/// its size, then its body (capped).
 ///
 /// Argv guards live here, not in the handler — the twin of
 /// `read.ts:read_blob`, which rejects an unsafe ref, an unsafe path, and the
@@ -636,23 +695,32 @@ pub async fn read_blob(
         return Err(not_found("path", None));
     }
     // --- resolve to object SHA ---
-    // `<ref>:<path>` names the object directly via `git rev-parse`; do NOT
+    let at = resolve_ref(
+        git_path,
+        repo_path,
+        ref_,
+        "fuz_forge_repo_blob: rev-parse",
+        "failed to read blob",
+    )
+    .await?
+    .ok_or_else(|| not_found("ref", None))?;
+    // `<sha>:<path>` names the object directly via `git rev-parse`; do NOT
     // append a `^{blob}` peel suffix — git 2.47.x parses the trailing
     // `^{blob}` as part of the *path* (`<path>^{blob}`), turning a valid
     // blob into a 404 path-not-found. The object's type is asserted
     // separately below via `cat-file -t` so a tree (directory) path still
     // maps to `not_a_blob`.
-    let resolve_spec = format!("{ref_}:{path}");
+    let resolve_spec = format!("{at}:{path}");
     let resolve_args: Vec<String> = vec!["rev-parse".into(), "--verify".into(), resolve_spec];
     // One source for the read-failure response reused at every step below.
     let blob_unavailable = || service_unavailable("failed to read blob");
     let resolved = match git_run(git_path, repo_path, resolve_args, 4096).await {
         Ok(stdout) => stdout,
-        // Only a non-zero exit disambiguates missing ref vs missing path (by
-        // re-resolving the ref alone); a spawn failure, cap overflow or timeout
+        // Only a non-zero exit disambiguates missing sha vs missing path (by
+        // re-resolving the sha alone); a spawn failure, cap overflow or timeout
         // is a transient read failure, matching `read.ts:read_blob`.
         Err(GitFail::Nonzero { .. }) => {
-            return Err(blob_resolve_error(git_path, repo_path, ref_).await);
+            return Err(blob_resolve_error(git_path, repo_path, &at).await);
         }
         Err(fail) => {
             return Err(git_unavailable(
@@ -668,7 +736,7 @@ pub async fn read_blob(
     }
 
     // --- assert the object is a blob ---
-    // `<ref>:<dir>` resolves to a tree SHA; without this guard a directory
+    // `<sha>:<dir>` resolves to a tree SHA; without this guard a directory
     // path would fail confusingly at the body fetch instead of as a 404 blob.
     let type_args: Vec<String> = vec!["cat-file".into(), "-t".into(), sha.clone()];
     let type_stdout = git_run(git_path, repo_path, type_args, 64)
@@ -721,17 +789,18 @@ pub async fn read_blob(
     Ok(blob_response(&sha, size, body))
 }
 
-/// On a failed blob resolve, decide whether the
-/// `ref` or the `path` was the miss by re-resolving the bare ref.
+/// On a failed blob resolve, decide whether the commit or the `path` was the
+/// miss: [`resolve_ref`] takes a full sha as it is, whether or not the repo has
+/// it.
 async fn blob_resolve_error(
     git_path: &str,
     repo_path: &std::path::Path,
-    ref_: &str,
+    sha: &str,
 ) -> JsonrpcError {
     let args: Vec<String> = vec![
         "rev-parse".into(),
         "--verify".into(),
-        format!("{ref_}^{{commit}}"),
+        format!("{sha}^{{commit}}"),
     ];
     // The probe's own failure falls back to the conservative `ref` bucket —
     // the caller maps both to 404 anyway (mirrors `read.ts:read_blob`) — except

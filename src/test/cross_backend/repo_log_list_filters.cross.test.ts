@@ -106,12 +106,9 @@ describe('repo log + list filters (cross-process, both backends)', () => {
 		const all = await log_with({});
 		assert.strictEqual(all.commits.length, 3, 'all three commits should be present');
 
-		// EVERY sha, not just `commits[0]`. `git log --format=<fmt>%x1e` is a
-		// tformat, so git writes `RS LF` after every record and each record
-		// past the first arrives with the previous record's LF attached; a
-		// parser that trims only the stream tail returns `"\n<sha>"` for
-		// records 2..n — which silently poisons `next_cursor` and every
-		// per-commit link. Comparing against `git rev-list` is what makes the
+		// EVERY sha, not just `commits[0]`. What a parser leaves over of one
+		// record lands in the next one's `sha`, which silently poisons
+		// `next_cursor` and every per-commit link. Comparing against `git rev-list` is what makes the
 		// bytes, not just the count, the contract.
 		const pushed_shas = (await git(work, ['rev-list', 'HEAD'])).stdout.trim().split('\n');
 		assert.deepEqual(

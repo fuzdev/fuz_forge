@@ -1,5 +1,11 @@
-//! The repo RPCs over a booted `fuz_forge_server` router, a real database, and
-//! a real repo on disk whose refs the test moves with git plumbing.
+//! The repo RPCs and the push callback over a booted `fuz_forge_server` router,
+//! a real database, and a real repo on disk whose refs the test moves with git
+//! plumbing.
+//!
+//! The races hold a competing write of the repo's cell uncommitted until the
+//! request waits on its row, and commit it then (`fuz_testing::race!`), which
+//! needs PostgreSQL's locks. The TS twin of those is
+//! `src/test/server/routes/repo_secret_rotation.db.test.ts`.
 //!
 //! Requires `git` on `PATH`.
 
@@ -10,17 +16,21 @@
 
 use std::path::PathBuf;
 
-use crate::common::{bare_db, boot_forge, forge_env, seed_admin_token};
-use axum::http::header;
+use crate::common::files::forge_cookie;
+use crate::common::{bare_db, bare_postgres_db, boot_forge, forge_env};
+use axum::body::Body;
+use axum::http::{Request, StatusCode, header};
 use fuz_auth::RateLimiterMode;
-use fuz_testing::{TestDir, execute_sql, response_json, rpc_request};
+use fuz_testing::{
+    TestDir, execute_sql, grant_role, query_scalar, response_json, rpc_request, seed_account_actor,
+};
 use serde_json::{Value, json};
 
 /// A booted forge holding one repo whose default branch is `main`.
 struct BootedRepo {
     pool: fuz_testing::TestDb,
     router: fuz_http::GatedRouter,
-    token: String,
+    cookie: String,
     id: uuid::Uuid,
     path: PathBuf,
     _scratch: TestDir,
@@ -28,19 +38,25 @@ struct BootedRepo {
 
 impl BootedRepo {
     async fn create() -> Self {
+        Self::create_on(bare_db().await).await
+    }
+
+    async fn create_on(pool: fuz_testing::TestDb) -> Self {
         let scratch = TestDir::new("fuz_forge_repo_rpc");
-        let pool = bare_db().await;
         let (router, _app) = boot_forge(
             &forge_env(&pool, scratch.path()),
             RateLimiterMode::DisabledForTesting,
         )
         .await;
-        let (_, token) = seed_admin_token(&pool, "repo_admin").await;
+        // a session, since a rotation refuses an API token
+        let (account_id, actor_id) = seed_account_actor(&pool, "repo_admin").await;
+        grant_role(&pool, actor_id, fuz_auth::ROLE_ADMIN).await;
+        let cookie = forge_cookie(&pool, account_id).await;
         let repos = scratch.path().join("repos");
         let mut booted = Self {
             pool,
             router,
-            token,
+            cookie,
             id: uuid::Uuid::nil(),
             path: PathBuf::new(),
             _scratch: scratch,
@@ -58,15 +74,19 @@ impl BootedRepo {
 
     /// The result of one RPC, called as the admin.
     async fn rpc(&self, method: &str, params: Value) -> Value {
-        let bearer = format!("Bearer {}", self.token);
-        let request = rpc_request(&[(header::AUTHORIZATION, &bearer)], method, &params);
+        let mut envelope = self.rpc_envelope(method, params).await;
+        assert!(envelope.get("result").is_some(), "{method}: {envelope}");
+        envelope["result"].take()
+    }
+
+    /// The whole answer to one RPC, called as the admin.
+    async fn rpc_envelope(&self, method: &str, params: Value) -> Value {
+        let request = rpc_request(&[(header::COOKIE, &self.cookie)], method, &params);
         let response = self
             .router
             .send_for_testing(request, fuz_http::TEST_PEER)
             .await;
-        let mut envelope = response_json(response).await.1;
-        assert!(envelope.get("result").is_some(), "{method}: {envelope}");
-        envelope["result"].take()
+        response_json(response).await.1
     }
 
     /// Run git in the repo, apart from the host's config, and return its
@@ -97,6 +117,159 @@ impl BootedRepo {
         }
         self.git(&args)
     }
+}
+
+impl BootedRepo {
+    /// The plaintext of the hook secret, as the installed `post-receive` embeds it.
+    fn hook_secret(&self) -> String {
+        std::fs::read_to_string(self.path.join("hooks/post-receive"))
+            .expect("read the hook")
+            .lines()
+            .find_map(|line| line.strip_prefix("FUZ_FORGE_HOOK_SECRET = '"))
+            .and_then(|rest| rest.strip_suffix('\''))
+            .expect("the hook embeds its secret")
+            .to_owned()
+    }
+
+    /// The cell's `data`.
+    async fn data(&self) -> Value {
+        let text: String = query_scalar(
+            &self.pool,
+            "SELECT data::text FROM cell WHERE id = $1",
+            &[&self.id],
+        )
+        .await;
+        serde_json::from_str(&text).expect("the data parses")
+    }
+
+    /// The post-receive callback of a push of `NEW_SHA` to `main`.
+    async fn push_callback(&self, secret: &str) -> StatusCode {
+        let body = json!({
+            "repo_id": self.id.to_string(),
+            "updates": [{"old": NEW_SHA, "new": NEW_SHA, "ref": "refs/heads/main"}],
+            "pushed_by": null,
+            "push_username": null,
+        });
+        let request = Request::post("/internal/repo-receive-callback")
+            .header(header::CONTENT_TYPE, "application/json")
+            .header("X-FuzForge-Repo-Secret", secret)
+            .body(Body::from(body.to_string()))
+            .expect("a request");
+        self.router
+            .send_for_testing(request, fuz_http::TEST_PEER)
+            .await
+            .status()
+    }
+}
+
+const NEW_SHA: &str = "1111111111111111111111111111111111111111";
+
+/// A digest no installed hook's secret has.
+const ROTATED: &str = "2222222222222222222222222222222222222222222222222222222222222222";
+
+/// Merge `$2` into the data of the cell `$1`, as a write that landed first.
+const MERGE_SQL: &str = "UPDATE cell SET data = data || $2::text::jsonb WHERE id = $1";
+
+/// A push callback that waited on a rotation is refused: the rotated digest
+/// stands, and the old secret stays refused.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "postgres-only: waits on an uncommitted rotation"]
+async fn a_push_callback_across_a_rotation_is_refused() {
+    let repo = BootedRepo::create_on(bare_postgres_db().await).await;
+    let secret = repo.hook_secret();
+    let before = repo.data().await;
+    let rotation = json!({ "hook_secret_hash": ROTATED }).to_string();
+    let (played, status, waited) = fuz_testing::race!(
+        repo.pool.pool(),
+        first: |tx| async { tx.execute(MERGE_SQL, &[&repo.id, &rotation]).await },
+        second: repo.push_callback(&secret).await
+    );
+    played.expect("the rotation");
+    assert!(waited, "the callback waited on the rotation");
+    let after = repo.data().await;
+    assert_eq!(after["hook_secret_hash"], ROTATED);
+    assert_eq!(after["head_sha"], before["head_sha"]);
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert_eq!(repo.push_callback(&secret).await, StatusCode::UNAUTHORIZED);
+}
+
+/// A push callback keeps what another write put beside the push's own fields.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "postgres-only: waits on an uncommitted write"]
+async fn a_push_callback_keeps_a_competing_write() {
+    let repo = BootedRepo::create_on(bare_postgres_db().await).await;
+    let secret = repo.hook_secret();
+    let patch = json!({ "another_key": 1 }).to_string();
+    let (played, status, _) = fuz_testing::race!(
+        repo.pool.pool(),
+        first: |tx| async { tx.execute(MERGE_SQL, &[&repo.id, &patch]).await },
+        second: repo.push_callback(&secret).await
+    );
+    played.expect("the competing write");
+    assert_eq!(status, StatusCode::OK);
+    let after = repo.data().await;
+    assert_eq!(after["head_sha"], NEW_SHA);
+    assert_eq!(after["another_key"], 1);
+}
+
+/// A resync keeps the secret of a rotation it waited on.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "postgres-only: waits on an uncommitted rotation"]
+async fn a_resync_across_a_rotation_keeps_the_new_secret() {
+    let repo = BootedRepo::create_on(bare_postgres_db().await).await;
+    let tip = repo.commit("tip", &[]);
+    repo.git(&["update-ref", "refs/heads/main", &tip]);
+    let rotation = json!({ "hook_secret_hash": ROTATED }).to_string();
+    let (played, resynced, _) = fuz_testing::race!(
+        repo.pool.pool(),
+        first: |tx| async { tx.execute(MERGE_SQL, &[&repo.id, &rotation]).await },
+        second: repo.rpc("fuz_forge_repo_resync", json!({"id": repo.id.to_string()})).await
+    );
+    played.expect("the rotation");
+    assert_eq!(resynced["head_sha"], tip);
+    let after = repo.data().await;
+    assert_eq!(after["hook_secret_hash"], ROTATED);
+    assert_eq!(after["head_sha"], tip);
+}
+
+/// A resync gives up on a git that hangs before a push's callback, which waits
+/// on it for the cell's row, does: the hook gives its callback 5 s.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_resync_gives_up_on_git_before_a_push_does() {
+    let repo = BootedRepo::create().await;
+    // git blocks on opening a ref that is a pipe nobody writes to
+    let status = std::process::Command::new("mkfifo")
+        .arg(repo.path.join("refs/heads/main"))
+        .status()
+        .expect("spawn mkfifo");
+    assert!(status.success());
+    let started = std::time::Instant::now();
+    let envelope = repo
+        .rpc_envelope("fuz_forge_repo_resync", json!({"id": repo.id.to_string()}))
+        .await;
+    assert_eq!(
+        envelope["error"]["message"],
+        "failed to read default-branch tip"
+    );
+    assert!(started.elapsed() < std::time::Duration::from_secs(5));
+}
+
+/// A rotation keeps the push it waited on.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "postgres-only: waits on an uncommitted push"]
+async fn a_rotation_across_a_push_keeps_the_push() {
+    let repo = BootedRepo::create_on(bare_postgres_db().await).await;
+    let before = repo.data().await;
+    let push = json!({ "head_sha": NEW_SHA }).to_string();
+    let (played, _, _) = fuz_testing::race!(
+        repo.pool.pool(),
+        first: |tx| async { tx.execute(MERGE_SQL, &[&repo.id, &push]).await },
+        second: repo.rpc("fuz_forge_repo_rotate_secret", json!({"id": repo.id.to_string()})).await
+    );
+    played.expect("the push");
+    let after = repo.data().await;
+    assert_eq!(after["head_sha"], NEW_SHA);
+    assert_ne!(after["hook_secret_hash"], before["hook_secret_hash"]);
 }
 
 /// An omitted `ref` is the default branch, whatever else in the repo has its

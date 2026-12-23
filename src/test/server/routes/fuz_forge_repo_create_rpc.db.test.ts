@@ -455,7 +455,7 @@ describe_db('fuz_forge_repo_create time budget', (get_db) => {
 			expect_logged_error(
 				'[fuz_forge_repo_create] failed for slug=fuzdev/stuck_tip: failed to read seeded default-branch tip: subprocess timed out'
 			);
-			stuck = 'rev-parse';
+			stuck = 'show-ref';
 			await assert_timed_out(
 				{ slug: 'fuzdev/stuck_tip', seed_from: upstream.url },
 				REPO_CREATE_SEED_TIMED_OUT_MESSAGE

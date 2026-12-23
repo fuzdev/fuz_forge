@@ -413,7 +413,7 @@ def main() -> "None":
     default_branch = fetch_default_branch()
     default_ref = f"refs/heads/{default_branch}"
     for line in sys.stdin:
-        parts = line.split()
+        parts = line.rstrip("\\n").split(" ", 2)
         if len(parts) < 3:
             continue
         old, new, ref = parts[0], parts[1], parts[2]
@@ -452,7 +452,7 @@ def die(message: str) -> "None":
 def main() -> "None":
     updates = []
     for line in sys.stdin:
-        parts = line.split()
+        parts = line.rstrip("\\n").split(" ", 2)
         if len(parts) < 3:
             continue
         updates.append({"old": parts[0], "new": parts[1], "ref": parts[2]})

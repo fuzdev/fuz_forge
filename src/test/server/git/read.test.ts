@@ -126,8 +126,8 @@ describe('read-layer bounds', () => {
 
 describe('read_log stderr classification', () => {
 	/**
-	 * A `spawn_collect` that never runs git: it fails with the given stderr and
-	 * a git-shaped exit code, so a case can hand the classifier chain a byte
+	 * A `spawn_collect` that never runs git: it resolves the ref, then fails with the
+	 * given stderr and a git-shaped exit code, so a case can hand the classifier chain a byte
 	 * string it would be awkward to provoke for real. The Rust twin has no such
 	 * seam (its subprocess layer is not injected) and pins the same chain
 	 * against **real** git instead —
@@ -136,12 +136,20 @@ describe('read_log stderr classification', () => {
 	 * byte-for-byte the shape injected below.
 	 */
 	const failing_spawn = (stderr: string): SpawnCollect => {
-		return async () => ({
-			stdout: new Uint8Array(),
-			stderr: new TextEncoder().encode(stderr),
-			code: 128,
-			success: false
-		});
+		return async (_cmd, args) =>
+			args.includes('show-ref')
+				? {
+						stdout: new TextEncoder().encode('a'.repeat(40)),
+						stderr: new Uint8Array(),
+						code: 0,
+						success: true
+					}
+				: {
+						stdout: new Uint8Array(),
+						stderr: new TextEncoder().encode(stderr),
+						code: 128,
+						success: false
+					};
 	};
 
 	const deps = (stderr: string) => ({
@@ -226,6 +234,7 @@ describe('read timeouts', () => {
 
 	const COMMIT_META = [SHA, SHA.slice(0, 7), '', 's', 'b', 'n', 'e', 'd', 'n', 'e', 'd'];
 	type Read = (deps: GitReadDeps) => Promise<unknown>;
+	const log: Read = (deps) => read_log(deps, { repo_path, ref: 'main' });
 	const blob: Read = (deps) => read_blob(deps, { repo_path, ref: 'main', path: 'x.txt' });
 	const commit: Read = (deps) => read_commit(deps, { repo_path, sha: SHA });
 	const tree: Read = (deps) => read_tree(deps, { repo_path, ref: 'main', path: '' });
@@ -233,16 +242,18 @@ describe('read timeouts', () => {
 	// Each read's every subprocess: the outputs that reach it, then the timeout.
 	// A timeout is never an empty page, a null tip, a miss or a `truncated`.
 	const cases: Array<[name: string, read: Read, outputs: Array<string>, reason?: string]> = [
-		['log', (deps) => read_log(deps, { repo_path, ref: 'main' }), []],
+		['log: resolve', log, []],
+		['log: list', log, [SHA]],
 		['refs', (deps) => read_refs(deps, { repo_path }), []],
 		['commit: meta', commit, []],
 		['commit: diff', commit, [COMMIT_META.join('\0')]],
 		['tree: resolve', tree, []],
 		['tree: list', tree, [SHA]],
-		['blob: resolve', blob, []],
-		['blob: type', blob, [SHA]],
-		['blob: size', blob, [SHA, 'blob']],
-		['blob: body', blob, [SHA, 'blob', '3']],
+		['blob: resolve the ref', blob, []],
+		['blob: resolve the path', blob, [SHA]],
+		['blob: type', blob, [SHA, SHA]],
+		['blob: size', blob, [SHA, SHA, 'blob']],
+		['blob: body', blob, [SHA, SHA, 'blob', '3']],
 		[
 			'default-branch tip',
 			(deps) => read_default_branch_tip(deps, { repo_path, default_branch: 'main' }),
@@ -266,13 +277,14 @@ describe('read timeouts', () => {
 		});
 	}
 
-	// The probe that tells a missing ref from a missing path says nothing about
+	// The probe that tells a missing sha from a missing path says nothing about
 	// either when it times out.
-	test("a timed-out ref probe is not a missing ref in read_blob's answer", async () => {
+	test("a timed-out sha probe is not a missing ref in read_blob's answer", async () => {
 		const spawn_collect: SpawnCollect = async (_cmd, args, options) => {
 			if (args.some((arg) => arg.endsWith('^{commit}'))) {
 				throw new SpawnTimeoutError(options.timeout_ms);
 			}
+			if (args.includes('show-ref')) return ok(SHA);
 			return {
 				stdout: new Uint8Array(),
 				stderr: new TextEncoder().encode('fatal: Needed a single revision'),

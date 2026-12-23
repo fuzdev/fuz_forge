@@ -9,7 +9,7 @@
 
 	import type { FuzForgeRepoRefsOutput } from '../action_specs.ts';
 	import { fuz_forge_app_context } from './fuz_forge_app.svelte.ts';
-	import { ref_path_rest, ref_short_name } from './repo_ref_paths.ts';
+	import { ref_link_name, ref_path_rest, ref_short_name } from './repo_ref_paths.ts';
 	import { repo_page_state_context } from './repo_page_state.svelte.ts';
 	import { subscribe_to_repo_updates } from './repo_subscriptions.ts';
 
@@ -73,7 +73,7 @@
 							class="flex:1 overflow-wrap:anywhere"
 							href={resolve('/admin/repos/[id]/tree/[...rest]', {
 								id,
-								rest: ref_path_rest(name, '')
+								rest: ref_path_rest(ref_link_name(ref.name), '')
 							})}
 						>
 							{name}
@@ -109,7 +109,7 @@
 							class="flex:1 overflow-wrap:anywhere"
 							href={resolve('/admin/repos/[id]/tree/[...rest]', {
 								id,
-								rest: ref_path_rest(name, '')
+								rest: ref_path_rest(ref_link_name(ref.name), '')
 							})}
 						>
 							{name}

@@ -1,0 +1,35 @@
+{
+	"function": "render_pre_receive_hook / render_post_receive_hook",
+	"source_ts": "src/lib/fuz_forge/repo/storage.ts",
+	"source_rust": "crates/fuz_forge_server/src/repo_storage.rs",
+	"counts": {
+		"branches": 6
+	},
+	"tables": {
+		"branches": [
+			{
+				"name": "main"
+			},
+			{
+				"name": "main\u00a0x",
+				"note": "NO-BREAK SPACE, after another branch's whole name"
+			},
+			{
+				"name": "a\u0085b",
+				"note": "NEXT LINE"
+			},
+			{
+				"name": "a\u2028b",
+				"note": "LINE SEPARATOR"
+			},
+			{
+				"name": "a\u3000b",
+				"note": "IDEOGRAPHIC SPACE"
+			},
+			{
+				"name": "main\u00a0",
+				"note": "NO-BREAK SPACE at the end"
+			}
+		]
+	}
+}

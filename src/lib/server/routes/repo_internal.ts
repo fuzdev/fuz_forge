@@ -52,7 +52,11 @@ import type { Logger } from '@fuzdev/fuz_util/log.ts';
 import type { Uuid } from '@fuzdev/fuz_app/primitive_schemas.ts';
 import type { JsonObject } from '@fuzdev/fuz_util/json.ts';
 
-import { query_cell_get, query_cell_update } from '@fuzdev/fuz_app/db/cell_queries.ts';
+import {
+	query_cell_get,
+	query_cell_lock_for_write,
+	query_cell_update
+} from '@fuzdev/fuz_app/db/cell_queries.ts';
 import {
 	narrow_repo_cell_data,
 	REPO_PATH_PREFIX,
@@ -119,11 +123,12 @@ const is_loopback = (ip: string | null): boolean => !!ip && LOOPBACK_IPS.has(ip)
  */
 const lookup_push_target_cell = async (
 	deps: RepoInternalRoutesDeps,
-	repo_id: string
+	repo_id: string,
+	query: typeof query_cell_lock_for_write
 ): Promise<{ cell_id: Uuid; raw: JsonObject; narrow: RepoCellData } | null> => {
 	// a malformed id is an auth failure here, where the Postgres uuid cast would throw
 	if (!is(RepoId, repo_id)) return null;
-	const cell = await query_cell_get(deps.query_deps, repo_id as Uuid);
+	const cell = await query(deps.query_deps, repo_id as Uuid);
 	// Any account can store `data` that narrows as a repo's, with a digest of its own
 	// choosing, so the address and the kind are what make a cell a repo here: only an admin
 	// can write a `path` or create a `repo` cell
@@ -157,15 +162,19 @@ const internal_pre_auth_ok = (deps: RepoInternalRoutesDeps, route: InternalReque
 /**
  * Resolve the cell for `repo_id` and check the request's secret against it. `null` when
  * either fails. Call `internal_pre_auth_ok` first.
+ *
+ * @param query - how to read the cell. To write it, pass `query_cell_lock_for_write` in the
+ *   write's transaction: after a plain read, a rotation can still replace the secret.
  */
 const internal_verify_repo_secret = async (
 	deps: RepoInternalRoutesDeps,
 	route: InternalRequest,
-	repo_id: string
+	repo_id: string,
+	query: typeof query_cell_lock_for_write
 ): Promise<{ cell_id: Uuid; raw: JsonObject; narrow: RepoCellData } | null> => {
 	const provided_secret = route.request.headers.get(HOOK_SECRET_HEADER);
 	if (!provided_secret) return null;
-	const lookup = await lookup_push_target_cell(deps, repo_id);
+	const lookup = await lookup_push_target_cell(deps, repo_id, query);
 	if (!lookup) return null;
 	if (
 		!strings_equal_constant_time(hash_hook_secret(provided_secret), lookup.narrow.hook_secret_hash)
@@ -225,7 +234,12 @@ export const create_repo_internal_route_specs = (
 			transaction: false,
 			handler: async (route) => {
 				if (!internal_pre_auth_ok(deps, route)) return unauthorized();
-				const lookup = await internal_verify_repo_secret(deps, route, route.params.id);
+				const lookup = await internal_verify_repo_secret(
+					deps,
+					route,
+					route.params.id,
+					query_cell_get
+				);
 				if (!lookup) return unauthorized();
 				return route_ok({ default_branch: lookup.narrow.default_branch });
 			}
@@ -239,7 +253,7 @@ export const create_repo_internal_route_specs = (
 			// parsed in the handler as `RepoReceiveCallbackBody`, after the loopback check
 			input: literal(null),
 			output: object({ ok: literal(true) }),
-			// the write is one statement, and the broadcast isn't in the database
+			// the handler opens its own around the write, so that the broadcast follows the commit
 			transaction: false,
 			handler: async (route) => {
 				if (!internal_pre_auth_ok(deps, route)) return unauthorized();
@@ -250,23 +264,38 @@ export const create_repo_internal_route_specs = (
 				if (!parsed.ok) return unauthorized();
 				const body = parsed.value;
 
-				const lookup = await internal_verify_repo_secret(deps, route, body.repo_id);
-				if (!lookup) return unauthorized();
+				// a wrong secret is refused here, before it can wait on the row's lock
+				if (!(await internal_verify_repo_secret(deps, route, body.repo_id, query_cell_get))) {
+					return unauthorized();
+				}
 
 				const now_iso = to_iso8601_seconds(new Date());
-				const { next, head_sha } = compute_next_cell_data(
-					lookup,
-					body.updates,
-					now_iso,
-					body.pushed_by,
-					body.push_username
-				);
-
-				await query_cell_update(deps.query_deps, lookup.cell_id, { data: next });
+				const written = await deps.query_deps.db.transaction(async (db) => {
+					const tx_deps: QueryDeps = { db };
+					// checked again under the lock, so that the secret is still the repo's when the
+					// cell is written, and the write is over the cell's current data
+					const lookup = await internal_verify_repo_secret(
+						{ ...deps, query_deps: tx_deps },
+						route,
+						body.repo_id,
+						query_cell_lock_for_write
+					);
+					if (!lookup) return null;
+					const computed = compute_next_cell_data(
+						lookup,
+						body.updates,
+						now_iso,
+						body.pushed_by,
+						body.push_username
+					);
+					await query_cell_update(tx_deps, lookup.cell_id, { data: computed.next });
+					return computed;
+				});
+				if (!written) return unauthorized();
 
 				void deps.broadcast.fuz_forge_repo_updated({
 					repo_id: body.repo_id,
-					head_sha,
+					head_sha: written.head_sha,
 					last_pushed_at: now_iso,
 					last_pushed_by: body.pushed_by
 				});

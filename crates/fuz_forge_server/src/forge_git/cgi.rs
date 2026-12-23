@@ -774,10 +774,12 @@ mod tests {
     }
 
     /// A bare repo with the forge's hooks installed, and a loopback server that
-    /// answers their callbacks with a default branch of `main`. Removed on drop.
+    /// answers their callbacks. Removed on drop.
     struct HookedRepo {
         store: PathBuf,
         id: uuid::Uuid,
+        /// The bodies the hooks posted.
+        posted: std::sync::Arc<std::sync::Mutex<Vec<serde_json::Value>>>,
     }
 
     impl Drop for HookedRepo {
@@ -787,13 +789,21 @@ mod tests {
     }
 
     impl HookedRepo {
-        async fn create() -> Self {
-            let router = axum::Router::new().route(
-                "/internal/repo-config/{id}",
-                axum::routing::get(async || {
-                    axum::Json(serde_json::json!({"default_branch": "main"}))
-                }),
-            );
+        async fn create(default_branch: &str) -> Self {
+            let config = serde_json::json!({ "default_branch": default_branch });
+            let posted = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+            let recorder = std::sync::Arc::clone(&posted);
+            let router = axum::Router::new()
+                .route(
+                    "/internal/repo-config/{id}",
+                    axum::routing::get(async move || axum::Json(config)),
+                )
+                .route(
+                    "/internal/repo-receive-callback",
+                    axum::routing::post(async move |axum::Json(body)| {
+                        recorder.lock().expect("lock").push(body);
+                    }),
+                );
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
                 .await
                 .expect("bind");
@@ -806,6 +816,7 @@ mod tests {
                     fuz_sys::rand::random_hex_suffix()
                 )),
                 id: uuid::Uuid::from_u128(1),
+                posted,
             };
             let git_path = crate::forge_git::read::DEFAULT_GIT_PATH;
             let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(30);
@@ -886,7 +897,7 @@ mod tests {
     /// `src/test/server/routes/installed_hooks.test.ts`.
     #[tokio::test]
     async fn the_force_push_guard_reads_past_a_replace_ref() {
-        let repo = HookedRepo::create().await;
+        let repo = HookedRepo::create("main").await;
         let old = repo.commit("first", &[]);
         let descendant = repo.commit("second", &[&old]);
         let unrelated = repo.commit("unrelated", &[]);
@@ -915,5 +926,41 @@ mod tests {
             stderr.contains("non-fast-forward push to main rejected"),
             "{stderr}"
         );
+    }
+
+    const HOOK_REF_LINES_FIXTURE: &str =
+        include_str!("../../../../src/test/fixtures/parity/hook_ref_lines.json");
+
+    /// Git allows whitespace beyond ASCII in a branch name, and both hooks read
+    /// one whole. The TS twin's hooks run over the same names, in
+    /// `src/test/server/routes/installed_hooks.test.ts`.
+    #[tokio::test]
+    async fn a_branch_name_reaches_the_hooks_whole() {
+        for row in crate::parity::parity_rows(HOOK_REF_LINES_FIXTURE, "branches") {
+            let name = crate::parity::field(&row, "name");
+            let repo = HookedRepo::create(name).await;
+            let old = repo.commit("first", &[]);
+            let unrelated = repo.commit("unrelated", &[]);
+            let line = format!("{old} {unrelated} refs/heads/{name}\n");
+
+            let (passed, stderr) = repo.run_hook("pre-receive", &line).await;
+            assert!(!passed, "{name:?}: an unrelated history is refused");
+            assert!(stderr.contains("non-fast-forward push to"), "{stderr}");
+
+            assert_eq!(
+                repo.run_hook("post-receive", &line).await,
+                (true, String::new())
+            );
+            let posted = repo.posted.lock().expect("lock").clone();
+            assert_eq!(
+                posted[0]["updates"],
+                serde_json::json!([{
+                    "old": old,
+                    "new": unrelated,
+                    "ref": format!("refs/heads/{name}"),
+                }]),
+                "{name:?}"
+            );
+        }
     }
 }

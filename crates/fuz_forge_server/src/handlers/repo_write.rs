@@ -13,7 +13,9 @@ use std::sync::Arc;
 use futures::future::BoxFuture;
 use fuz_actions::ActionContext;
 use fuz_cell::CellRow;
-use fuz_cell::cell_queries::{query_cell_create, query_cell_get_by_path, query_cell_update};
+use fuz_cell::cell_queries::{
+    query_cell_create, query_cell_get_by_path, query_cell_lock_for_write, query_cell_update,
+};
 use fuz_db::ActionDb;
 use fuz_forge_wire::output::{OkResponse, RepoEnvelope, RepoOutput, RepoResyncOutput};
 use fuz_http::{
@@ -38,6 +40,11 @@ use super::repo_cell::{
 use super::repo_id::validate_repo_slug;
 use super::seed_from::require_seed_from_url;
 use super::to_value_out;
+
+/// Time limit of the git run in a resync, which holds the cell's row. A push's
+/// callback waits for that row, and the hook gives it 5 s, so the limit stays
+/// well under that.
+const RESYNC_GIT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2);
 
 // =============================================================================
 //  fuz_forge_repo_create / fuz_forge_repo_resync / fuz_forge_repo_rotate_secret
@@ -286,7 +293,7 @@ pub fn fuz_forge_repo_resync(
             &app.git_path,
             &resolved.repo_path,
             &resolved.cell.default_branch,
-            GIT_READ_TIMEOUT,
+            RESYNC_GIT_TIMEOUT,
         )
         .await?;
         if head_sha.as_deref() != previous_head_sha.as_deref() {
@@ -564,13 +571,12 @@ struct ResolvedRepoMutation {
     cell: RepoCellData,
 }
 
-/// Narrow a repo cell's stored `data` text for a mutation: the raw object plus
-/// the typed [`RepoCellData`] view. `None` when the text isn't JSON, isn't an
-/// object, or doesn't satisfy the narrow — the caller maps that to
+/// Narrow a repo cell's stored `data` for a mutation: the raw object plus the
+/// typed [`RepoCellData`] view. `None` when it isn't an object, or doesn't
+/// satisfy the narrow — the caller maps that to
 /// `not_found("repo")`, which is what the TS twin's `resolve_repo_cell` does
 /// with a `narrow_repo_cell_data` returning `null`.
-fn narrow_repo_mutation_cell(data_text: &str) -> Option<(Value, RepoCellData)> {
-    let raw: Value = serde_json::from_str(data_text).ok()?;
+fn narrow_repo_mutation_cell(raw: Value) -> Option<(Value, RepoCellData)> {
     if !raw.is_object() {
         return None;
     }
@@ -584,8 +590,11 @@ fn narrow_repo_mutation_cell(data_text: &str) -> Option<(Value, RepoCellData)> {
 /// reads `default_branch` / `hook_secret_hash` from a typed value instead of
 /// poking the raw JSON with a fallback — a partial cell is a 404 on both
 /// backends rather than a callback that invents `main` or an empty secret.
-/// The cell is read on `db`, the dispatcher's transaction the mutation then
-/// writes through.
+///
+/// The cell is read under its row lock, on `db`, the dispatcher's transaction
+/// the mutation then writes through. A mutation writes the whole `data` back, so
+/// without the lock a push or a rotation that landed between its read and its
+/// write would be undone.
 async fn resolve_repo_mutation(
     app: &FuzForgeApp,
     db: &ActionDb<'_>,
@@ -599,8 +608,10 @@ async fn resolve_repo_mutation(
         return Err(not_found("repo", None));
     };
     let cell_id: Uuid = row.get(0);
-    let data_text: String = row.get(2);
-    let Some((raw, cell)) = narrow_repo_mutation_cell(&data_text) else {
+    let locked =
+        fuz_db::action_db_dispatch!(db, client => query_cell_lock_for_write(client, cell_id).await)
+            .map_err(|e| internal_error_with_source("repo cell lock", &e))?;
+    let Some((raw, cell)) = locked.and_then(|row| narrow_repo_mutation_cell(row.data)) else {
         return Err(not_found("repo", None));
     };
     let Some(repo_root) = app.repo_path.as_ref() else {
@@ -797,7 +808,7 @@ mod tests {
 
     /// A minimally-complete repo cell `data` — the four fields the narrow
     /// requires — plus an unknown key no `RepoCellData` field names.
-    fn mutation_cell_text() -> String {
+    fn mutation_cell_data() -> Value {
         json!({
             "slug": "org/repo",
             "name": "repo",
@@ -806,7 +817,6 @@ mod tests {
             "head_sha": "abc123",
             "x_extra": 1,
         })
-        .to_string()
     }
 
     /// The mutation handlers read `default_branch` / `hook_secret_hash` /
@@ -816,7 +826,7 @@ mod tests {
     /// raw keeps the unknown key the write-back preserves.
     #[test]
     fn mutation_narrow_reads_typed_fields_and_keeps_the_raw_object() {
-        let (raw, cell) = narrow_repo_mutation_cell(&mutation_cell_text()).expect("narrows");
+        let (raw, cell) = narrow_repo_mutation_cell(mutation_cell_data()).expect("narrows");
         assert_eq!(cell.default_branch, "trunk");
         assert_eq!(cell.hook_secret_hash, "s3cr3t");
         assert_eq!(cell.push.head_sha.as_deref(), Some("abc123"));
@@ -829,10 +839,10 @@ mod tests {
     #[test]
     fn mutation_narrow_rejects_a_partial_cell() {
         for missing in ["slug", "name", "default_branch", "hook_secret_hash"] {
-            let mut obj: Value = serde_json::from_str(&mutation_cell_text()).unwrap();
+            let mut obj = mutation_cell_data();
             obj.as_object_mut().expect("object").remove(missing);
             assert!(
-                narrow_repo_mutation_cell(&obj.to_string()).is_none(),
+                narrow_repo_mutation_cell(obj).is_none(),
                 "cell missing `{missing}` must not narrow",
             );
         }
@@ -847,21 +857,20 @@ mod tests {
             ("last_pushed_at", json!(true)),
             ("seed_from", json!({"nested": 1})),
         ] {
-            let mut obj: Value = serde_json::from_str(&mutation_cell_text()).unwrap();
+            let mut obj = mutation_cell_data();
             obj[key] = bad;
             assert!(
-                narrow_repo_mutation_cell(&obj.to_string()).is_none(),
+                narrow_repo_mutation_cell(obj).is_none(),
                 "cell with a non-string `{key}` must not narrow",
             );
         }
     }
 
-    /// A non-object `data` (or non-JSON text) is a missing cell, not a panic.
+    /// A non-object `data` is a missing cell, not a panic.
     #[test]
     fn mutation_narrow_rejects_non_object_data() {
-        assert!(narrow_repo_mutation_cell("[]").is_none());
-        assert!(narrow_repo_mutation_cell("\"nope\"").is_none());
-        assert!(narrow_repo_mutation_cell("not json").is_none());
+        assert!(narrow_repo_mutation_cell(json!([])).is_none());
+        assert!(narrow_repo_mutation_cell(json!("nope")).is_none());
     }
 
     /// `default_branch` defaults to `main` when the key is absent, matching the

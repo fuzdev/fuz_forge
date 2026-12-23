@@ -126,6 +126,7 @@ export const create_fuz_forge_repo_read_rpc_actions = (
 					{ spawn_collect: sc, runtime },
 					{
 						repo_path: log_repo_path,
+						// in full, so that it is never a tag or a sha when the branch isn't there
 						ref: input.ref ?? `refs/heads/${data.default_branch}`,
 						cursor: input.cursor,
 						limit: limit + 1,

@@ -300,6 +300,7 @@ pub fn fuz_forge_repo_log(
                 SERIALIZE_CONTEXT,
             );
         }
+        // in full, so that it is never a tag or a sha when the branch isn't there
         let rev = input
             .ref_
             .clone()

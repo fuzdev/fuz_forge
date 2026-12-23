@@ -7,7 +7,7 @@
 
 	import type { FuzForgeRepoRefEntry } from '../action_specs.ts';
 	import { fuz_forge_app_context } from './fuz_forge_app.svelte.ts';
-	import { ref_path_rest, ref_short_name } from './repo_ref_paths.ts';
+	import { ref_link_name, ref_path_rest } from './repo_ref_paths.ts';
 
 	const get_texts = fuz_app_texts_context.get();
 	const texts = $derived(get_texts());
@@ -93,9 +93,9 @@
 >
 	<option value={current_ref}>{current_ref}</option>
 	{#each refs as ref (ref.name)}
-		{@const name = ref_short_name(ref.name)}
-		{#if name !== current_ref}
-			<option value={name}>{name}</option>
+		{@const link_name = ref_link_name(ref.name)}
+		{#if link_name !== current_ref}
+			<option value={link_name}>{link_name}</option>
 		{/if}
 	{/each}
 </select>

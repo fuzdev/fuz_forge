@@ -45,7 +45,8 @@ Rust-side suites:
   `fuz_auth` and `fuz_fact`); `repo_receive_callback_past_commit.rs`, which
   pins that the post-receive callback, dropped by its hook mid-commit, still
   broadcasts (a Rust-only concern: hyper drops a request with its
-  connection); `request_reads_census.rs`, the spine's shared request-reads
+  connection); `repo_rpc.rs`, the repo RPCs and the push callback over a real
+  repo on disk; `request_reads_census.rs`, the spine's shared request-reads
   census (`fuz_testing`'s `assert_*` checks) over this workspace's
   `clippy.toml`, with its positive controls; `fuzfd_args.rs`, `fuzfd`'s
   command parsing and exit codes. The spine's pool and id-access censuses
@@ -92,20 +93,21 @@ run, so concurrent cross runs collide on the fixed ports; under
 (`fuz_testing_fuz_forge_<name>`, held by an advisory lock for the run).
 Every database a project opens starts empty and is gone after its teardown.
 
-The Rust DB suites (`repo_git_auth`, `repo_create_rpc`,
+The Rust DB suites (`repo_git_auth`, `repo_create_rpc`, `repo_rpc`,
 `signed_tool_install`, `columns`, `upkeep`) run in `cargo test --workspace`,
 each test on a database of its own through the spine's
 `fuz_testing::fresh_test_db`: an in-process pglet server by default, so
 they run in parallel with nothing to create first.
 `repo_receive_callback_past_commit` observes what only PostgreSQL has (a
-plpgsql trigger holding `COMMIT` open, seen in `pg_stat_activity`), so it's
+plpgsql trigger holding `COMMIT` open, seen in `pg_stat_activity`), and the
+races in `repo_rpc` wait on its row locks, so they are
 `#[ignore = "postgres-only: …"]`. The PostgreSQL leg runs every DB test
-again, that one included, each in a database it creates and drops through
+again, those included, each in a database it creates and drops through
 `FUZ_TEST_POSTGRES_URL` (a role with `CREATEDB`); CI's `rust` job runs it
 against a Postgres service, and locally run it when the path they gate moves:
 `FUZ_TEST_POSTGRES_URL=postgres://localhost/postgres cargo test -p fuz_forge_server -- --include-ignored`,
 or add `--test <name>` for one. The databases (via `tests/common/`: bare for
-`repo_git_auth`, `repo_create_rpc`, `signed_tool_install`, and
+`repo_git_auth`, `repo_create_rpc`, `repo_rpc`, `signed_tool_install`, and
 `repo_receive_callback_past_commit`, whose `build_router` call runs the
 migrations; migrated for `columns` and `upkeep`), the account / actor /
 admin-grant seeding, the API-token mint, the recording closer, and the
@@ -449,6 +451,7 @@ over the wire, or why there is none.
 | `server/fuz_forge_token_surfaces.test.ts` + `.census.test.ts` | the (policy, scope) authority rule, and that the classified surface set matches the live mount | `token_surfaces.json` for the rule; the census reads the live `src/lib` mount, tied by a hand-mirrored twin | `token_surfaces.rs` + `crates/fuz_forge_server/tests/token_surface_census.rs` |
 | `server/git/parse.{stderr,validators,records,streams}.test.ts` | the 404-vs-400-vs-503 stderr classifiers, the argv-safety + sha validators, record framing, and the parsers over real captured git streams | `git_stderr_classification.json`, `git_ref_name.json`, `git_full_sha.json`, `git_safe_path.json`, `git_record_field_counts.json`, `git_real_streams.json` | `forge_git/parse/tests.rs` |
 | `server/git/read.test.ts` | the read-layer byte caps / page limits / time limit, and the stderr classifiers' **order** through an injected stderr | `git_read_bounds.json`, `git_env.json` | `forge_git/read/tests.rs` + `handlers::repo_read`; both sides mutation-checked (swap the checks and each fails) |
+| `server/git/read.git.test.ts` | that the viewer answers what a clone would show, whatever else a pusher stored in the repo | refs, commits and mailmaps written by git plumbing | `forge_git/read/tests.rs`, over real repos too |
 | `server/query_params.test.ts` | first-occurrence-wins on a raw query string | `query_param.json` | `query_params.rs` |
 | `server/routes/repo_git.service_param.test.ts` | first-occurrence-wins on a duplicated `?service=`, across percent-encoded spellings of the key | `service_param.json` | `forge_git/mod.rs` |
 | `server/schema_ready.db.test.ts` | the committed `expected_schema.json` still matches a fresh bootstrap, and the drift check flags a missing table or column | `src/lib/server/expected_schema.json`, which the other backend reads verbatim | `router::FUZ_FORGE_BACKEND_SPEC`, whose `expected_schema_json` `include_str!`s the same file; the spine's `create_app_backend` builds `/ready` from it |
@@ -457,6 +460,8 @@ over the wire, or why there is none.
 | `server/routes/fuz_forge_repo_create_rpc.db.test.ts` | the `seed_from` host policy with the override **off**, the whole `-32602` envelope, and the on-disk unwind (`readdir` before/after) | a policy-off env; both cross spawns set the override on | `crates/fuz_forge_server/tests/repo_create_rpc.rs`, run in `cargo test` on pglet (§ Running), which pins the on-disk unwind on a failure past the init (an unsettable `default_branch`) — git deletes its own target on a failed clone, so that case's `readdir` holds with no unwind |
 | `server/routes/repo_git.auth.db.test.ts` | the git admin gate refusing an admin whose granting actor is soft-deleted | a soft-deleted granting actor, which has no wire spelling | `crates/fuz_forge_server/tests/repo_git_auth.rs`, run in `cargo test` on pglet (§ Running) |
 | `server/routes/repo_git.cgi_head.db.test.ts` | the CGI-head parser's 502 when the subprocess closes before the `\r\n\r\n` separator or overruns the head cap | an injected misbehaving `spawn_streaming` | hand-duplicated twin tables against `forge_git::cgi::tests` — status-line parsing, lone-`CR` framing, the CGI env key set |
+| `server/routes/installed_hooks.test.ts` | the installed hook scripts, run in the env `git http-backend` hands down: the force-push guard, and what `post-receive` posts | `hook_ref_lines.json`; a stand-in server records the hooks' calls | `forge_git::cgi::tests`, whose hooks run over the same names |
+| `server/routes/repo_secret_rotation.db.test.ts` | that a rotated hook secret stands, and that a push recorded meanwhile does, when the two overlap | a rotation landed right after the callback's read, on every engine, and on PostgreSQL a write held uncommitted until the other waits on its row | the races in `crates/fuz_forge_server/tests/repo_rpc.rs` |
 | `server/routes/repo_internal.db.test.ts` | partial and type-corrupt repo cells → 401 on both internal routes | a type-corrupt cell, same reason | the two narrows, unit-pinned: `internal_routes::tests::cell_without_default_branch_does_not_narrow` and `handlers::repo_write::tests::mutation_narrow_rejects_a_wrong_typed_optional` |
 | `server/routes/files.scoped_token.db.test.ts` | the `fuz_forge_api_token_policy` gates over the file-store routes — read, write, deny-all (a missing file refused as a stored one is), an unreadable row — and the flat spine-scope denial for a narrowed token with no policy row | the route-level layer (below), TS-only — Rust covers these gates only over the wire | `cross_backend/files_scoped_token.cross.test.ts` and `cross_backend/consumer_surface_scoped_token.cross.test.ts` |
 | `server/routes/repo_git.scoped_token.db.test.ts` | the same policy layer over git smart-HTTP: `forge_push` / `forge_pull` per-repo capabilities, the advertise's `?service=` match, the wildcard, deny-all | the route-level layer, TS-only — `forge_git/auth.rs`'s unit tests cover the slug grammar, not the policy gate | none: no suite drives git with a policy token, so `check_repo_capability`'s `policy_check` half is unpinned on Rust — the cross git case mints via fuz_app's `mint_narrowed_api_token`, which writes no policy row, so it reaches only the scope gate |

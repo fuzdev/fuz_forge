@@ -12,19 +12,20 @@
 
 /**
  * The `git log` format that `parse_log_records` reads, in the field order of
- * `LogRecord`. It doesn't end a record: the caller appends `%x1e` to it.
+ * `LogRecord`. It needs `git log -z`, which ends each record with a NUL, as `%x00` ends
+ * the fields before. No field can hold a NUL, where a commit's author can put another
+ * separator, such as U+001E, in a subject or a name.
  */
 export const LOG_RECORD_FORMAT = '%H%x00%h%x00%s%x00%an%x00%ae%x00%aI%x00%P';
 
 /**
  * The `git show` format that `parse_commit_detail` reads: the fields of
  * `LOG_RECORD_FORMAT` with the committer's three before the parents, then the whole
- * message (`%B`). It takes no `%x1e`, which would end up in `body`.
+ * message (`%B`).
  */
 export const COMMIT_DETAIL_FORMAT =
 	'%H%x00%h%x00%s%x00%an%x00%ae%x00%aI%x00%cn%x00%ce%x00%cI%x00%P%x00%B';
 
-const RECORD_SEPARATOR = 0x1e;
 const FIELD_SEPARATOR = 0x00;
 
 /**
@@ -94,39 +95,42 @@ export const is_safe_ref_name = (ref: string): boolean => {
  */
 export const is_full_sha = (s: string): boolean => /^[0-9a-f]{40}$/.test(s);
 
-/** Parses the output of `git log` in `LOG_RECORD_FORMAT`, with a `%x1e` after each record. */
+/**
+ * Parses the output of `git log -z` in `LOG_RECORD_FORMAT`. The fields are counted off in
+ * sevens, so a record that is cut short at the end is left out.
+ */
 export const parse_log_records = (output: Uint8Array): Array<LogRecord> => {
-	if (output.length === 0) return [];
-	const records: Array<LogRecord> = [];
 	const decoder = new TextDecoder('utf-8');
-
-	// Trim a trailing record separator so the final split doesn't yield
-	// a blank record. `git log` appends `%x1e` after the last record
-	// with the format strings fuz_forge uses; the leading-trim path catches
-	// the (less common) case where the output starts with one too.
-	let start = 0;
-	let end = output.length;
-	while (start < end && output[start] === RECORD_SEPARATOR) start++;
-	while (end > start && output[end - 1] === RECORD_SEPARATOR) end--;
-	// `--format=` is a tformat, so git writes `<record> RS LF` for EVERY
-	// record including the last — the per-record leading-LF trim in
-	// `parse_record` is what makes records 2..n parse; this strips the
-	// stream's own final LF so the last split doesn't yield a blank record.
-	if (end > start && output[end - 1] === 0x0a) end--;
-
-	let cursor = start;
-	while (cursor < end) {
-		const record_end_idx = index_of_byte(output, RECORD_SEPARATOR, cursor, end);
-		const record_end = record_end_idx === -1 ? end : record_end_idx;
-		// Skip empty records (consecutive separators).
-		if (record_end > cursor) {
-			const record = output.subarray(cursor, record_end);
-			const parsed = parse_record(record, decoder);
-			if (parsed) records.push(parsed);
+	const records: Array<LogRecord> = [];
+	let fields: Array<string> = [];
+	let cursor = 0;
+	while (cursor < output.length) {
+		const sep = index_of_byte(output, FIELD_SEPARATOR, cursor, output.length);
+		const end = sep === -1 ? output.length : sep;
+		fields.push(decoder.decode(output.subarray(cursor, end)));
+		cursor = end + 1;
+		if (fields.length === 7) {
+			const [sha, short_sha, subject, author_name, author_email, author_date, parents] = fields as [
+				string,
+				string,
+				string,
+				string,
+				string,
+				string,
+				string
+			];
+			records.push({
+				sha,
+				short_sha,
+				subject,
+				author_name,
+				author_email,
+				author_date,
+				parents: parse_parents(parents)
+			});
+			fields = [];
 		}
-		cursor = record_end + 1;
 	}
-
 	return records;
 };
 
@@ -240,7 +244,7 @@ export const parse_ref_records = (output: Uint8Array): Array<RefRecord> => {
 	const decoder = new TextDecoder('utf-8');
 	let end = output.length;
 	if (end > 0 && output[end - 1] === 0x0a) end--;
-	// `for-each-ref` defaults to LF between records, not RS. Split on LF.
+	// `for-each-ref` defaults to LF between records. Split on LF.
 	let cursor = 0;
 	while (cursor < end) {
 		const line_end_idx = index_of_byte(output, 0x0a, cursor, end);
@@ -356,21 +360,17 @@ export const is_safe_path = (path: string): boolean => {
  *
  * - `git log <rev> --`: `bad revision '<rev>'`. For an absent full sha, it and
  *   `git show <sha> --` print `bad object`, which only `read_commit` checks for.
- * - `git rev-parse <ref>` (`read_tree`):
- *   `ambiguous argument '<ref>': unknown revision or path not in the working tree.`
- * - `git rev-parse --verify refs/heads/<branch>` (`read_default_branch_tip`):
- *   `Needed a single revision`, whether the repo is empty or only lacks the branch.
+ * - `git show-ref --verify <ref>`: `'<ref>' - not a valid ref`, whether the repo is empty
+ *   or only lacks the ref.
  * - `git log` with no rev, which nothing here runs: `does not have any commits yet`.
  *
- * `git rev-parse --verify <ref>:<path>` prints `Needed a single revision` for a missing
- * path too, so `read_blob` goes by the exit code instead. Twin of
- * `is_no_such_ref_stderr` in `forge_git/parse.rs`.
+ * `git rev-parse --revs-only` prints nothing for a miss, and exits 0. `read_blob` goes by
+ * the exit code of its `git rev-parse --verify`. Twin of `is_no_such_ref_stderr` in
+ * `forge_git/parse.rs`.
  */
 export const is_no_such_ref_stderr = (stderr: string): boolean =>
-	stderr.includes('unknown revision') ||
-	stderr.includes('ambiguous argument') ||
 	stderr.includes('bad revision') ||
-	stderr.includes('Needed a single revision') ||
+	stderr.includes('not a valid ref') ||
 	stderr.includes('does not have any commits yet');
 
 /**
@@ -418,41 +418,3 @@ const FATAL_HEADER_PREFIX = "fatal: header, '";
  */
 export const is_invalid_pattern_stderr = (stderr: string): boolean =>
 	stderr.split('\n').some((line) => line.startsWith(FATAL_HEADER_PREFIX));
-
-/**
- * Parse one RS-delimited `git log` record (NUL-separated fields). Twin of
- * `parse_log_record` in `forge_git/parse.rs`, including the leading-LF trim:
- * `git log --format=<fmt>%x1e` is a tformat, so git writes `<record> RS LF`
- * and every record after the first arrives with the previous record's LF
- * still attached (which would otherwise land inside `sha`).
- */
-const parse_record = (record: Uint8Array, decoder: TextDecoder): LogRecord | null => {
-	let record_start = 0;
-	while (
-		record_start < record.length &&
-		(record[record_start] === 0x0a || record[record_start] === 0x0d)
-	) {
-		record_start++;
-	}
-	const fields: Array<Uint8Array> = [];
-	let cursor = record_start;
-	while (cursor <= record.length) {
-		const sep = index_of_byte(record, FIELD_SEPARATOR, cursor, record.length);
-		const end = sep === -1 ? record.length : sep;
-		fields.push(record.subarray(cursor, end));
-		if (sep === -1) break;
-		cursor = sep + 1;
-	}
-	// Need exactly 7 fields (H h s an ae aI P). Fewer means we got a
-	// malformed record — defensively skip rather than blow up the whole
-	// parse.
-	if (fields.length !== 7) return null;
-	const sha = decoder.decode(fields[0]);
-	const short_sha = decoder.decode(fields[1]);
-	const subject = decoder.decode(fields[2]);
-	const author_name = decoder.decode(fields[3]);
-	const author_email = decoder.decode(fields[4]);
-	const author_date = decoder.decode(fields[5]);
-	const parents = parse_parents(decoder.decode(fields[6]));
-	return { sha, short_sha, subject, author_name, author_email, author_date, parents };
-};

@@ -34,7 +34,7 @@ import {
 	parity_rows,
 	parity_string
 } from '../../fixtures/parity/load.ts';
-import { RS, FS, encode, make_record, make_record_no_lf } from './parse_helpers.ts';
+import { FS, encode, make_record } from './parse_helpers.ts';
 
 describe('parse_log_records', () => {
 	test('returns [] for empty input', () => {
@@ -96,9 +96,8 @@ describe('parse_log_records', () => {
 		);
 		const parsed = parse_log_records(new TextEncoder().encode(r1 + r2 + r3));
 		assert.strictEqual(parsed.length, 3);
-		// Every sha, not just `commits[0]` — records 2..n carry the previous
-		// record's LF, which lands inside `sha` (and therefore inside
-		// `next_cursor`) if the parser doesn't trim it.
+		// Every sha, not just `commits[0]`: what is left over of one record would
+		// land in the next one's `sha`, and so in `next_cursor`.
 		assert.deepStrictEqual(
 			parsed.map((c) => c.sha),
 			['1'.repeat(40), '2'.repeat(40), '3'.repeat(40)]
@@ -107,27 +106,6 @@ describe('parse_log_records', () => {
 		assert.strictEqual(parsed[1]!.subject, 'second');
 		assert.deepStrictEqual(parsed[1]!.parents, ['1'.repeat(40)]);
 		assert.deepStrictEqual(parsed[2]!.parents, ['2'.repeat(40), '1'.repeat(40)]);
-	});
-
-	test('parses a stream whose last record has no trailing LF', () => {
-		// `make_record` emits git's `RS LF`; the last record can also arrive
-		// bare (e.g. a caller that trimmed the stream). Both shapes parse to
-		// the same records.
-		const r1 = make_record('1'.repeat(40), '1111111', 'first', 'A', 'a@x', '2026-01-01', '');
-		const r2 = make_record_no_lf(
-			'2'.repeat(40),
-			'2222222',
-			'second',
-			'B',
-			'b@x',
-			'2026-01-02',
-			'1'.repeat(40)
-		);
-		const parsed = parse_log_records(new TextEncoder().encode(r1 + r2));
-		assert.deepStrictEqual(
-			parsed.map((c) => c.sha),
-			['1'.repeat(40), '2'.repeat(40)]
-		);
 	});
 
 	test('preserves subject bytes that include funky characters', () => {
@@ -146,7 +124,7 @@ describe('parse_log_records', () => {
 		assert.strictEqual(parsed[0]!.subject, subject);
 	});
 
-	test('skips malformed records (wrong field count) rather than throwing', () => {
+	test('leaves out a last record that is cut short', () => {
 		const good = make_record(
 			'a'.repeat(40),
 			'aaaaaaa',
@@ -156,31 +134,22 @@ describe('parse_log_records', () => {
 			'2026-01-01T00:00:00Z',
 			''
 		);
-		// Only 3 NUL-separated fields — parser must skip it.
-		const bad = `not_enough${FS}fields${FS}here${RS}`;
-		const parsed = parse_log_records(new TextEncoder().encode(good + bad));
+		const parsed = parse_log_records(encode(`${good}only${FS}three${FS}fields${FS}`));
 		assert.strictEqual(parsed.length, 1);
 		assert.strictEqual(parsed[0]!.subject, 'good');
-	});
-
-	test('tolerates a trailing newline after the last record', () => {
-		const raw =
-			make_record('a'.repeat(40), 'aaaaaaa', 'one', 'A', 'a@x', '2026-01-01T00:00:00Z', '') + '\n';
-		const parsed = parse_log_records(new TextEncoder().encode(raw));
-		assert.strictEqual(parsed.length, 1);
-		assert.strictEqual(parsed[0]!.subject, 'one');
 	});
 });
 
 describe('record parsers require exact field counts', () => {
-	// Extra NUL-separated fields are a dropped record on both backends, not a
-	// record whose last field silently absorbs them. Each side frames the bare
-	// record its own reader takes: the TS parsers are stream-level, so a record
-	// row is framed here and asserted by record count.
+	// A ref, tree or commit record with a field too few or too many is dropped on both
+	// backends, never one whose last field silently absorbs the rest. The log's fields are
+	// counted off the stream, so only a record cut short at the end is left out. Each side
+	// frames the bare record its own reader takes: the TS parsers are stream-level, so a
+	// record row is framed here and asserted by record count.
 	const fixture = load_parity_fixture('git_record_field_counts');
 
 	const framings: Record<string, [(raw: string) => number, (input: string) => string]> = {
-		log: [(raw) => parse_log_records(encode(raw)).length, (input) => input + RS + '\n'],
+		log: [(raw) => parse_log_records(encode(raw)).length, (input) => input + FS],
 		refs: [(raw) => parse_ref_records(encode(raw)).length, (input) => input + '\n'],
 		tree: [(raw) => parse_tree_records(encode(raw)).length, (input) => input + '\n'],
 		commit_detail: [(raw) => (parse_commit_detail(encode(raw)) === null ? 0 : 1), (input) => input]

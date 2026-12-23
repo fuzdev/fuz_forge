@@ -1,5 +1,5 @@
 {
-	"function": "parse_log_record / parse_ref_record / parse_tree_record / parse_commit_detail",
+	"function": "parse_log_records / parse_ref_record / parse_tree_record / parse_commit_detail",
 	"source_ts": "src/lib/server/git/parse.ts",
 	"source_rust": "crates/fuz_forge_server/src/forge_git/parse.rs",
 	"counts": {
@@ -16,9 +16,9 @@
 				"note": "7 NUL-separated fields"
 			},
 			{
-				"input": "sha\u0000short\u0000subj\u0000An\u0000ae@x\u0000d1\u0000p1\u0000extra",
+				"input": "sha\u0000short\u0000subj\u0000An\u0000ae@x\u0000d1",
 				"parses": false,
-				"note": "an 8th field drops the record rather than being absorbed by the last one"
+				"note": "6 fields is a record cut short"
 			}
 		],
 		"refs": [

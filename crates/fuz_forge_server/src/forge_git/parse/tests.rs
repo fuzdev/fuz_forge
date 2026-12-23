@@ -73,16 +73,18 @@ fn safe_path_bounds_utf16_code_units_like_ts() {
     }
 }
 
-/// Extra NUL-separated fields are a dropped record on both backends, not a
-/// record whose last field silently absorbs them. Each side frames the bare
-/// record its own reader takes: these parsers are per-record, so the fixture's
-/// rows arrive unframed here.
+/// A ref, tree or commit record with a field too few or too many is dropped on
+/// both backends, never one whose last field silently absorbs the rest. The
+/// log's fields are counted off the stream, so only a record cut short at the
+/// end is left out. Each side frames the bare record its own reader takes: the
+/// ref and tree parsers here are per-record.
 #[test]
 fn record_parsers_require_exact_field_counts() {
     for row in parity_rows(FIELD_COUNT_FIXTURE, "log") {
         let input = field(&row, "input");
         let parses = flag(&row, "parses");
-        assert_eq!(parse_log_record(input).is_some(), parses, "{input:?}");
+        let records = parse_log_records(&format!("{input}\u{0}"));
+        assert_eq!(records.len(), usize::from(parses), "{input:?}");
     }
     for row in parity_rows(FIELD_COUNT_FIXTURE, "refs") {
         let input = field(&row, "input");
@@ -139,11 +141,8 @@ fn full_sha_check() {
 /// `note` in `src/test/fixtures/parity/git_real_streams.json` for the command
 /// and the history that produced it.
 ///
-/// The log stream's framing lives only here on the Rust side (the per-record
-/// parser is unit-covered separately): split on RS, drop blank records, parse
-/// each. The same fixture runs through the TS twin's `parse_log_records`, so a
-/// framing change on one backend shows up as a different record set on one
-/// side only.
+/// The same fixture runs through the TS twin's `parse_log_records`, so a framing
+/// change on one backend shows up as a different record set on one side only.
 #[test]
 fn parse_log_records_frames_a_real_git_stream() {
     for row in parity_rows(STREAM_FIXTURE, "log") {
@@ -166,18 +165,6 @@ fn parse_tree_records_reads_a_real_git_stream() {
         let entries = parse_tree_records(field(&row, "stream"));
         assert_eq!(serde_json::to_value(&entries).unwrap(), row["expected"]);
     }
-}
-
-#[test]
-fn parse_log_record_nul_separated() {
-    // NUL-separated fields: sha, short_sha, subject, an, ae, aI, parents.
-    let record = "deadbeefcafef00d\u{0}deadbee\u{0}initial commit\u{0}Alice\u{0}alice@x.y\u{0}2026-05-17T12:00:00Z\u{0}p1 p2";
-    let v = parse_log_record(record).unwrap();
-    assert_eq!(v.sha, "deadbeefcafef00d");
-    assert_eq!(v.short_sha, "deadbee");
-    assert_eq!(v.author_email, "alice@x.y");
-    assert_eq!(v.subject, "initial commit");
-    assert_eq!(v.parents, vec!["p1".to_owned(), "p2".to_owned()]);
 }
 
 /// Assert each of the three classifiers answers `stderr` as declared. Every

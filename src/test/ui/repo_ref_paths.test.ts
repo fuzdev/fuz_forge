@@ -28,7 +28,12 @@ import { resolve } from '$app/paths';
 import { assert, describe, test } from 'vitest';
 
 import { is_safe_path, is_safe_ref_name } from '#lib/server/git/parse.ts';
-import { ref_path_rest, ref_short_name, split_ref_path } from '#lib/ui/repo_ref_paths.ts';
+import {
+	ref_link_name,
+	ref_path_rest,
+	ref_short_name,
+	split_ref_path
+} from '#lib/ui/repo_ref_paths.ts';
 
 const resolve_tree = (id: string, rest: string): string =>
 	resolve('/admin/repos/[id]/tree/[...rest]', { id, rest });
@@ -40,6 +45,27 @@ describe('ref_short_name', () => {
 		assert.strictEqual(ref_short_name('refs/heads/feat/nested'), 'feat/nested');
 		assert.strictEqual(ref_short_name('main'), 'main');
 		assert.strictEqual(ref_short_name('refs/remotes/origin/main'), 'refs/remotes/origin/main');
+	});
+});
+
+describe('ref_link_name', () => {
+	test('is short for a branch, unless the server would read that as something else', () => {
+		assert.strictEqual(ref_link_name('refs/heads/main'), 'main');
+		assert.strictEqual(ref_link_name('refs/heads/feat/nested'), 'feat/nested');
+		for (const full of [
+			'refs/tags/main',
+			'refs/heads/refs/tags/main',
+			'refs/heads/HEAD',
+			`refs/heads/${'a'.repeat(40)}`,
+			`refs/heads/${'A1'.repeat(32)}`
+		]) {
+			assert.strictEqual(ref_link_name(full), full);
+		}
+	});
+
+	test('is short for a tag whose full name is over what a request may hold', () => {
+		assert.strictEqual(ref_link_name(`refs/tags/${'t'.repeat(245)}`).length, 255);
+		assert.strictEqual(ref_link_name(`refs/tags/${'t'.repeat(246)}`), 't'.repeat(246));
 	});
 });
 

@@ -332,7 +332,10 @@ export const LOG_SINCE_MAX_LENGTH = 64;
  */
 export const FuzForgeRepoLogInput = object({
 	id: meta(RepoId, { id_access: { kind: 'admin', gate: 'role' } }),
-	/** A branch, a tag, or a sha, the default branch when omitted. A `cursor` takes its place. */
+	/**
+	 * A branch, a tag, or a sha, the default branch when omitted. A name that a branch and a
+	 * tag share is the branch, and `refs/tags/<name>` the tag. A `cursor` takes its place.
+	 */
 	ref: optional(pipe(string, max_length(255))),
 	/** `DEFAULT_LOG_LIMIT` when omitted. */
 	limit: optional(pipe(number, integer, min_value(1), max_value(200))),
@@ -492,6 +495,7 @@ export type FuzForgeRepoTreeEntry = Infer<typeof FuzForgeRepoTreeEntry>;
 
 export const FuzForgeRepoTreeInput = object({
 	id: meta(RepoId, { id_access: { kind: 'admin', gate: 'role' } }),
+	/** Read as the `ref` of `FuzForgeRepoLogInput` is. */
 	ref: pipe(string, max_length(255)),
 	/** The directory to list, the root when empty. One `is_safe_path` refuses answers not found. */
 	path: with_default(pipe(string, max_length(4096)), ''),
@@ -535,6 +539,7 @@ export type FuzForgeRepoBlobBody = Infer<typeof FuzForgeRepoBlobBody>;
 
 export const FuzForgeRepoBlobInput = object({
 	id: meta(RepoId, { id_access: { kind: 'admin', gate: 'role' } }),
+	/** Read as the `ref` of `FuzForgeRepoLogInput` is. */
 	ref: pipe(string, max_length(255)),
 	path: pipe(string, min_length(1), max_length(4096)),
 	acting: ActingActor

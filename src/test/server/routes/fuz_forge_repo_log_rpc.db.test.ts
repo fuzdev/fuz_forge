@@ -48,8 +48,10 @@ import {
 	type SpawnResponse
 } from './repo_cell_test_helpers.ts';
 
-const RS = '\x1e';
 const FS = '\x00';
+
+/** What every ref resolves to, unless a test says otherwise. */
+const TIP = 'c'.repeat(40);
 
 interface FakeRecord {
 	sha: string;
@@ -63,7 +65,7 @@ interface FakeRecord {
 
 const fake_log_output = (records: Array<FakeRecord>): string =>
 	records
-		.map((c) => [c.sha, c.short, c.subject, c.author, c.email, c.date, c.parents].join(FS) + RS)
+		.map((c) => [c.sha, c.short, c.subject, c.author, c.email, c.date, c.parents].join(FS) + FS)
 		.join('');
 
 /** Build N synthetic records with predictable SHAs (`f0...0`, `f1...1`, …). */
@@ -86,7 +88,10 @@ describe_db('fuz_forge_repo_log', (get_db) => {
 	let test_app: TestApp;
 	let admin: TestAccount;
 	let fake_calls: Array<SpawnCall>;
+	/** Answers the `git log`. */
 	let fake_response: (call: SpawnCall) => SpawnResponse;
+	/** Answers the git command that resolves the ref first. */
+	let fake_resolve: SpawnResponse;
 	let fake_spawn_collect: SpawnCollect;
 	/** What the handler runs git with, the fake unless a test sets another. */
 	let current_spawn_collect: SpawnCollect;
@@ -94,7 +99,9 @@ describe_db('fuz_forge_repo_log', (get_db) => {
 
 	beforeEach(async () => {
 		fake_response = () => ({ stdout: '', code: 0 });
-		const fake = create_fake_spawn_collect((call) => fake_response(call));
+		const fake = create_fake_spawn_collect((call) =>
+			call.args.includes('log') ? fake_response(call) : fake_resolve
+		);
 		fake_calls = fake.calls;
 		fake_spawn_collect = fake.spawn_collect;
 		runtime = create_mock_runtime();
@@ -111,6 +118,7 @@ describe_db('fuz_forge_repo_log', (get_db) => {
 		fake_calls.length = 0;
 		current_spawn_collect = fake_spawn_collect;
 		fake_response = () => ({ stdout: '', code: 0 });
+		fake_resolve = { stdout: `${TIP}\n`, code: 0 };
 		admin = await test_app.create_account({ roles: [ROLE_ADMIN] });
 	});
 
@@ -138,14 +146,14 @@ describe_db('fuz_forge_repo_log', (get_db) => {
 		assert.strictEqual(result.next_cursor, null);
 		assert.strictEqual(result.ref, 'trunk');
 
-		assert.strictEqual(fake_calls.length, 1);
-		const args = fake_calls[0]!.args;
+		assert.strictEqual(fake_calls.length, 2);
+		// The configured branch is resolved by its full name.
+		assert.include(fake_calls[0]!.args, 'refs/heads/trunk');
+		const args = fake_calls[1]!.args;
 		// Server requests `limit + 1` so it can detect "more pages exist".
 		assert.include(args, '-n');
 		assert.strictEqual(args[args.indexOf('-n') + 1], '51');
-		// First page rev is the configured branch by its full name — no cursor.
-		assert.include(args, 'refs/heads/trunk');
-		assert.notInclude(args.join(' '), '^');
+		assert.include(args, TIP);
 	});
 
 	test('sets next_cursor to last commit sha when more pages exist', async () => {
@@ -228,7 +236,7 @@ describe_db('fuz_forge_repo_log', (get_db) => {
 		});
 		assert.isTrue(res.ok);
 
-		const args = fake_calls[0]!.args;
+		const args = fake_calls[1]!.args;
 		assert.include(args, '--author=alice');
 		assert.include(args, '--since=2026-01-01');
 		// path arrives after the `--` separator.
@@ -254,13 +262,9 @@ describe_db('fuz_forge_repo_log', (get_db) => {
 		assert.strictEqual(fake_calls.length, 0);
 	});
 
-	test('maps unknown-revision stderr to an empty page', async () => {
+	test('maps a ref that git finds nothing for to an empty page', async () => {
 		const id = await seed_repo_cell(get_db(), create_pushed_repo_cell_data());
-		fake_response = () => ({
-			stdout: '',
-			stderr: "fatal: ambiguous argument 'main': unknown revision\n",
-			code: 128
-		});
+		fake_resolve = { stdout: '', code: 0 };
 
 		const res = await rpc_call({
 			app: test_app.app,

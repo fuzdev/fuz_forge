@@ -13,7 +13,14 @@ import { join } from 'node:path';
 
 import { afterEach, assert, beforeEach, describe, test } from 'vitest';
 
-import { read_blob, read_commit, read_log, type GitReadDeps } from '#lib/server/git/read.ts';
+import {
+	read_blob,
+	read_commit,
+	read_default_branch_tip,
+	read_log,
+	read_tree,
+	type GitReadDeps
+} from '#lib/server/git/read.ts';
 import { spawn_collect } from '#lib/server/subprocess.ts';
 import { commit_files, create_work_repo, git } from '../../cross_backend/git_helpers.ts';
 
@@ -68,6 +75,103 @@ describe('a replace ref', () => {
 	});
 });
 
+describe('a ref', () => {
+	test('is a branch before a tag, unless it is a sha or a full name', async () => {
+		const older = await commit_files(work, { f: 'older\n' }, 'older');
+		const newer = await commit_files(work, { f: 'newer\n' }, 'newer');
+		const repo_path = await create_bare();
+		for (const [name, sha] of [
+			['refs/heads/both', newer],
+			['refs/tags/both', older],
+			['refs/tags/only-a-tag', older],
+			['refs/heads/feat/é!', newer],
+			['refs/tags/feat/é!', older],
+			// a branch named as the repo's `HEAD`, and a ref the refs page doesn't list
+			['refs/heads/HEAD', older],
+			['refs/tags/unlisted', older],
+			['refs/unlisted', newer],
+			// git would find this one for `refs/heads/only-a-tag`
+			['refs/tags/refs/heads/only-a-tag', newer],
+			// branches named as another ref's full name or as a commit's sha
+			['refs/heads/refs/tags/both', newer],
+			[`refs/heads/${older}`, newer]
+		] as const) {
+			await git(repo_path, ['update-ref', name, sha]);
+		}
+
+		const cases: Array<[ref: string, sha: string]> = [
+			['both', newer],
+			['feat/é!', newer],
+			['refs/heads/both', newer],
+			['refs/tags/both', older],
+			['only-a-tag', older],
+			['tags/both', older],
+			['HEAD', newer],
+			['refs/heads/HEAD', older],
+			['unlisted', older],
+			['refs/unlisted', newer],
+			[older, older],
+			[older.toUpperCase(), older],
+			[older.slice(0, 12), older]
+		];
+		for (const [ref, sha] of cases) {
+			const log = await read_log(deps, { repo_path, ref });
+			assert.ok(log.ok, ref);
+			assert.strictEqual(log.commits[0]?.sha, sha, `the log of ${ref}`);
+
+			const tree = await read_tree(deps, { repo_path, ref, path: '' });
+			assert.ok(tree.ok, ref);
+			assert.strictEqual(tree.resolved_sha, sha, `the tree of ${ref}`);
+
+			const blob = await read_blob(deps, { repo_path, ref, path: 'f' });
+			assert.ok(blob.ok, ref);
+			assert.deepEqual(
+				blob.body,
+				{ kind: 'text', text: sha === newer ? 'newer\n' : 'older\n' },
+				`the blob at ${ref}`
+			);
+		}
+	});
+
+	test('the repo has none of is an empty log, and a missing ref to a tree or a blob', async () => {
+		await commit_files(work, { f: '1' }, 'only');
+		const repo_path = await create_bare();
+		// a bare repo holds a file by the second name
+		for (const ref of ['nope', 'description']) {
+			const log = await read_log(deps, { repo_path, ref });
+			assert.ok(log.ok);
+			assert.lengthOf(log.commits, 0);
+			const tree = await read_tree(deps, { repo_path, ref, path: '' });
+			assert.strictEqual(!tree.ok && tree.reason, 'no_such_ref');
+			const blob = await read_blob(deps, { repo_path, ref, path: 'f' });
+			assert.strictEqual(!blob.ok && blob.reason, 'no_such_ref');
+		}
+		const blob = await read_blob(deps, { repo_path, ref: 'main', path: 'nope' });
+		assert.strictEqual(!blob.ok && blob.reason, 'no_such_path');
+	});
+
+	test('by its full name is that ref alone, whatever a tag is named', async () => {
+		const sha = await commit_files(work, { f: '1' }, 'only');
+		const repo_path = await create_bare();
+		// git would find this one for `refs/heads/gone`
+		await git(repo_path, ['update-ref', 'refs/tags/refs/heads/gone', sha]);
+
+		const ref = 'refs/heads/gone';
+		const tip = await read_default_branch_tip(deps, { repo_path, default_branch: 'gone' });
+		assert.strictEqual(!tip.ok && tip.reason, 'no_such_ref');
+		const log = await read_log(deps, { repo_path, ref });
+		assert.ok(log.ok);
+		assert.lengthOf(log.commits, 0);
+		const tree = await read_tree(deps, { repo_path, ref, path: '' });
+		assert.strictEqual(!tree.ok && tree.reason, 'no_such_ref');
+		const blob = await read_blob(deps, { repo_path, ref, path: 'f' });
+		assert.strictEqual(!blob.ok && blob.reason, 'no_such_ref');
+
+		const main = await read_default_branch_tip(deps, { repo_path, default_branch: 'main' });
+		assert.deepEqual(main, { ok: true, sha });
+	});
+});
+
 describe('the author filter', () => {
 	test('matches the author a commit records, whatever `.mailmap` says', async () => {
 		await commit_files(work, { f: '1' }, 'first');
@@ -93,5 +197,35 @@ describe('the author filter', () => {
 				author
 			);
 		}
+	});
+});
+
+describe('the log', () => {
+	test('has every commit, whatever control characters one holds', async () => {
+		const subjects = ['first', 'a\x1eb', 'last'];
+		const shas: Array<string> = [];
+		for (const subject of subjects) {
+			shas.unshift(await commit_files(work, { f: subject }, subject));
+		}
+		await git(work, ['commit', '--allow-empty', '--author=x\x1ey <x@fuz.dev>', '-m', 'an author']);
+		shas.unshift((await git(work, ['rev-parse', 'HEAD'])).stdout.trim());
+		const repo_path = await create_bare();
+
+		const log = await read_log(deps, { repo_path, ref: 'main' });
+		assert.ok(log.ok);
+		assert.deepEqual(
+			log.commits.map((c) => c.sha),
+			shas
+		);
+		assert.deepEqual(
+			log.commits.map((c) => c.subject),
+			['an author', 'last', 'a\x1eb', 'first']
+		);
+		assert.strictEqual(log.commits[0]!.author_name, 'x\x1ey');
+
+		// a page of the size asked for, which is how the handler sees that there is a next one
+		const page = await read_log(deps, { repo_path, ref: 'main', limit: 3 });
+		assert.ok(page.ok);
+		assert.lengthOf(page.commits, 3);
 	});
 });

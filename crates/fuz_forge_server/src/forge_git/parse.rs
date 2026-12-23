@@ -10,10 +10,10 @@ use fuz_forge_wire::output::{CommitDetail, CommitSummary, RefEntry, TreeEntry};
 
 use crate::text::utf16_len;
 
-/// git-log format string. `%x1e` (RS) terminates each record — appended at the
-/// argv site in `read.rs:read_log`, not carried here — and `%x00` (NUL)
-/// separates fields within a record. Both bytes are forbidden in the
-/// placeholders the forge uses, so a parser keyed off them is unambiguous.
+/// git-log format string. It needs `git log -z`, which ends each record with a
+/// NUL, as `%x00` ends the fields before. No field can hold a NUL, where a
+/// commit's author can put another separator, such as U+001E, in a subject or a
+/// name.
 ///
 /// Field order: `H h s an ae aI P` →
 /// (full_sha, short_sha, subject, author_name, author_email, author_date_iso, parents).
@@ -27,9 +27,6 @@ pub const LOG_RECORD_FORMAT: &str = "%H%x00%h%x00%s%x00%an%x00%ae%x00%aI%x00%P";
 /// message verbatim).
 ///
 /// Field order: `H h s an ae aI cn ce cI P B` → 11 fields.
-///
-/// No trailing `%x1e` — a single-commit fetch yields exactly one record, and
-/// [`parse_commit_detail`] is happy with or without the terminator.
 ///
 /// Byte-identical to `parse.ts:COMMIT_DETAIL_FORMAT` (the TS twin).
 pub const COMMIT_DETAIL_FORMAT: &str =
@@ -122,51 +119,36 @@ pub fn is_safe_path(path: &str) -> bool {
         .all(|seg| !seg.is_empty() && seg != "." && seg != "..")
 }
 
-/// Parse one RS-delimited `git log` record (NUL-separated fields). A leading
-/// newline (git emits one after each record's terminator) is trimmed first.
+/// Parse the output of `git log -z` in [`LOG_RECORD_FORMAT`]. The fields are
+/// counted off in sevens, so a record that is cut short at the end is left out.
 ///
-/// Exactly 7 fields, mirroring `parse.ts:parse_record`'s `fields.length !== 7`
-/// guard: an 8th NUL-separated field means the record is not what
-/// [`LOG_RECORD_FORMAT`] describes (a NUL inside `%s`/`%an` is the only way to
-/// get one), so it is dropped on both backends rather than folded into
-/// `parents` on one and dropped on the other.
-pub fn parse_log_record(record: &str) -> Option<CommitSummary> {
-    let mut parts = record.trim_start_matches(['\n', '\r']).split('\u{0}');
-    let sha = parts.next()?;
-    let short_sha = parts.next()?;
-    let subject = parts.next()?;
-    let author_name = parts.next()?;
-    let author_email = parts.next()?;
-    let author_date = parts.next()?;
-    let parents = parts.next()?;
-    if parts.next().is_some() {
-        return None;
-    }
-    Some(CommitSummary {
-        sha: sha.to_owned(),
-        short_sha: short_sha.to_owned(),
-        subject: subject.to_owned(),
-        author_name: author_name.to_owned(),
-        author_email: author_email.to_owned(),
-        author_date: author_date.to_owned(),
-        parents: parents_field(parents),
-    })
-}
-
-/// Split a `git log --format=<LOG_RECORD_FORMAT>%x1e` stream into its records,
-/// dropping the ones that don't parse.
-///
-/// Twin of `parse.ts:parse_log_records`. The framing is RS-delimited with
-/// blank records skipped: `--format=` is a *tformat*, so git writes
-/// `<record> RS LF` for **every** record including the last, which means each
-/// record past the first arrives with the previous record's LF attached —
-/// trimmed per-record by [`parse_log_record`], while the stream's own trailing
-/// `RS LF` is what the blank-record filter drops.
+/// Twin of `parse.ts:parse_log_records`.
 pub fn parse_log_records(stdout: &str) -> Vec<CommitSummary> {
-    stdout
-        .split('\u{1e}')
-        .filter(|record| !record.trim().is_empty())
-        .filter_map(parse_log_record)
+    let fields: Vec<&str> = stdout.split_terminator('\u{0}').collect();
+    let (records, _cut_short) = fields.as_chunks::<7>();
+    records
+        .iter()
+        .map(
+            |[
+                sha,
+                short_sha,
+                subject,
+                author_name,
+                author_email,
+                author_date,
+                parents,
+            ]| {
+                CommitSummary {
+                    sha: (*sha).to_owned(),
+                    short_sha: (*short_sha).to_owned(),
+                    subject: (*subject).to_owned(),
+                    author_name: (*author_name).to_owned(),
+                    author_email: (*author_email).to_owned(),
+                    author_date: (*author_date).to_owned(),
+                    parents: parents_field(parents),
+                }
+            },
+        )
         .collect()
 }
 
@@ -313,40 +295,34 @@ pub fn parse_tree_record(line: &str) -> Option<TreeEntry> {
 /// `read.ts:is_no_such_ref_stderr`.
 ///
 /// Which message git emits for the same absent ref is decided by the argv
-/// shape, so all three of the forge's rev-bearing shapes need a branch here
-/// (wordings from git 2.47):
+/// shape (wordings from git 2.47):
 ///
 /// - `git log … <rev> --` (`read.rs:read_log`) → `bad revision '<rev>'`.
 ///   Every read that passes the `--` separator lands here: the separator
 ///   settles the rev-vs-pathspec question up front, so git never reaches the
 ///   `ambiguous argument` wording.
-/// - `git rev-parse <ref>` (`read.rs:resolve_sha` for `read.rs:read_tree` —
-///   no `--verify`, no `--`) → `ambiguous argument '<ref>': unknown revision or
-///   path not in the working tree.` This is why the `ambiguous argument` /
-///   `unknown revision` branches stay load-bearing.
-/// - `git rev-parse --verify refs/heads/<b>` (`read.rs:resolve_sha` for
-///   `read.rs:read_default_branch_tip`) → `Needed a single revision`.
-///   `--verify` reports the arity failure without ever naming the rev, and it
-///   is the wording for an empty repo, for a repo whose configured default
-///   branch was never pushed, and for a deleted branch alike.
+/// - `git show-ref --verify <ref>` (`read.rs:resolve_full_ref`) →
+///   `'<ref>' - not a valid ref`. It is the wording for an empty repo, for a repo
+///   whose configured default branch was never pushed, and for a deleted branch
+///   alike.
+///
+/// `git rev-parse --revs-only` (`read.rs:resolve_ref`) prints nothing for a miss
+/// and exits 0.
 ///
 /// `does not have any commits yet` is git's unborn-HEAD wording for a bare
 /// `git log` with *no* rev argument; the forge always passes a rev, so that
 /// branch is defensive rather than reachable from a current argv.
 ///
-/// Over-matching is bounded: `Needed a single revision` is also what
-/// `git rev-parse --verify <ref>:<path>` prints, but that call
-/// (`read.rs:read_blob`'s resolve and its `read.rs:blob_resolve_error`
-/// probe) keys on the exit code alone and never consults this predicate.
+/// `git rev-parse --verify <sha>:<path>` (`read.rs:read_blob`'s resolve and its
+/// `read.rs:blob_resolve_error` probe) keys on the exit code alone and never
+/// consults this predicate.
 ///
 /// Without these branches an absent branch, an empty repo, and a
 /// force-push-GC'd cursor all answer 503 instead of the empty page / `null`
 /// tip the readers document.
 pub fn is_no_such_ref_stderr(stderr: &str) -> bool {
-    stderr.contains("unknown revision")
-        || stderr.contains("ambiguous argument")
-        || stderr.contains("bad revision")
-        || stderr.contains("Needed a single revision")
+    stderr.contains("bad revision")
+        || stderr.contains("not a valid ref")
         || stderr.contains("does not have any commits yet")
 }
 

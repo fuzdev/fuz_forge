@@ -12,40 +12,64 @@
 	"tables": {
 		"log": [
 			{
-				"stream": "96c476fb6ffd47cc3c4cd5180adbdcde16891a84\u000096c476f\u0000tree entries\u0000Forge Test\u0000test@fuz.dev\u00002026-01-01T00:00:00Z\u00006fb8b7e12d652aae23b018d25506e892b5514a34\u001e\n6fb8b7e12d652aae23b018d25506e892b5514a34\u00006fb8b7e\u0000merge side into main\u0000Forge Test\u0000test@fuz.dev\u00002026-01-01T00:00:00Z\u00005cdcb7b4cce8e09cab1d2b7bd40dcd89235b6e19 b7a2d83fec3a2ed387b4d92c853789da00078a70\u001e\n5cdcb7b4cce8e09cab1d2b7bd40dcd89235b6e19\u00005cdcb7b\u0000main commit\u0000Forge Test\u0000test@fuz.dev\u00002026-01-01T00:00:00Z\u00004ca37da55e96e9a83447bed1c0d1ab756d6e0fd9\u001e\n",
+				"stream": "01d6c0fdec817fd29a80e3f7c4d4344d353212c5\u000001d6c0f\u0000a\u001eb\u0000x\u001ey\u0000test@fuz.dev\u00002026-01-01T00:00:00Z\u00000661b04cfdb9440a377745b6a020feb42999e508\u00000661b04cfdb9440a377745b6a020feb42999e508\u00000661b04\u0000merge side into main\u0000Forge Test\u0000test@fuz.dev\u00002026-01-01T00:00:00Z\u0000ff397a7b4ad2880ee255bac25c2c54fec13a08b4 0c112093aad82e2df9272162ca497534210aaca8\u0000ff397a7b4ad2880ee255bac25c2c54fec13a08b4\u0000ff397a7\u0000main commit\u0000Forge Test\u0000test@fuz.dev\u00002026-01-01T00:00:00Z\u0000e260131b68349bcf8e9c237b9a9de107c8e62064\u00000c112093aad82e2df9272162ca497534210aaca8\u00000c11209\u0000side commit\u0000Forge Test\u0000test@fuz.dev\u00002026-01-01T00:00:00Z\u0000e260131b68349bcf8e9c237b9a9de107c8e62064\u0000e260131b68349bcf8e9c237b9a9de107c8e62064\u0000e260131\u0000base commit\u0000Forge Test\u0000test@fuz.dev\u00002026-01-01T00:00:00Z\u0000\u0000",
 				"expected": [
 					{
-						"sha": "96c476fb6ffd47cc3c4cd5180adbdcde16891a84",
-						"short_sha": "96c476f",
-						"subject": "tree entries",
-						"author_name": "Forge Test",
+						"sha": "01d6c0fdec817fd29a80e3f7c4d4344d353212c5",
+						"short_sha": "01d6c0f",
+						"subject": "a\u001eb",
+						"author_name": "x\u001ey",
 						"author_email": "test@fuz.dev",
 						"author_date": "2026-01-01T00:00:00Z",
-						"parents": ["6fb8b7e12d652aae23b018d25506e892b5514a34"]
+						"parents": [
+							"0661b04cfdb9440a377745b6a020feb42999e508"
+						]
 					},
 					{
-						"sha": "6fb8b7e12d652aae23b018d25506e892b5514a34",
-						"short_sha": "6fb8b7e",
+						"sha": "0661b04cfdb9440a377745b6a020feb42999e508",
+						"short_sha": "0661b04",
 						"subject": "merge side into main",
 						"author_name": "Forge Test",
 						"author_email": "test@fuz.dev",
 						"author_date": "2026-01-01T00:00:00Z",
 						"parents": [
-							"5cdcb7b4cce8e09cab1d2b7bd40dcd89235b6e19",
-							"b7a2d83fec3a2ed387b4d92c853789da00078a70"
+							"ff397a7b4ad2880ee255bac25c2c54fec13a08b4",
+							"0c112093aad82e2df9272162ca497534210aaca8"
 						]
 					},
 					{
-						"sha": "5cdcb7b4cce8e09cab1d2b7bd40dcd89235b6e19",
-						"short_sha": "5cdcb7b",
+						"sha": "ff397a7b4ad2880ee255bac25c2c54fec13a08b4",
+						"short_sha": "ff397a7",
 						"subject": "main commit",
 						"author_name": "Forge Test",
 						"author_email": "test@fuz.dev",
 						"author_date": "2026-01-01T00:00:00Z",
-						"parents": ["4ca37da55e96e9a83447bed1c0d1ab756d6e0fd9"]
+						"parents": [
+							"e260131b68349bcf8e9c237b9a9de107c8e62064"
+						]
+					},
+					{
+						"sha": "0c112093aad82e2df9272162ca497534210aaca8",
+						"short_sha": "0c11209",
+						"subject": "side commit",
+						"author_name": "Forge Test",
+						"author_email": "test@fuz.dev",
+						"author_date": "2026-01-01T00:00:00Z",
+						"parents": [
+							"e260131b68349bcf8e9c237b9a9de107c8e62064"
+						]
+					},
+					{
+						"sha": "e260131b68349bcf8e9c237b9a9de107c8e62064",
+						"short_sha": "e260131",
+						"subject": "base commit",
+						"author_name": "Forge Test",
+						"author_email": "test@fuz.dev",
+						"author_date": "2026-01-01T00:00:00Z",
+						"parents": []
 					}
 				],
-				"note": "`git log -n 3 --format=<LOG_RECORD_FORMAT>%x1e main --`, captured verbatim from a scratch repo whose history is `base commit` -> (`side commit` | `main commit`) -> `merge side into main` -> `tree entries`, with a fixed identity and GIT_AUTHOR_DATE = GIT_COMMITTER_DATE = 2026-01-01T00:00:00+00:00. Two properties a hand-written fixture would not carry: git writes `<record> RS LF` after EVERY record (`--format=` is a tformat), so records 2 and 3 arrive with the previous record's LF attached; and the middle record is a merge, whose `%P` is two space-separated parents in git's own order."
+				"note": "`git log -z --format=<LOG_RECORD_FORMAT> main --`, captured verbatim from a scratch repo whose history is `base commit` -> (`side commit` | `main commit`) -> `merge side into main` -> a commit whose subject and author hold U+001E, with a fixed identity and GIT_AUTHOR_DATE = GIT_COMMITTER_DATE = 2026-01-01T00:00:00+00:00. `expected` is read field by field with `git show -s`. A NUL ends every field, the last of a record included, so the root commit, whose parents are empty, ends in two; and the merge's `%P` is two space-separated parents in git's own order."
 			}
 		],
 		"refs": [

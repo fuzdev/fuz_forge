@@ -3,7 +3,7 @@
 
 	import Tabs from './Tabs.svelte';
 	import Tab from './Tab.svelte';
-	import { ref_path_rest } from './repo_ref_paths.ts';
+	import { ref_link_name, ref_path_rest } from './repo_ref_paths.ts';
 
 	const {
 		id,
@@ -22,7 +22,7 @@
 	<Tab
 		href={resolve('/admin/repos/[id]/tree/[...rest]', {
 			id,
-			rest: ref_path_rest(default_branch, '')
+			rest: ref_path_rest(ref_link_name(`refs/heads/${default_branch}`), '')
 		})}
 		selected={selected === 'tree'}
 	>

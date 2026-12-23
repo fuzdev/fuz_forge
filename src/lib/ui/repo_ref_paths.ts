@@ -27,6 +27,23 @@ export const ref_short_name = (full: string): string => {
 };
 
 /**
+ * The name to link a ref by, from its full name: a branch's short name, and the full name of
+ * a tag, since the server takes a short name for the branch when both exist. A branch whose
+ * short name would read as `HEAD`, as a sha, or as a full name keeps its full name.
+ */
+export const ref_link_name = (full: string): string => {
+	const short = ref_short_name(full);
+	// a request's `ref` holds at most 255
+	if (full.length > 255) return short;
+	const is_plain =
+		full.startsWith('refs/heads/') &&
+		short !== 'HEAD' &&
+		!short.startsWith('refs/') &&
+		!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i.test(short);
+	return is_plain ? short : full;
+};
+
+/**
  * Parses the `[...rest]` param of a `tree` or `blob` route, the inverse of `ref_path_rest`. A
  * param with no `:` is all ref. Empty segments are dropped from both halves, since the param is
  * the address bar's text as typed.

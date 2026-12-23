@@ -27,6 +27,7 @@ import { proxy_to_git_http_backend } from '#lib/server/routes/git_cgi.ts';
 import type { GitAuthOk, GitRequest } from '#lib/server/routes/repo_git_auth.ts';
 import { spawn_collect } from '#lib/server/subprocess.ts';
 import { commit_files, create_work_repo, git } from '../../cross_backend/git_helpers.ts';
+import { load_parity_fixture, parity_rows, parity_string } from '../../fixtures/parity/load.ts';
 
 const REPO_ID = '00000000-0000-4000-8000-000000000001';
 
@@ -34,6 +35,10 @@ let store: string;
 let work: string;
 let repo: string;
 let server: Server;
+/** What the stand-in for `/internal/repo-config` answers. */
+let default_branch: string;
+/** The updates the hooks posted to `/internal/repo-receive-callback`, a list to a call. */
+let posted: Array<Array<{ old: string; new: string; ref: string }>>;
 
 const runtime = create_node_runtime([]);
 const storage_deps = {
@@ -45,9 +50,16 @@ const storage_deps = {
 beforeEach(async () => {
 	store = await mkdtemp(join(tmpdir(), 'fuz_forge-hooks-'));
 	work = await create_work_repo('hooks');
-	server = createServer((_req, res) => {
-		res.setHeader('Content-Type', 'application/json');
-		res.end(JSON.stringify({ default_branch: 'main' }));
+	default_branch = 'main';
+	posted = [];
+	server = createServer((req, res) => {
+		const chunks: Array<Buffer> = [];
+		req.on('data', (chunk: Buffer) => chunks.push(chunk));
+		req.on('end', () => {
+			if (req.method === 'POST') posted.push(JSON.parse(String(Buffer.concat(chunks))).updates);
+			res.setHeader('Content-Type', 'application/json');
+			res.end(JSON.stringify({ default_branch }));
+		});
 	});
 	await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
 	({ path: repo } = await init_bare_repo(storage_deps, REPO_ID));
@@ -135,4 +147,38 @@ describe('the pre-receive guard on the default branch', () => {
 		assert.strictEqual(refused.code, 1, 'an unrelated history is refused');
 		assert.include(refused.stderr, 'non-fast-forward push to main rejected');
 	});
+});
+
+describe('a branch name reaches the hooks whole', () => {
+	// Git allows whitespace beyond ASCII in a ref name. The Rust twin's hooks run over the
+	// same names.
+	const branches = parity_rows(load_parity_fixture('hook_ref_lines'), 'branches').map((row) =>
+		parity_string(row, 'name')
+	);
+
+	test('in what post-receive posts', async () => {
+		const old = '1'.repeat(40);
+		const updates = branches.map((name) => ({
+			old,
+			new: '2'.repeat(40),
+			ref: `refs/heads/${name}`
+		}));
+		const lines = updates.map((u) => `${u.old} ${u.new} ${u.ref}\n`).join('');
+		assert.deepEqual(await run_hook('post-receive', lines), { code: 0, stderr: '' });
+		assert.deepEqual(posted, [updates]);
+	});
+
+	for (const name of branches) {
+		test(`in the pre-receive guard on ${JSON.stringify(name)}`, async () => {
+			default_branch = name;
+			const old = await commit_files(work, { f: '1' }, 'first');
+			await store_commit(old);
+			await git(work, ['checkout', '--orphan', 'other']);
+			const unrelated = await commit_files(work, { f: '2' }, 'unrelated');
+			await store_commit(unrelated);
+			const refused = await run_hook('pre-receive', `${old} ${unrelated} refs/heads/${name}\n`);
+			assert.strictEqual(refused.code, 1);
+			assert.include(refused.stderr, `non-fast-forward push to`);
+		});
+	}
 });

@@ -408,13 +408,11 @@ describe('repo push (cross-process, both backends)', () => {
 		);
 	});
 
-	// `read_default_branch_tip` spawns `git rev-parse --verify
-	// refs/heads/<default_branch>` — the one forge argv shape with neither a
-	// `--verify`-less form nor a `--` separator, so git answers an absent ref
-	// with `fatal: Needed a single revision` rather than the log reader's `bad
-	// revision`. Both backends' `is_no_such_ref_stderr` had missed that wording,
-	// so the two shapes below — the ones both docs promise as `head_sha: null` —
-	// answered 503 on each instead.
+	// `read_default_branch_tip` spawns `git show-ref --verify --hash
+	// refs/heads/<default_branch>`, which answers an absent ref with `'<ref>' - not a
+	// valid ref` rather than the log reader's `bad revision`. A wording that
+	// `is_no_such_ref_stderr` misses would make a 503 of the two shapes below, which are
+	// documented as `head_sha: null`.
 	//
 	// These two are the *reachable* absent-default-branch shapes. A third,
 	// deleting the default branch over the push path, is refused twice over:

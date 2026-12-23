@@ -36,7 +36,7 @@ use axum::extract::{ConnectInfo, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Json, Response};
 use axum::routing::{get, post};
-use fuz_cell::cell_queries::query_cell_update;
+use fuz_cell::cell_queries::{query_cell_lock_for_write, query_cell_update};
 use fuz_db::Pool;
 use fuz_http::{
     RouteParams, db_unavailable_response_with_source, internal_error_response_with_source,
@@ -178,14 +178,18 @@ async fn verify_repo_secret(
     let Ok(raw) = serde_json::from_str::<Value>(&data_text) else {
         return Ok(None);
     };
+    Ok(verify_repo_cell_data(id, raw, provided_secret))
+}
+
+/// Narrow a repo cell's `data` and compare the secret, `None` when either fails.
+fn verify_repo_cell_data(id: Uuid, raw: Value, provided_secret: &str) -> Option<VerifiedRepoCell> {
     // Borrowed deserialize — no `raw.clone()` just to hand serde an owned value.
-    let Ok(cell) = RepoCellData::deserialize(&raw) else {
-        return Ok(None);
-    };
-    if !ct_eq(&cell.hook_secret_hash, &hash_hook_secret(provided_secret)) {
-        return Ok(None);
-    }
-    Ok(Some(VerifiedRepoCell { id, raw, cell }))
+    let cell = RepoCellData::deserialize(&raw).ok()?;
+    ct_eq(&cell.hook_secret_hash, &hash_hook_secret(provided_secret)).then_some(VerifiedRepoCell {
+        id,
+        raw,
+        cell,
+    })
 }
 
 /// Read the `X-FuzForge-Repo-Secret` header as a `&str`, or `None`. An empty
@@ -297,14 +301,12 @@ async fn handle_repo_receive_callback(
     if !updates_are_valid(&parsed) {
         return unauthorized();
     }
-    let verified = match verify_repo_secret(&state.pool, &parsed.repo_id, secret).await {
-        Ok(Some(verified)) => verified,
+    // A wrong secret is refused here, before it can wait on the row's lock.
+    let cell_id = match verify_repo_secret(&state.pool, &parsed.repo_id, secret).await {
+        Ok(Some(verified)) => verified.id,
         Ok(None) => return unauthorized(),
         Err(fault) => return fault,
     };
-
-    let now_iso = rfc3339_now();
-    let (next, head_sha) = compute_next_cell_data(&verified, &parsed, &now_iso);
 
     let mut client = match state.pool.get().await {
         Ok(client) => client,
@@ -315,11 +317,10 @@ async fn handle_repo_receive_callback(
             );
         }
     };
-    // A transaction committed through `commit_checked`, not an autocommit
-    // write, though it holds one statement: the commit marks the request, so a
-    // hook that gives up past it (its client times out) no longer cancels the
-    // broadcast below — the serve's write tracker finishes the request. Every
-    // early return drops `tx`, which rolls it back.
+    // Committed through `commit_checked`, which marks the request, so a hook that
+    // gives up past it (its client times out) no longer cancels the broadcast
+    // below — the serve's write tracker finishes the request. Every early return
+    // drops `tx`, which rolls it back.
     let tx = match client.transaction().await {
         Ok(tx) => tx,
         Err(e) => {
@@ -329,6 +330,30 @@ async fn handle_repo_receive_callback(
             );
         }
     };
+    // Checked again under the lock, so that the secret is still the repo's when
+    // the cell is written, and the write is over the cell's current data: a
+    // rotation can commit between the check above and this one.
+    let locked = match query_cell_lock_for_write(&tx, cell_id).await {
+        Ok(locked) => locked,
+        Err(e) => {
+            return internal_error_response_with_source("internal_routes: repo cell lock", &e);
+        }
+    };
+    let Some(verified) = locked
+        .filter(|row| {
+            row.kind.as_deref() == Some("repo")
+                && row
+                    .path
+                    .as_deref()
+                    .is_some_and(|path| path.starts_with(REPO_PATH_PREFIX))
+        })
+        .and_then(|row| verify_repo_cell_data(row.id, row.data, secret))
+    else {
+        return unauthorized();
+    };
+    let now_iso = rfc3339_now();
+    let (next, head_sha) = compute_next_cell_data(&verified, &parsed, &now_iso);
+
     // The spine's content write: `refs` re-derived and `revision` moved, and
     // `updated_by` kept, since a push hook acts for no actor (the pusher is
     // `data.push.last_pushed_by`). Twin of the TS route's `query_cell_update`.

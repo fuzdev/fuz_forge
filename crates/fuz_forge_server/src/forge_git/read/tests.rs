@@ -248,9 +248,9 @@ fn fail_detail_mirrors_the_ts_rendering() {
 /// an arbitrary cwd, git can fail for unrelated reasons and the assertion
 /// passes by accident).
 ///
-/// This argv shape — `rev-parse --verify refs/heads/<absent>` — is the
-/// default-branch tip's, and git answers it with `fatal: Needed a single
-/// revision`, not the log reader's `bad revision`.
+/// This argv shape — `show-ref --verify --hash refs/heads/<absent>` — is the
+/// default-branch tip's, and git answers it with `not a valid ref`, not the log
+/// reader's `bad revision`.
 #[tokio::test]
 async fn git_run_classifies_a_real_nonzero_exit() {
     let repo = ScratchBareRepo::create();
@@ -258,8 +258,9 @@ async fn git_run_classifies_a_real_nonzero_exit() {
         &test_git_path(),
         repo.path(),
         vec![
-            "rev-parse".to_owned(),
+            "show-ref".to_owned(),
             "--verify".to_owned(),
+            "--hash".to_owned(),
             "refs/heads/fuz-forge-no-such-ref-xyz".to_owned(),
         ],
         4096,
@@ -299,8 +300,8 @@ async fn read_log_maps_a_no_such_ref_exit_to_the_empty_page() {
     );
 }
 
-/// The other caller mapping: `rev-parse --verify refs/heads/<absent>`'s
-/// `Needed a single revision` is the `null` tip
+/// The other caller mapping: `show-ref --verify refs/heads/<absent>`'s
+/// `not a valid ref` is the `null` tip
 /// [`read_default_branch_tip`] documents (and `fuz_forge_repo_resync`
 /// writes), not a 503 that would leave a stale `head_sha` in place.
 #[tokio::test]
@@ -484,4 +485,157 @@ async fn the_author_filter_reads_past_a_mailmap() {
         let subjects: Vec<&str> = log.iter().map(|c| c.subject.as_str()).collect();
         assert_eq!(subjects, expected, "{author}");
     }
+}
+
+/// The log has every commit, whatever control characters one holds, and a page
+/// is of the size asked for, which is how the handler sees that there is a next
+/// one.
+#[tokio::test]
+async fn the_log_has_a_commit_that_holds_control_characters() {
+    let repo = ScratchBareRepo::create();
+    let first = repo.commit("main", "first", &[("f", "1")], &[]);
+    let second = repo.commit("main", "a\u{1e}b", &[("f", "2")], &[&first]);
+    let tree = repo.git(&["rev-parse", "main:"]);
+    let author = "x\u{1e}y <x@fuz.dev> 1700000000 +0000";
+    let third = repo.git_stdin(
+        &["hash-object", "-t", "commit", "-w", "--stdin"],
+        &format!(
+            "tree {tree}\nparent {second}\nauthor {author}\ncommitter {author}\n\nan author\n"
+        ),
+    );
+    repo.git(&["update-ref", "refs/heads/main", &third]);
+
+    let filters = LogFilters::default();
+    let log = read_log(&test_git_path(), repo.path(), "main", None, 10, &filters)
+        .await
+        .expect("the log reads");
+    let shas: Vec<&str> = log.iter().map(|c| c.sha.as_str()).collect();
+    assert_eq!(shas, [&third, &second, &first]);
+    assert_eq!(log[0].author_name, "x\u{1e}y");
+    assert_eq!(log[1].subject, "a\u{1e}b");
+
+    let page = read_log(&test_git_path(), repo.path(), "main", None, 2, &filters)
+        .await
+        .expect("the page reads");
+    assert_eq!(page.len(), 2);
+}
+
+/// A `ref` is a branch before a tag, unless it is a sha or a full name.
+#[tokio::test]
+async fn a_ref_is_a_branch_before_a_tag() {
+    let repo = ScratchBareRepo::create();
+    let older = repo.commit("main", "older", &[("f", "older\n")], &[]);
+    let newer = repo.commit("main", "newer", &[("f", "newer\n")], &[&older]);
+    let sha_named = format!("refs/heads/{older}");
+    for (name, sha) in [
+        ("refs/heads/both", &newer),
+        ("refs/tags/both", &older),
+        ("refs/tags/only-a-tag", &older),
+        ("refs/heads/feat/é!", &newer),
+        ("refs/tags/feat/é!", &older),
+        // a branch named as the repo's `HEAD`, and a ref the refs page doesn't list
+        ("refs/heads/HEAD", &older),
+        ("refs/tags/unlisted", &older),
+        ("refs/unlisted", &newer),
+        // git would find this one for `refs/heads/only-a-tag`
+        ("refs/tags/refs/heads/only-a-tag", &newer),
+        // branches named as another ref's full name or as a commit's sha
+        ("refs/heads/refs/tags/both", &newer),
+        (&sha_named, &newer),
+    ] {
+        repo.git(&["update-ref", name, sha]);
+    }
+
+    let git_path = test_git_path();
+    let upper = older.to_uppercase();
+    for (ref_, sha) in [
+        ("both", &newer),
+        ("feat/é!", &newer),
+        ("refs/heads/both", &newer),
+        ("refs/tags/both", &older),
+        ("only-a-tag", &older),
+        ("tags/both", &older),
+        ("HEAD", &newer),
+        ("refs/heads/HEAD", &older),
+        ("unlisted", &older),
+        ("refs/unlisted", &newer),
+        (older.as_str(), &older),
+        (upper.as_str(), &older),
+        (&older[..12], &older),
+    ] {
+        let filters = LogFilters::default();
+        let log = read_log(&git_path, repo.path(), ref_, None, 10, &filters)
+            .await
+            .expect("the log reads");
+        assert_eq!(&log[0].sha, sha, "the log of {ref_}");
+
+        let (_, resolved_sha) = read_tree(&git_path, repo.path(), ref_, "")
+            .await
+            .expect("the tree reads");
+        assert_eq!(&resolved_sha, sha, "the tree of {ref_}");
+
+        let blob = read_blob(&git_path, repo.path(), ref_, "f")
+            .await
+            .expect("the blob reads");
+        let expected = if *sha == newer { "newer\n" } else { "older\n" };
+        assert!(
+            matches!(&blob.body, BlobBody::Text { text } if text == expected),
+            "the blob at {ref_}"
+        );
+    }
+}
+
+/// A `ref` the repo has none of is an empty log, and a missing ref to a tree or
+/// a blob.
+#[tokio::test]
+async fn an_absent_ref_is_an_empty_log_and_a_missing_ref() {
+    let repo = ScratchBareRepo::create();
+    repo.commit("main", "only", &[("f", "1")], &[]);
+    let git_path = test_git_path();
+    let missing = |what: &str| not_found(what, None).message;
+    // a bare repo holds a file by the second name
+    for ref_ in ["nope", "description"] {
+        let filters = LogFilters::default();
+        let log = read_log(&git_path, repo.path(), ref_, None, 10, &filters)
+            .await
+            .expect("an empty page");
+        assert!(log.is_empty(), "{ref_}");
+        let tree = read_tree(&git_path, repo.path(), ref_, "").await;
+        assert_eq!(tree.unwrap_err().message, missing("ref"), "{ref_}");
+        let blob = read_blob(&git_path, repo.path(), ref_, "f").await;
+        assert_eq!(blob.unwrap_err().message, missing("ref"), "{ref_}");
+    }
+    let blob = read_blob(&git_path, repo.path(), "main", "nope").await;
+    assert_eq!(blob.unwrap_err().message, missing("path"));
+}
+
+/// A ref by its full name is that ref alone, whatever a tag is named.
+#[tokio::test]
+async fn a_full_ref_name_is_that_ref_alone() {
+    let repo = ScratchBareRepo::create();
+    let sha = repo.commit("main", "only", &[("f", "1")], &[]);
+    // git would find this one for `refs/heads/gone`
+    repo.git(&["update-ref", "refs/tags/refs/heads/gone", &sha]);
+    let git_path = test_git_path();
+    let missing = not_found("ref", None).message;
+
+    let tip = read_default_branch_tip(&git_path, repo.path(), "gone", GIT_READ_TIMEOUT)
+        .await
+        .expect("the tip reads");
+    assert_eq!(tip, None);
+    let ref_ = "refs/heads/gone";
+    let filters = LogFilters::default();
+    let log = read_log(&git_path, repo.path(), ref_, None, 10, &filters)
+        .await
+        .expect("an empty page");
+    assert!(log.is_empty(), "{log:?}");
+    let tree = read_tree(&git_path, repo.path(), ref_, "").await;
+    assert_eq!(tree.unwrap_err().message, missing);
+    let blob = read_blob(&git_path, repo.path(), ref_, "f").await;
+    assert_eq!(blob.unwrap_err().message, missing);
+
+    let main = read_default_branch_tip(&git_path, repo.path(), "main", GIT_READ_TIMEOUT)
+        .await
+        .expect("the tip reads");
+    assert_eq!(main.as_deref(), Some(sha.as_str()));
 }

@@ -21,14 +21,20 @@ import type { QueryDeps } from '@fuzdev/fuz_app/db/query_deps.ts';
 import type { Uuid } from '@fuzdev/fuz_app/primitive_schemas.ts';
 import type { JsonObject } from '@fuzdev/fuz_util/json.ts';
 import { to_error_message } from '@fuzdev/fuz_util/error.ts';
+import type { Logger } from '@fuzdev/fuz_util/log.ts';
 import {
 	query_cell_get_by_path,
 	query_cell_create,
+	query_cell_lock_for_write,
 	query_cell_update,
 	type CellRow
 } from '@fuzdev/fuz_app/db/cell_queries.ts';
 
-import { repo_cell_path, type RepoCellData } from '../../fuz_forge/repo/plan_repo.ts';
+import {
+	narrow_repo_cell_data,
+	repo_cell_path,
+	type RepoCellData
+} from '../../fuz_forge/repo/plan_repo.ts';
 import { format_issue, parse } from '@fuzdev/fuz_schema/schema.ts';
 import { RepoSlug, repo_name_from_slug } from '../../fuz_forge/repo/repo_id.ts';
 import {
@@ -101,6 +107,31 @@ export const ROTATE_SECRET_REVERTED_MESSAGE = 'rotate-secret failed; reverted to
 /** The message for a rotation that couldn't write the new scripts nor restore the old ones. */
 export const ROTATE_SECRET_PARTIAL_MESSAGE =
 	'rotate-secret partially applied: hook scripts on disk may not match cell.hook_secret_hash; manual reconciliation required';
+
+/**
+ * Resolve a repo as `resolve_repo_cell` does, and hold its cell's row until the
+ * transaction ends. A mutation writes the cell's whole `data` back, so a push or a
+ * rotation that landed between its read and its write would be undone.
+ */
+const resolve_and_lock_repo_cell = async (
+	deps: Pick<FuzForgeRoutesDeps, 'query_deps' | 'runtime'>,
+	log: Logger,
+	method: string,
+	input: { id?: string; slug?: string }
+): ReturnType<typeof resolve_repo_cell> => {
+	const resolved = await resolve_repo_cell(deps, log, method, input);
+	// what the row held before the lock may be out of date
+	const locked = await query_cell_lock_for_write(deps.query_deps, resolved.cell.id);
+	const data = locked && narrow_repo_cell_data(locked.data);
+	if (!data) throw jsonrpc_errors.not_found('repo');
+	return { ...resolved, data, raw_data: locked.data as JsonObject };
+};
+
+/**
+ * Time limit of the git run in a resync, which holds the cell's row. A push's callback
+ * waits for that row, and the hook gives it 5 s, so the limit stays well under that.
+ */
+const RESYNC_GIT_TIMEOUT_MS = 2000;
 
 interface AssembleRepoDeps {
 	storage: RepoStorageDeps;
@@ -315,14 +346,14 @@ export const create_fuz_forge_repo_write_rpc_actions = (
 					data,
 					raw_data,
 					repo_path: resync_repo_path
-				} = await resolve_repo_cell(
+				} = await resolve_and_lock_repo_cell(
 					{ query_deps: tx_deps, runtime },
 					log,
 					'fuz_forge_repo_resync',
 					input
 				);
 				const tip = await read_default_branch_tip(
-					{ spawn_collect: sc, runtime },
+					{ spawn_collect: spawn_collect_within(sc, RESYNC_GIT_TIMEOUT_MS), runtime },
 					{ repo_path: resync_repo_path, default_branch: data.default_branch }
 				);
 				if (!tip.ok && tip.reason !== 'no_such_ref') {
@@ -361,7 +392,7 @@ export const create_fuz_forge_repo_write_rpc_actions = (
 					)
 				};
 				const tx_deps: QueryDeps = { db: ctx.db };
-				const { cell, raw_data } = await resolve_repo_cell(
+				const { cell, raw_data } = await resolve_and_lock_repo_cell(
 					{ query_deps: tx_deps, runtime },
 					log,
 					'fuz_forge_repo_rotate_secret',

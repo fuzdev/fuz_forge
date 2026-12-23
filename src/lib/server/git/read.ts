@@ -251,19 +251,22 @@ const collect_git_log = async (
 	return { ok: false, reason: 'subprocess_failed', detail: fail_detail(r) };
 };
 
+/** Outcome of `resolve_sha`, and of what is built on it. */
+type ResolvedSha =
+	| { ok: true; sha: string }
+	| { ok: false; reason: 'no_such_ref' | 'subprocess_failed' | 'timed_out'; detail: string };
+
 /**
- * Runs a `git rev-parse` and reads the one SHA it prints, telling a missing ref from a
- * failure. Twin of `resolve_sha` in `forge_git/read.rs`.
+ * Runs a git command that prints one SHA and reads it, telling a missing ref from a failure.
+ * A run that succeeds and prints nothing is a missing ref, as `rev-parse --revs-only` has it.
+ * Twin of `resolve_sha` in `forge_git/read.rs`.
  */
 const resolve_sha = async (
 	deps: GitReadDeps,
 	repo_path: string,
-	rev_args: Array<string>
-): Promise<
-	| { ok: true; sha: string }
-	| { ok: false; reason: 'no_such_ref' | 'subprocess_failed' | 'timed_out'; detail: string }
-> => {
-	const r = await run_git(deps, repo_path, rev_args, 4096);
+	args: Array<string>
+): Promise<ResolvedSha> => {
+	const r = await run_git(deps, repo_path, args, 4096);
 	if (!r.ok) {
 		if (r.kind === 'nonzero' && is_no_such_ref_stderr(r.stderr)) {
 			return { ok: false, reason: 'no_such_ref', detail: r.stderr };
@@ -275,10 +278,43 @@ const resolve_sha = async (
 		};
 	}
 	const sha = decode(r.stdout).trim();
+	if (sha === '') return { ok: false, reason: 'no_such_ref', detail: 'git printed no sha' };
 	if (!is_full_sha(sha)) {
-		return { ok: false, reason: 'subprocess_failed', detail: 'rev-parse returned non-sha' };
+		return { ok: false, reason: 'subprocess_failed', detail: 'git printed a non-sha' };
 	}
 	return { ok: true, sha };
+};
+
+/**
+ * Reads the SHA of `HEAD` or of a ref by its full name, and finds no other ref for it.
+ * `git rev-parse` would take the tag `refs/tags/refs/heads/main` for a missing
+ * `refs/heads/main`. Twin of `resolve_full_ref` in `forge_git/read.rs`.
+ */
+const resolve_full_ref = (
+	deps: GitReadDeps,
+	repo_path: string,
+	ref: string
+): Promise<ResolvedSha> => resolve_sha(deps, repo_path, ['show-ref', '--verify', '--hash', ref]);
+
+/**
+ * Resolves the `ref` of a request to a SHA. A name that a branch and a tag share is the
+ * branch, where git would take the tag. `HEAD` and a name under `refs/` are that ref alone.
+ * Git reads what is left: a full sha, of 40 or 64 digits, and a name that is no branch or
+ * tag. Check `is_safe_ref_name` first. Twin of `resolve_ref` in `forge_git/read.rs`.
+ */
+const resolve_ref = async (
+	deps: GitReadDeps,
+	repo_path: string,
+	ref: string
+): Promise<ResolvedSha> => {
+	if (ref === 'HEAD' || ref.startsWith('refs/')) return resolve_full_ref(deps, repo_path, ref);
+	if (!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i.test(ref)) {
+		for (const full of [`refs/heads/${ref}`, `refs/tags/${ref}`]) {
+			const named = await resolve_full_ref(deps, repo_path, full);
+			if (named.ok || named.reason !== 'no_such_ref') return named;
+		}
+	}
+	return resolve_sha(deps, repo_path, ['rev-parse', '--revs-only', '--default', ref]);
 };
 
 /** Runs a filtered `git log` from a ref, or from a cursor in its place. */
@@ -300,17 +336,22 @@ export const read_log = async (
 		// through past the spec's max-length check.
 		return { ok: false, reason: 'no_such_ref', detail: `invalid cursor: ${cursor}` };
 	}
-	const rev = cursor === undefined ? ref : `${cursor}^`;
+	let rev: string;
+	if (cursor === undefined) {
+		const tip = await resolve_ref(deps, repo_path, ref);
+		if (!tip.ok) {
+			// an empty repo or a branch never pushed is an empty page
+			if (tip.reason === 'no_such_ref') return { ok: true, commits: [] };
+			return { ok: false, reason: 'subprocess_failed', detail: tip.detail };
+		}
+		rev = tip.sha;
+	} else {
+		rev = `${cursor}^`;
+	}
 
 	// `--author` matches the names a `.mailmap` on the default branch gives by default,
 	// while the format prints the ones the commits record.
-	const args = [
-		'log',
-		'--no-mailmap',
-		'-n',
-		String(limit),
-		`--format=${LOG_RECORD_FORMAT}%x1e`
-	];
+	const args = ['log', '-z', '--no-mailmap', '-n', String(limit), `--format=${LOG_RECORD_FORMAT}`];
 	if (author !== undefined && author.length > 0) {
 		// A regex passed through unmodified: git compiles it, and an
 		// uncompilable one comes back as the `invalid_pattern` reason via
@@ -335,11 +376,9 @@ export const read_log = async (
  * in a repo never pushed to. The other reasons say nothing about the branch, so don't
  * clear a recorded `head_sha` on them.
  */
-export type GitDefaultBranchTipResult =
-	| { ok: true; sha: string }
-	| { ok: false; reason: 'no_such_ref' | 'subprocess_failed' | 'timed_out'; detail: string };
+export type GitDefaultBranchTipResult = ResolvedSha;
 
-/** Reads the SHA at the tip of `refs/heads/<default_branch>`. */
+/** Reads the SHA at the tip of `refs/heads/<default_branch>`, and of no other ref. */
 export const read_default_branch_tip = async (
 	deps: GitReadDeps,
 	options: { repo_path: string; default_branch: string }
@@ -348,7 +387,7 @@ export const read_default_branch_tip = async (
 	if (!is_safe_ref_name(default_branch)) {
 		return { ok: false, reason: 'no_such_ref', detail: `unsafe ref name: ${default_branch}` };
 	}
-	return resolve_sha(deps, repo_path, ['rev-parse', '--verify', `refs/heads/${default_branch}`]);
+	return resolve_full_ref(deps, repo_path, `refs/heads/${default_branch}`);
 };
 
 export interface ReadCommitOptions {
@@ -521,7 +560,7 @@ export const read_tree = async (
 	if (!is_safe_path(path)) {
 		return { ok: false, reason: 'no_such_path', detail: `unsafe path: ${path}` };
 	}
-	const resolved = await resolve_sha(deps, repo_path, ['rev-parse', ref]);
+	const resolved = await resolve_ref(deps, repo_path, ref);
 	if (!resolved.ok) {
 		return {
 			ok: false,
@@ -588,12 +627,20 @@ export const read_blob = async (
 	if (!is_safe_path(path) || path.length === 0) {
 		return { ok: false, reason: 'no_such_path', detail: `unsafe or empty path: ${path}` };
 	}
-	// `<ref>:<path>` names the object directly via `git rev-parse`. Do NOT
+	const at = await resolve_ref(deps, repo_path, ref);
+	if (!at.ok) {
+		return {
+			ok: false,
+			reason: at.reason === 'no_such_ref' ? 'no_such_ref' : 'subprocess_failed',
+			detail: at.detail
+		};
+	}
+	// `<sha>:<path>` names the object directly via `git rev-parse`. Do NOT
 	// append a `^{blob}` peel suffix — git parses the trailing `^{blob}` as
 	// part of the *path* (`<path>^{blob}`), turning a valid blob into a
 	// no-such-path miss. The object's type is asserted separately below via
 	// `cat-file -t` so a tree (directory) path still maps to `not_a_blob`.
-	const rev = `${ref}:${path}`;
+	const rev = `${at.sha}:${path}`;
 
 	const sha_run = await run_git(deps, repo_path, ['rev-parse', '--verify', rev], 4096);
 	if (!sha_run.ok) {
@@ -602,8 +649,9 @@ export const read_blob = async (
 		if (sha_run.kind !== 'nonzero') {
 			return { ok: false, reason: 'subprocess_failed', detail: sha_run.detail };
 		}
-		// Unknown ref and unknown path share stderr shape. A second probe
-		// against the ref alone disambiguates: if it resolves, the path is
+		// `resolve_ref` takes a full sha as it is, whether or not the repo has it, and
+		// an absent sha and an absent path share stderr shape. A second probe
+		// against the sha alone disambiguates: if it resolves, the path is
 		// the problem. The probe's own failure (throw or non-zero) falls back
 		// to the conservative `no_such_ref` bucket — the caller maps both to
 		// 404 anyway, and a partial 5xx here would lose the original stderr —
@@ -612,7 +660,7 @@ export const read_blob = async (
 		const ref_only = await run_git(
 			deps,
 			repo_path,
-			['rev-parse', '--verify', `${ref}^{commit}`],
+			['rev-parse', '--verify', `${at.sha}^{commit}`],
 			4096
 		);
 		if (!ref_only.ok && ref_only.kind === 'timed_out') {
@@ -627,7 +675,7 @@ export const read_blob = async (
 		return { ok: false, reason: 'subprocess_failed', detail: 'rev-parse returned non-sha' };
 	}
 
-	// Assert the resolved object is a blob — `<ref>:<dir>` resolves to a tree
+	// Assert the resolved object is a blob — `<sha>:<dir>` resolves to a tree
 	// SHA, which would otherwise fail confusingly at the body fetch.
 	const type_run = await run_git(deps, repo_path, ['cat-file', '-t', sha], 64);
 	if (!type_run.ok) {
