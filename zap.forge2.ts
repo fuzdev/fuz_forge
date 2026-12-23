@@ -455,7 +455,7 @@ export default (zap: ZapBuilder): void => {
 				user: DEPLOY_USER,
 				working_directory: CURRENT_LINK,
 				env_file: ENV_FILE,
-				limit_nofile: 65535,
+				limit_nofile: 8192,
 				uses: ['postgresql'],
 				isolation: {
 					// Bind read-write everything fuzfd writes at runtime: the config/state dir
