@@ -29,7 +29,7 @@ use crate::common::{bare_db, boot_forge, forge_env, seed_admin_token};
 use fuz_forge_server::FuzForgeEnv;
 use fuz_release::{ToolInstallOptions, ToolInstallOutcome, install_tool, verify_installed_tool};
 use fuz_sign::{PublishOptions, SigningKey, publish_tool};
-use fuz_testing::TestDir;
+use fuz_testing::{TestDir, serve_router};
 
 /// The headline composition: sign + publish a tool through a booted
 /// `fuz_forge_server` router (bearer-authenticated file store over a real
@@ -88,33 +88,11 @@ async fn publish_then_install_tool_over_forge_storage() {
     // `require_auth` gates both pass.
     let (_, token) = seed_admin_token(&pool, "capstone_admin").await;
 
-    // Bind our own listener so we control the port; serve on a background task
-    // with a graceful-shutdown token. `fuz_http::serve_with_shutdown` is the one
-    // server a composed `GatedRouter` takes — as in production — and it inserts
-    // the `ConnectInfo<SocketAddr>` the router's `client_ip_middleware` reads
-    // (the extractor 500s without it).
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
-        .await
-        .expect("bind");
-    let port = listener.local_addr().expect("local_addr").port();
-    let shutdown = fuz_http::CancellationToken::new();
-    let server = tokio::spawn({
-        let shutdown = shutdown.clone();
-        async move {
-            let _ = fuz_http::serve_with_shutdown(
-                listener,
-                router,
-                shutdown,
-                Vec::new(),
-                fuz_http::DEFAULT_DRAIN_TIMEOUT,
-            )
-            .await;
-        }
-    });
+    let served = serve_router(router).await;
 
     // Drive the loop over the HTTP forge backend. `http://127.0.0.1` is allowed
     // by `validate_base_url` (localhost plaintext).
-    let storage = fuz_storage::ForgeStorage::new(&format!("http://127.0.0.1:{port}"), token)
+    let storage = fuz_storage::ForgeStorage::new(&format!("http://{}", served.addr), token)
         .expect("forge storage");
 
     let bin_path = bin_dir.join("fuzf");
@@ -162,8 +140,8 @@ async fn publish_then_install_tool_over_forge_storage() {
 
     // Teardown: stop the server, clear the process-global overrides. `_cleanup`
     // removes the scratch tree on drop.
-    shutdown.cancel();
-    let _ = server.await;
+    served.shutdown.cancel();
+    let _ = served.task.await;
     fuz_home::clear_fuz_home_override_for_testing();
     fuz_crypto::clear_trusted_keys_for_testing();
 }

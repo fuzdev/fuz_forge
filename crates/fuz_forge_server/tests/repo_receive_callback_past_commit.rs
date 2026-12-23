@@ -12,40 +12,22 @@
 //!
 //! The commit is held open by a deferred constraint trigger on `cell` that
 //! sleeps at `COMMIT`, so the case can drop the socket while the write's round
-//! trip is in flight — it waits for the trigger's sleep to show in `pg_stat_activity`.
+//! trip is in flight (`fuz_testing::until_commit_sleeps`).
 //!
 //! The trigger, `pg_sleep`, and the `pg_stat_activity` wait it's observed by
 //! are PostgreSQL's alone, so the case runs only on PostgreSQL
 //! (`FUZ_TEST_POSTGRES_URL`).
 
-#![expect(
-    clippy::expect_used,
-    reason = "test helpers outside `#[test]` fns panic on a failed setup or check"
-)]
-
 use std::time::Duration;
 
 use crate::common::{bare_postgres_db, boot_forge, forge_env};
 use fuz_forge_server::broadcasts::methods::FUZ_FORGE_REPO_UPDATED;
-use fuz_testing::{TestDir, execute_sql, query_scalar};
+use fuz_testing::{
+    TestDir, execute_sql, query_scalar, serve_router, slow_commit_sql, until_commit_sleeps,
+};
 use serde_json::{Value, json};
 use tokio::io::AsyncWriteExt;
 use tokio::net::TcpStream;
-
-/// Every update of a `cell` row makes its transaction's `COMMIT` sleep: the
-/// deferred constraint trigger fires at commit, so the commit's round trip is
-/// held open for the sleep. Installed after the boot's migrations.
-const SLOW_CELL_COMMIT_SQL: &str = "
-CREATE FUNCTION slow_commit_sleep() RETURNS trigger LANGUAGE plpgsql AS $$
-BEGIN
-  PERFORM pg_sleep(3);
-  RETURN NULL;
-END $$;
-CREATE CONSTRAINT TRIGGER cell_slow_commit
-  AFTER UPDATE ON cell
-  DEFERRABLE INITIALLY DEFERRED
-  FOR EACH ROW EXECUTE FUNCTION slow_commit_sleep();
-";
 
 /// Bound on every wait a broken case could otherwise turn into a hang.
 const STEP_TIMEOUT: Duration = Duration::from_secs(10);
@@ -65,7 +47,9 @@ async fn a_receive_callback_dropped_mid_commit_still_broadcasts() {
     )
     .await;
 
-    execute_sql(&pool, SLOW_CELL_COMMIT_SQL, &[]).await;
+    // after the boot's migrations: every update of a `cell` row makes its
+    // transaction's `COMMIT` sleep
+    execute_sql(&pool, &slow_commit_sql("cell", "UPDATE", 3), &[]).await;
     let data = json!({
         "slug": "fuzdev/past_commit",
         "name": "past_commit",
@@ -90,19 +74,8 @@ async fn a_receive_callback_dropped_mid_commit_still_broadcasts() {
         fuz_http::CancellationToken::new(),
     );
 
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
-        .await
-        .expect("bind");
-    let addr = listener.local_addr().expect("local_addr");
-    // served as `fuzfd` serves it: `serve_with_shutdown` over the composed
-    // router, which carries the backend's serve duties (its write tracker)
-    tokio::spawn(fuz_http::serve_with_shutdown(
-        listener,
-        router,
-        fuz_http::CancellationToken::new(),
-        Vec::new(),
-        STEP_TIMEOUT,
-    ));
+    // the composed router carries the backend's serve duties (its write tracker)
+    let addr = serve_router(router).await.addr;
 
     let body = json!({
         "repo_id": cell_id.to_string(),
@@ -126,7 +99,7 @@ async fn a_receive_callback_dropped_mid_commit_still_broadcasts() {
         .write_all(request.as_bytes())
         .await
         .expect("send the callback");
-    until_commit_sleeps(&pool).await;
+    until_commit_sleeps(&pool, "the callback's write of the cell").await;
     // the hook gives up mid-commit: hyper drops the request with its connection
     drop(stream);
 
@@ -149,29 +122,4 @@ async fn a_receive_callback_dropped_mid_commit_still_broadcasts() {
     )
     .await;
     assert_eq!(head_sha.as_deref(), Some(NEW_SHA), "the write committed");
-}
-
-/// Wait until the deferred trigger is sleeping in the callback's write of
-/// the cell: the fire point is the write's commit — its own `COMMIT`, or the
-/// end of an autocommit `UPDATE` — so the request is past the point a drop
-/// could still roll it back.
-async fn until_commit_sleeps(pool: &fuz_db::Pool) {
-    tokio::time::timeout(STEP_TIMEOUT, async {
-        loop {
-            let in_flight: i64 = query_scalar(
-                pool,
-                "SELECT count(*) FROM pg_stat_activity \
-                 WHERE datname = current_database() AND state = 'active' \
-                 AND wait_event = 'PgSleep'",
-                &[],
-            )
-            .await;
-            if in_flight > 0 {
-                return;
-            }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .expect("the callback's commit starts");
 }

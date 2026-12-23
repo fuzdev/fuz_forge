@@ -28,8 +28,6 @@ fuz_actions.workspace = true
 fuz_auth.workspace = true
 # `CELL_DROP_TABLES` / `FACT_DROP_TABLES`, the reset's truncate.
 fuz_cell.workspace = true
-# `db-status`, through the shared report.
-fuz_db.workspace = true
 fuz_fact.workspace = true
 fuz_http.workspace = true
 fuz_testing.workspace = true

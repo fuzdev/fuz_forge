@@ -1,7 +1,10 @@
-//! `testing_fuz_forge_server` — test-mode `fuz_forge_server` binary.
+//! `testing_fuzfd` — test-mode `fuzfd` binary.
 //!
-//! **NEVER ship this in a release.** The binary wires
-//! [`fuz_testing::TestingArgon2idHasher`] in place of
+//! **NEVER ship this in a release**: the [`fuz_testing`] crate doc has what
+//! keeps it out of production, and the build (`gro.config.ts`) and the GitHub
+//! release (`src/lib/release.ts`) name their binaries by an exact allowlist.
+//!
+//! The binary wires [`fuz_testing::TestingArgon2idHasher`] in place of
 //! [`fuz_auth::Argon2idHasher`] so cross-process integration tests hash
 //! with a fast test hasher instead of the production argon2 cost, and
 //! registers the **whole** `fuz_testing` seam bundle so the upstream
@@ -22,20 +25,8 @@
 //! `src/lib/server/testing_rpc_actions.ts`
 //! (`create_fuz_forge_testing_rpc_actions` and
 //! `create_fuz_forge_testing_final_rpc_actions`).
-//! Three layered guardrails keep this from leaking into production:
-//!
-//! 1. The build (`gro.config.ts`) and the GitHub release
-//!    (`src/lib/release.ts`) name their binaries by an exact allowlist, and
-//!    `fuzf tool publish` refuses a source binary named `testing_*`.
-//! 2. `cargo xtask check-release` walks `cargo metadata` and asserts
-//!    no production binary reaches `fuz_testing` through a runtime
-//!    dependency. The `testing_fuz_forge_server` crate is a separate
-//!    package, so the sibling `fuz_forge_server` package takes
-//!    `fuz_testing` only as a dev-dependency for its DB suites, an
-//!    edge that never reaches `fuzfd` (this crate is `fuz_testing`'s only
-//!    runtime dependent).
-//! 3. `TestingArgon2idHasher::new` logs `WARN: test-mode argon2 hasher
-//!    active` at construction — a sentinel for log-scraping audits.
+//! `fuz_forge_server` takes `fuz_testing` only as a dev-dependency, for its
+//! tests.
 //!
 //! Otherwise it shares the production binary's router composition, tracing
 //! init, `run_app` lifecycle, shutdown, and strict command line — except that
@@ -53,8 +44,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use fuz_actions::server::{
-    ServerInvocation, SpineBackendOptions, SpineRunOptions, StartCommand, StartupError,
-    server_invocation,
+    SpineBackendOptions, SpineRunOptions, StartCommand, StartupError, server_invocation,
 };
 use fuz_actions::{ActionContext, ActionHandler, ActionSpec};
 use fuz_auth::{AuthSpec, CredentialGate};
@@ -63,7 +53,7 @@ use fuz_testing::{
     action_rate_limit_gate_from_vars, create_testing_migration_tracker_action_spec,
     create_testing_mint_session_action_spec, create_testing_put_fact_action_spec,
     create_testing_schema_snapshot_action_spec, login_rate_limiter_mode_from_vars,
-    require_daemon_token_from_env, testing_action_manifest_factory, testing_spine_run_options,
+    testing_action_manifest_factory, testing_server_start, testing_spine_run_options,
     testing_standard_specs, truncate_reset_state,
 };
 use serde::Deserialize;
@@ -169,24 +159,17 @@ async fn main() -> ExitCode {
         "info,fuz_forge_server=info,testing_fuz_forge_server=info",
     );
 
-    if invocation == ServerInvocation::DbStatus {
-        return fuz_db::status::run_db_status_cli(&fuz_forge_migration_namespaces()).await;
-    }
-
-    // Always-visible startup sentinel — survives any RUST_LOG filter that
-    // would suppress `info!`. The sister `WARN: test-mode argon2 hasher
-    // active` line is emitted by `TestingArgon2idHasher::new` itself.
-    eprintln!("testing_fuz_forge_server starting (test-mode argon2 active)");
-
-    // Daemon-token credential for `_testing_reset`. `fuz_testing` owns the
-    // only producer of this credential — `fuz_forge_server` cannot mint one —
-    // so the test binary constructs it here and injects the handle. The
-    // cross-process `BackendConfig` sets this var. Unset is a configuration
-    // error: `_testing_reset` authenticates with it.
-    let daemon_token_state = match require_daemon_token_from_env("FUZ_FORGE_DAEMON_TOKEN_DIR").await
+    // The cross-process `BackendConfig` sets the daemon token's directory.
+    let daemon_token_state = match testing_server_start(
+        "testing_fuzfd",
+        invocation,
+        &fuz_forge_migration_namespaces(),
+        "FUZ_FORGE_DAEMON_TOKEN_DIR",
+    )
+    .await
     {
         Ok(state) => state,
-        Err(e) => return fuz_sys::cli::report_failure(&e, e.hint(), e.exit_code()),
+        Err(exit) => return exit,
     };
 
     // The seam bundle, minus the manifest (which needs the assembled registry

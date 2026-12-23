@@ -2603,7 +2603,6 @@ dependencies = [
  "fuz_actions",
  "fuz_auth",
  "fuz_cell",
- "fuz_db",
  "fuz_fact",
  "fuz_forge_server",
  "fuz_http",

@@ -19,7 +19,7 @@
 )]
 
 use crate::common::{bare_db, boot_forge, forge_env, seed_admin_token};
-use fuz_testing::{TestDir, execute_sql, query_scalar};
+use fuz_testing::{TestDir, execute_sql, query_scalar, serve_router};
 
 const SLUG: &str = "fuzdev/tombstone";
 
@@ -32,7 +32,6 @@ struct Booted {
     basic: String,
     actor_id: uuid::Uuid,
     cell_id: uuid::Uuid,
-    server: tokio::task::JoinHandle<()>,
     _scratch: TestDir,
 }
 
@@ -87,25 +86,7 @@ async fn boot() -> Booted {
     std::fs::write(bare.join("git-daemon-export-ok"), b"").expect("write export marker");
     git(&["-C", &bare_str, "config", "http.uploadpack", "true"]);
 
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
-        .await
-        .expect("bind");
-    let host = listener.local_addr().expect("local_addr").to_string();
-    // Served by `fuz_http::serve_with_shutdown`, the one server a composed
-    // `GatedRouter` takes — as in production. It inserts the
-    // `ConnectInfo<SocketAddr>` the router's `client_ip_middleware` reads (the
-    // extractor 500s without it).
-    let server = tokio::spawn(async move {
-        fuz_http::serve_with_shutdown(
-            listener,
-            router,
-            fuz_http::CancellationToken::new(),
-            Vec::new(),
-            fuz_http::DEFAULT_DRAIN_TIMEOUT,
-        )
-        .await
-        .expect("serve");
-    });
+    let host = serve_router(router).await.addr.to_string();
 
     let basic = {
         use base64::Engine as _;
@@ -120,7 +101,6 @@ async fn boot() -> Booted {
         basic,
         actor_id,
         cell_id,
-        server,
         _scratch: scratch,
     }
 }
@@ -206,8 +186,6 @@ async fn git_auth_refuses_an_admin_whose_granting_actor_is_soft_deleted() {
         401,
         "a grant on a tombstoned actor must not admit"
     );
-
-    booted.server.abort();
 }
 
 /// A read the database cannot answer is a 500 on git and on the hook callback,
@@ -247,6 +225,4 @@ async fn a_failed_read_past_the_checkout_answers_the_500() {
         "a failed hook cell read"
     );
     booted.ddl("ALTER TABLE cell_hidden RENAME TO cell").await;
-
-    booted.server.abort();
 }
