@@ -224,7 +224,7 @@ fn git_unavailable(label: &str, message: &str, fail: &GitFail) -> JsonrpcError {
 enum ResolveFail {
     /// git exited non-zero with its no-such-ref vocabulary
     /// ([`is_no_such_ref_stderr`]), or exited 0 and printed nothing, as
-    /// `--revs-only` has it: absent branch, empty repo, GC'd rev.
+    /// `--revs-only` has it: absent branch, empty repo.
     NoSuchRef,
     /// A spawn failure, a cap overflow, a timeout, or a non-zero exit whose stderr git's
     /// no-such-ref vocabulary doesn't cover.
@@ -360,10 +360,12 @@ pub struct LogPage {
 /// construction exactly (same flag forms, same `length > 0` skip, same
 /// post-`--` path placement).
 ///
-/// An argv-unsafe `ref_`, a malformed `cursor`, and a well-formed-but-absent ref
-/// are all the **empty page**, never an error: they are the same "nothing to
-/// show" answer to the client (`read.ts:read_log` returns `no_such_ref` for all
-/// three and the handler renders `{commits: [], next_cursor: null}`).
+/// An argv-unsafe `ref_`, a malformed `cursor`, and an absent branch or tag are
+/// all the **empty page**, never an error: they are the same "nothing to show"
+/// answer to the client. `read.ts:read_log` returns `no_such_ref` for the first
+/// two and an empty page for the third, and the handler renders all three as
+/// `{commits: [], next_cursor: null}`. A full sha the repo doesn't have, given as
+/// `ref_`, is a 503.
 /// Over-long values are still `-32602`, refused by the handler's length bounds
 /// before this layer is reached — as is an `author` pattern git's regex
 /// compiler refuses, which this layer classifies from git's own stderr.

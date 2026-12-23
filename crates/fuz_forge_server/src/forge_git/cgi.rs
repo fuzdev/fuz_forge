@@ -54,8 +54,8 @@ pub struct ProxyOptions<'a> {
 /// Port of `proxy_to_git_http_backend` (`git_cgi.ts`). The body is piped into
 /// `git http-backend`'s stdin in a background task (mirroring the TS
 /// `body.pipeTo(handle.stdin)`) so a large push pack never buffers in memory —
-/// the git smart-HTTP routes are off the generic 1 MiB body cap and bounded
-/// only by the on-disk repo (git's own pack limits apply).
+/// the git smart-HTTP routes are off the generic 1 MiB body cap, and this
+/// server sets none of its own.
 pub async fn proxy_to_git_http_backend(
     auth: &GitAuthOk,
     headers: &HeaderMap,
@@ -282,9 +282,9 @@ fn build_proxy_response(head: CgiHead, prefix_bytes: &[u8], stdout: ChildStdout)
 /// Dropped, as the TS twin's `parse_cgi_head` drops them: a name or value the
 /// HTTP layer cannot represent (a lone `\r` folded into a value, say), an
 /// empty value, and the names [`CGI_DROPPED_HEADERS`] lists. A head naming no
-/// `Content-Type` — `git http-backend`'s own refusals, whose body is a
-/// plain-text message — gets [`CGI_DEFAULT_CONTENT_TYPE`], as RFC 3875 §6.3.1
-/// lets the server supply one and the TS twin's spine sends no body without.
+/// `Content-Type` — `git http-backend`'s own refusals — gets
+/// [`CGI_DEFAULT_CONTENT_TYPE`], as RFC 3875 §6.3.1 lets the server supply one
+/// and the TS twin's spine sends no body without.
 fn apply_cgi_headers(response: &mut Response, headers: Vec<(String, String)>) {
     let mut seen: std::collections::HashSet<header::HeaderName> = std::collections::HashSet::new();
     for (name, value) in headers {
@@ -719,8 +719,8 @@ mod tests {
         // `/etc/gitconfig` must not reach `git http-backend` — a system
         // `core.hooksPath` would bypass the forge's own hooks.
         assert_eq!(authenticated["GIT_CONFIG_NOSYSTEM"], "1");
-        // `GIT_HTTP_EXPORT_ALL` is deliberately never set — per-repo
-        // `http.receivepack` / `http.uploadpack` is the export switch.
+        // `GIT_HTTP_EXPORT_ALL` is deliberately never set: the repo's
+        // `git-daemon-export-ok` marker is the export switch.
         assert!(!authenticated.contains_key("GIT_HTTP_EXPORT_ALL"));
 
         // With no auth / body headers the optional keys are omitted, not

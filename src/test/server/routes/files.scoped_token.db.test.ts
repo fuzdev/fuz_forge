@@ -337,7 +337,7 @@ describe_db('files.ts scoped-token gating', (get_db) => {
 		 * actually goes through it, since returning the raw jsonb here would
 		 * have handed the gates a `{version: 2}` object that `policy_check`
 		 * reads as "no grants declared" on some shapes and — for the
-		 * `null`-returning spelling — as unscoped, which allows everything.
+		 * `null`-returning spelling — as no policy, which `policy_check` passes.
 		 */
 		test('a future grammar version denies every files op', async () => {
 			expect_logged_error(

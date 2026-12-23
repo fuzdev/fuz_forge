@@ -283,8 +283,8 @@ fn grant_spellings_round_trip() {
 /// The fail-closed read table, asserted against
 /// `src/test/fixtures/parity/policy_from_stored.json` — the TS twin's
 /// `policy_from_stored` suite reads the same rows. Every unreadable spelling
-/// lands on [`DENY_ALL_POLICY`] rather than on the unscoped case, which is
-/// what a `None` would mean to [`policy_check`].
+/// lands on [`DENY_ALL_POLICY`] rather than on `None`, which passes every
+/// [`policy_check`].
 ///
 /// A row carrying `text` instead of `document` is raw bytes this side reads
 /// and the TS twin never sees: this side reads `policy::text` and does its own

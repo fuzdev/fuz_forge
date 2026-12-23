@@ -250,8 +250,8 @@ describe_forge_schema_db('RPC round-trip on the forge schema', (get_db) => {
 			audit_factory: fuz_forge_audit_factory
 		}),
 		// `fuz_forge_repo_create` is side-effecting (real `git init` + disk +
-		// hook install) and its `slug` needs a two-segment `org/repo` shape the
-		// generator can't synthesize. Covered by `fuz_forge_repo_create_rpc.db.test.ts`.
+		// hook install), and the spec's `slug` is a plain string, so the generated
+		// one isn't a valid `RepoSlug`. Covered by `fuz_forge_repo_create_rpc.db.test.ts`.
 		skip_methods: ['fuz_forge_repo_create']
 	});
 });

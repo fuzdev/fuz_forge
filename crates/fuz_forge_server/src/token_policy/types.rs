@@ -17,8 +17,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-/// Per fuz_app schema: `fuz_forge_api_token_policy` rows cap at 4 KiB
-/// serialized to prevent abuse.
+/// The largest policy the mint stores, in bytes of serialized JSON.
 pub const MAX_POLICY_BYTES: usize = 4 * 1024;
 
 /// Per-resource allowlist — `'*'` (any resource id) or a per-id map.
@@ -288,11 +287,10 @@ impl<'de> Deserialize<'de> for PolicyVersion1 {
 /// `{version: 1}`, which grants nothing.
 ///
 /// A row in `fuz_forge_api_token_policy` says its token is *scoped*, so a
-/// document that fails to parse must not fall through to the unscoped
-/// (`None`) case — that is the one outcome that would widen the token. Both
-/// backends substitute this instead, so an unreadable policy denies every
-/// resource-bound capability and lists nothing. Twin of the TS
-/// `DENY_ALL_POLICY`.
+/// document that fails to parse must not read as `None`, which passes
+/// every `policy_check`. Both backends substitute this instead, so an unreadable
+/// policy denies every resource-bound capability and lists nothing. Twin of the
+/// TS `DENY_ALL_POLICY`.
 pub const DENY_ALL_POLICY: FuzForgeTokenPolicy = FuzForgeTokenPolicy {
     version: PolicyVersion1,
     forge: None,
@@ -326,10 +324,8 @@ pub struct FuzForgeTokenPolicy {
     /// The RPC methods the mint-time template granted.
     ///
     /// **Record, not gate** — the spine's `api_token.scope` enforces RPC (see
-    /// the module docs). This field is the input
-    /// `fuz_forge_token_create_scoped` derives that scope from, what
-    /// `fuz_forge_token_policy_list` renders, and part of the stored document
-    /// shared with the TS forge over the same JSONB column.
+    /// the module docs). No handler reads it back. It is part of the stored
+    /// document shared with the TS forge over the same JSONB column.
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",

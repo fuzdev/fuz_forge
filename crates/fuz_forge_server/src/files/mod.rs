@@ -209,13 +209,12 @@ impl FilesRouteState {
 
     /// Hydrate the request's scoped-token policy from the resolved auth.
     ///
-    /// Returns `Ok(None)` (unscoped) for session / daemon-token auth or for a
-    /// bearer token with no `fuz_forge_api_token_policy` row — those keep
-    /// the role-gate-only behavior. Mirrors the TS in-handler
-    /// `load_request_authority`.
+    /// Returns `Ok(None)` for session / daemon-token auth or for a bearer token
+    /// with no `fuz_forge_api_token_policy` row, whose own scope then decides.
+    /// Mirrors the TS in-handler `load_request_authority`.
     ///
-    /// A failed pool checkout or a timed-out read answers the spine's flat 503,
-    /// as the TS `hydrate_policy` rethrows it.
+    /// When the database is unavailable this answers the spine's flat 503, as
+    /// the TS `hydrate_policy` rethrows it.
     #[expect(
         clippy::result_large_err,
         reason = "Err is the ready-to-return axum Response — the crate-wide REST handler idiom"

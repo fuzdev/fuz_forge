@@ -129,8 +129,8 @@ export const create_fuz_forge_repo_read_rpc_actions = (
 						cursor: input.cursor,
 						limit,
 						author: input.author,
-						// git reads a spelling it doesn't know as now, which leaves out every past
-						// commit, and reports no error
+						// git never fails on a misspelled date: it takes what it can, and `garbage`
+						// is now, which leaves out every past commit
 						since: input.since,
 						path: input.path
 					}

@@ -30,7 +30,7 @@
  *   forbidden_origin` for a foreign page, the handler's generic `401` for an
  *   allowed one.
  *
- * **The file store and git own their body caps**, the one exception to
+ * **The generic body cap skips the file store and git**, the one exception to
  * cap-before-origin: there an over-cap request with a foreign `Origin` is the
  * origin refusal, where every other group answers `413` first
  * (`body_limit.cross`).
@@ -115,7 +115,7 @@ describe('origin-check scope (cross-process, both backends)', () => {
 		assert.deepStrictEqual(JSON.parse(res.body), FORBIDDEN_ORIGIN_BODY);
 	});
 
-	test('git owns its cap: an over-cap push with a disallowed Origin → 403, not 413', async () => {
+	test('git has no cap: a push over the generic cap with a disallowed Origin → 403, not 413', async () => {
 		await setup_test();
 		const res = await raw_http_send_head(base_url, {
 			path: '/ttt/origin_scope.git/git-receive-pack',

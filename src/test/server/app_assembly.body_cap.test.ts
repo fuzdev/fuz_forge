@@ -67,7 +67,7 @@ const CAPPED_PATHS = [
 	'/repo.git/git-upload-pack'
 ];
 
-/** The file store and git smart-HTTP — the two groups that own their caps. */
+/** The file store, which has its own cap, and git smart-HTTP, which has none. */
 const UNCAPPED_PATHS = [
 	'/api/fuz_forge/files',
 	'/api/fuz_forge/files/abc',
@@ -139,7 +139,7 @@ describe('generic_body_cap_middleware', () => {
 			test(`${path} is not read by the cap`, async () => {
 				const { app, handled } = create_capped_app();
 				// over the cap, and unreadable: neither is this middleware's to judge
-				// on a route that enforces its own limit
+				// on a route it passes through
 				assert.strictEqual((await post(app, path, String(CAP_BYTES + 1))).status, 200);
 				assert.strictEqual((await post(app, path, 'abc')).status, 200);
 				assert.strictEqual(handled(), 2);

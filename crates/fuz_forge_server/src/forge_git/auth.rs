@@ -55,10 +55,10 @@ pub fn unauthorized_response() -> Response {
 /// The answer to a failed [`authenticate_git_request`]: the generic 401 for a
 /// refusal ([`FuzForgeError::Forbidden`]), and the spine's flat
 /// `500 {"error": "internal_error"}` ([`fuz_http::internal_error_response`])
-/// for a fault, logged here. A failed pool checkout
-/// ([`FuzForgeError::Pool`]) answers the flat 503
-/// `{"error": "service_unavailable"}` instead — the TS twin's
-/// `DbCheckoutError` answer.
+/// for a fault, logged here. When the database was unavailable (a failed pool
+/// checkout, a timed-out statement, or a deadlock's victim) it answers the flat
+/// 503 `{"error": "service_unavailable"}` instead, as the TS twin's route
+/// pipeline does.
 ///
 /// The 500 is the TS twin's answer: its credential reads run inside the route
 /// handler, so a throw reaches the route pipeline's error mapper, which
@@ -84,9 +84,8 @@ pub struct GitAuthOk {
     /// on the request holds it. Read by [`check_repo_capability`] when the token
     /// has no policy row.
     pub scope: TokenScope,
-    /// The hydrated scoped-token policy. `None` for an unscoped token /
-    /// session — [`check_repo_capability`] treats `None` as "all capabilities
-    /// granted" (the global `admin` role gate already passed).
+    /// The hydrated scoped-token policy. `None` when the token has no policy row,
+    /// so its `scope` decides.
     pub policy: Option<FuzForgeTokenPolicy>,
 }
 
@@ -291,9 +290,10 @@ pub async fn authenticate_git_request(
     // acquires its own).
     //
     // A failed read is a fault, not "no policy": the file store's
-    // `hydrate_policy` falls through unscoped on a query error, but here the TS twin's
-    // `query_token_policy_by_id` throws to its route pipeline's 500 (503 for a
-    // failed checkout), so this side answers the same.
+    // `hydrate_policy` answers a query error with no policy unless the database
+    // was unavailable, but here the TS twin's `query_token_policy_by_id` throws
+    // to its route pipeline's 500 (503 when the database is unavailable), so
+    // this side answers the same.
     drop(client);
     let policy: Option<FuzForgeTokenPolicy> = state
         .app

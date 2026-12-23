@@ -16,8 +16,8 @@
  * `FUZ_LOGIN_RATE_LIMIT_ENABLED` into a `RateLimiterMode`, and how
  * `resolve_testing_action_rate_limiters` reads `FUZ_ACTION_RATE_LIMIT_ENABLED`
  * and its `FUZ_ACTION_RATE_LIMIT_MAX_ATTEMPTS` cap into the three action
- * limiters; the twins are the Rust `testing_fuz_forge_server`'s
- * `resolve_login_rate_limiter_mode` and `resolve_action_rate_limits`. The
+ * limiters; the twins are the Rust `fuz_testing`'s
+ * `login_rate_limiter_mode_from_vars` and `action_rate_limit_gate_from_vars`. The
  * bounds are the forge's only because production `create_app` passes
  * `create_app_server` no limiter of its own, just the mode, so under
  * `'enforced'` every limiter is the spine default compared here; that omission

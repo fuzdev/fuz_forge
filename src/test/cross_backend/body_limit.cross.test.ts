@@ -22,8 +22,8 @@
  * `fuz_http::rest_error::payload_too_large_response()`.
  *
  * **Cap-scoping parity.** Both backends cap every path at the generic 1 MiB
- * but the file store and git smart-HTTP, which own their caps (handler-enforced
- * + streamed):
+ * but the file store, which has its own cap (handler-enforced + streamed), and
+ * git smart-HTTP, where neither sets one:
  *
  *   - The **Rust** forge applies the 1 MiB `DEFAULT_BODY_LIMIT_BYTES` to every
  *     route group of its stack but `files` and `git` — `api`, `internal`,

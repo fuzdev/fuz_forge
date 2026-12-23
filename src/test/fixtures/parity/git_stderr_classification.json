@@ -46,7 +46,7 @@
 				"ref_miss": false,
 				"path_miss": true,
 				"bad_pattern": false,
-				"note": "`git ls-tree <sha>:<missing>` - the only shape reachable today"
+				"note": "`git ls-tree <sha>:<missing>`"
 			},
 			{
 				"stderr": "fatal: not a tree object",

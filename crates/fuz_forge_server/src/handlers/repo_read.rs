@@ -120,11 +120,9 @@ pub fn fuz_forge_repo_list(
         //
         // `fuz_forge_repo_log`'s is git's **approxidate**: the raw string goes
         // to `git log --since=` on both backends, which is identical by
-        // construction and much wider (`2 weeks ago`). Wider, not laxer — git
-        // never *fails* on a spelling it doesn't recognize, but it does not
-        // ignore it either: `git rev-parse --since=garbage` resolves to
-        // `--max-age=<now>`, so a garbage window silently drops every past
-        // commit. That is the trade `fuz_forge_repo_list` refuses to make,
+        // construction and much wider (`2 weeks ago`). Git never *fails* on a
+        // misspelled date: it takes what it can, and `garbage` is now, so that
+        // window silently drops every past commit. That is the trade `fuz_forge_repo_list` refuses to make,
         // which is why its own `since` is the strict grammar above. Twin:
         // `src/lib/server/routes/fuz_forge_repo_read.ts`.
         let slug_prefix = input.slug_prefix.filter(|p| !p.is_empty());

@@ -225,10 +225,10 @@ describe('policy_from_stored', () => {
 	// The fail-closed read table is asserted against
 	// `src/test/fixtures/parity/policy_from_stored.json`, which the Rust twin's
 	// `policy_from_stored_fails_closed` reads too. Every unreadable spelling
-	// lands on the deny-all document rather than on the unscoped case, which is
-	// what a `null` would mean to `policy_check`. The fixture's `rust_only` row
-	// is unparseable bytes: Rust reads `policy::text` and does its own parse,
-	// while the TS driver hands the schema an already-parsed jsonb value.
+	// lands on the deny-all document rather than on `null`, which passes every
+	// `policy_check`. The fixture's `rust_only` row is unparseable bytes: Rust
+	// reads `policy::text` and does its own parse, while the TS driver hands the
+	// schema an already-parsed jsonb value.
 	for (const row of parity_rows(stored_fixture, 'stored')) {
 		const readable = parity_bool(row, 'accepted');
 		test(`${readable ? 'parses through' : 'denies everything'}: ${JSON.stringify(row.document)}`, () => {

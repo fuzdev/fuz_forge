@@ -2,11 +2,12 @@
 //! projects through.
 //!
 //! Twin of `src/lib/server/fuz_forge_token_policy_hydrate.ts`: both hand the
-//! document to the forge surfaces that gate on it, read in-handler. [`hydrate_policy`] hands back a failed pool
-//! checkout or timed-out read (the caller answers the spine's 503) and fails **soft** on any
-//! other read failure — see it for why that is safe — while git smart-HTTP
-//! calls [`FuzForgeTokenRouteState::lookup`] itself and answers a failed read
-//! with a 500 (503 for a failed checkout), as its TS twin does; a row that
+//! document to the forge surfaces that gate on it, read in-handler.
+//! [`hydrate_policy`] hands back a read that found the database unavailable (the
+//! caller answers the spine's 503) and fails **soft** on any other read failure —
+//! see it for why that is safe — while git smart-HTTP calls
+//! [`FuzForgeTokenRouteState::lookup`] itself and answers a failed read with a
+//! 500 (503 when the database is unavailable), as its TS twin does; a row that
 //! parses to nothing usable fails **closed** through
 //! [`super::check::policy_from_stored`] either way.
 
@@ -48,9 +49,8 @@ impl FuzForgeTokenRouteState {
         Self { pool }
     }
 
-    /// Fetch the policy row for `api_token_id`. `None` ⇒ no scoped
-    /// policy (admin-equivalent — caller treats the token as full
-    /// admin per the unscoped-token contract).
+    /// Fetch the policy row for `api_token_id`. `None` means the token
+    /// has no policy row, so its `api_token.scope` decides.
     ///
     /// Port of `query_token_policy_by_id` from
     /// `db/fuz_forge_api_token_policy_queries.ts`. SELECTs `policy::text`
@@ -58,10 +58,7 @@ impl FuzForgeTokenRouteState {
     ///
     /// A malformed row body (the column should be otherwise readonly, but
     /// defense-in-depth) resolves to [`super::DENY_ALL_POLICY`], not to an error and
-    /// not to `None`: the row exists, so the token *is* scoped, and the two
-    /// non-denying outcomes would each widen it — `None` to unscoped, a query
-    /// error to the hydrate caller's soft-fail, which is also unscoped. The TS twin
-    /// substitutes the same document at the same seam.
+    /// not to `None`. The TS twin substitutes the same document at the same seam.
     ///
     /// # Errors
     ///
@@ -97,18 +94,18 @@ impl FuzForgeTokenRouteState {
 
 /// Hydrate the scoped-token policy for a request from its `api_token_id`.
 ///
-/// `Ok(None)` (unscoped) when there's no bearer token id or no policy row; a
+/// `Ok(None)` when there's no bearer token id or no policy row; a
 /// row that exists but doesn't parse is [`super::DENY_ALL_POLICY`], not `None`
 /// (see [`FuzForgeTokenRouteState::lookup`]).
 ///
-/// A failed pool **checkout** or a timed-out read is the `Err`: the database is
-/// unavailable, and
-/// the caller answers the spine's flat 503
+/// The `Err` is a read that found the database unavailable (a failed pool
+/// checkout, a timed-out statement, or a deadlock's victim), and the
+/// caller answers the spine's flat 503
 /// ([`fuz_http::db_unavailable_response_with_source`]) as every other checkout
 /// site does — the TS twin's `hydrate_policy` rethrows the same to the
 /// route pipeline, which answers the same body. Any other read failure (a
-/// query error on a checked-out client) is logged and falls through
-/// unscoped, `Ok(None)`, mirroring `fuz_forge_token_policy_hydrate.ts`.
+/// query error on a checked-out client) is logged and answers
+/// `Ok(None)`, mirroring `fuz_forge_token_policy_hydrate.ts`.
 ///
 /// What makes that soft-fail safe on the resource-bound surfaces is the other
 /// axis: with the policy absent,
@@ -122,7 +119,8 @@ impl FuzForgeTokenRouteState {
 ///
 /// # Errors
 ///
-/// Returns the [`FuzForgeError`] when the pool checkout fails or the read times out.
+/// Returns the [`FuzForgeError`] when the database is unavailable
+/// ([`fuz_db::is_db_unavailable_in_chain`]).
 pub async fn hydrate_policy(
     state: &FuzForgeTokenRouteState,
     api_token_id: Option<&str>,
@@ -149,7 +147,7 @@ mod tests {
     use super::*;
 
     /// A failed checkout is handed back for the caller's 503, not swallowed
-    /// into the unscoped fall-through — over a pool that never connects. A
+    /// into `Ok(None)` — over a pool that never connects. A
     /// request with no bearer token id never touches the pool.
     #[tokio::test]
     async fn a_failed_checkout_is_returned_not_soft_failed() {

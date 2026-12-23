@@ -25,9 +25,10 @@
 //! lookup or write) instead returns the spine's canonical flat-REST
 //! [`fuz_http::internal_error_response`] — `500 {"error": "internal_error"}`,
 //! the same body the TS twin's route-spec error mapper produces for a thrown
-//! `Error` (`http/route_spec.ts`); a failed pool checkout returns the flat
-//! `503 {"error": "service_unavailable"}` ([`fuz_http::db_unavailable_response`]),
-//! the twin's answer to a `DbCheckoutError`.
+//! `Error` (`http/route_spec.ts`); when the database is unavailable (a
+//! failed pool checkout, a timed-out statement, or a deadlock's victim) it is the
+//! flat `503 {"error": "service_unavailable"}`
+//! ([`fuz_http::db_unavailable_response`]), as the twin's pipeline answers.
 
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::Arc;
@@ -118,8 +119,8 @@ struct VerifiedRepoCell {
 /// secret's [`hash_hook_secret`] digest against the narrowed
 /// `hook_secret_hash`. `Ok(None)` (→ 401) for a bad uuid, a missing cell, a
 /// cell that is not `kind = 'repo'` at a `repos/<slug>` path, malformed data,
-/// or a mismatch; `Err` is the 503 for a failed pool checkout, the 500 for a
-/// failed query.
+/// or a mismatch; `Err` is the 503 when the database is unavailable, the
+/// 500 for any other failed query.
 ///
 /// Narrowing before the compare is what makes a partial cell behave like a
 /// missing one: the TS twin resolves the cell through `narrow_repo_cell_data`
@@ -263,8 +264,8 @@ struct RefUpdate {
     #[expect(dead_code, reason = "wire field; only `new`/`ref` drive cell state")]
     old: String,
     /// The ref's new object id: a full 40-hex sha, or the all-zero id for a
-    /// deleted ref. It becomes the cell's `head_sha` on a default-branch
-    /// update, which the read RPCs then hand to git.
+    /// deleted ref. On a default-branch update it becomes the cell's
+    /// `head_sha`, or clears it when all-zero.
     new: String,
     #[serde(rename = "ref")]
     ref_: String,

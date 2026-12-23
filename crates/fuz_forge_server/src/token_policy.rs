@@ -23,9 +23,10 @@
 //! Each grant is a [`ResourceMap`] — the literal `"*"` (any resource id)
 //! or a per-id allowlist whose values are `true` or an empty `{}`
 //! qualifier object (reserved for v2). Anything not listed is denied;
-//! unscoped tokens (no policy row) pass every check. This is the exact
-//! wire shape of the TS `FuzForgeTokenPolicy` schema — both backends
-//! read the same `fuz_forge_api_token_policy.policy` JSONB.
+//! a token with no policy row passes every check here, and its own scope
+//! still applies. This is the exact wire shape of the TS
+//! `FuzForgeTokenPolicy` schema — both backends read the same
+//! `fuz_forge_api_token_policy.policy` JSONB.
 //!
 //! Cap at 4 KiB serialized ([`MAX_POLICY_BYTES`]).
 //!
@@ -36,11 +37,11 @@
 //! (`forge.push:<repo_id>` …, [`crate::forge_git`]). Both read the policy
 //! for an already-resolved auth and check it with [`policy_check`]; neither
 //! re-resolves a credential. The file store reads it through
-//! [`hydrate_policy`], which hands back a failed pool checkout (the file store
-//! answers the spine's 503) and falls through unscoped on any other failed
-//! read; git calls
+//! [`hydrate_policy`], which hands back a read that found the database
+//! unavailable (the file store answers the spine's 503) and answers any other
+//! failed read as if the token had no policy row; git calls
 //! [`FuzForgeTokenRouteState::lookup`] directly and answers a failed read with
-//! a 500 (503 for a failed checkout), as its TS twin does.
+//! a 500 (503 when the database is unavailable), as its TS twin does.
 //!
 //! It does **not** govern RPC methods or the WS upgrade — the spine's
 //! `api_token.scope` does: `fuz_auth::TokenScope` runs the per-method gate
@@ -51,8 +52,8 @@
 //! `rpc_subset` token carries its method set in the column the spine reads.
 //!
 //! The document's [`rpc`](FuzForgeTokenPolicy::rpc) grant is therefore the
-//! mint-time record of what the template granted — the input to that
-//! derivation — and not something forge enforces. Nothing reads it back at all:
+//! mint-time record of what the template granted, and not something forge
+//! enforces. Nothing reads it back at all:
 //! [`FuzForgeCapability`] has no `Rpc` variant, and
 //! `fuz_forge_token_policy_list` returns `{api_token_id, template}` rather than
 //! the document. It is stored so the row says what the token was minted for.

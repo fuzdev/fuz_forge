@@ -65,8 +65,8 @@ impl TemplateResources {
 /// Capability kinds — values handed to [`policy_check`].
 ///
 /// Each resource-bound variant carries the id the check keys on: `repo_id`
-/// for forge ops, `filename` for file ops, `method` for RPC. Port of the
-/// TS `FuzForgeCapability` discriminated union.
+/// for forge ops, `filename` for file ops. Port of the TS
+/// `FuzForgeCapability` discriminated union.
 #[derive(Debug, Clone)]
 pub enum FuzForgeCapability<'a> {
     /// `forge.push` on a repo id.
@@ -82,8 +82,8 @@ pub enum FuzForgeCapability<'a> {
 }
 
 impl FuzForgeCapability<'_> {
-    /// Stable `<section>.<op>:<resource_id>` string for `{required: ...}`
-    /// response bodies and audit logs. Port of `capability_string` in
+    /// Stable `<section>.<op>:<resource_id>` string for the
+    /// `{required: ...}` response body. Port of `capability_string` in
     /// `fuz_forge_token_policy.ts`. The spine emits the `rpc:<method>` form for
     /// its own per-method gate; nothing here does.
     #[must_use]
@@ -100,8 +100,10 @@ impl FuzForgeCapability<'_> {
 
 /// Pure function: does `policy` allow `capability`?
 ///
-/// Port of `policy_check` in `fuz_forge_token_policy.ts`. `None` policy is
-/// the unscoped (admin-equivalent) case and always returns `true`.
+/// Port of `policy_check` in `fuz_forge_token_policy.ts`. `None`
+/// means the token has no policy row and always returns `true`, so the caller
+/// must also check its `api_token.scope`
+/// ([`crate::token_surfaces::token_scope_admits_forge_surface`]).
 /// Otherwise the relevant grant's [`ResourceMap`] is consulted for the
 /// capability's resource id — allow-only, anything not listed is denied.
 #[must_use]
@@ -110,7 +112,7 @@ pub fn policy_check(
     capability: &FuzForgeCapability<'_>,
 ) -> bool {
     let Some(policy) = policy else {
-        return true; // unscoped
+        return true;
     };
     let grant_allows = |grant: Option<&ResourceMap>, id: &str| grant.is_some_and(|g| g.allows(id));
     match capability {
@@ -139,10 +141,8 @@ pub fn policy_check(
 ///
 /// The one place either backend turns stored JSON into a policy, so the
 /// decision is made once: a document that fails [`FuzForgeTokenPolicy`]
-/// resolves to [`DENY_ALL_POLICY`], never to `None`. The row exists, so the
-/// token *is* scoped, and reading it as unscoped — which is what `None` means
-/// to [`policy_check`] — is the one outcome that would widen it. Twin of the
-/// TS `policy_from_stored` (`fuz_forge_token_policy.ts`).
+/// resolves to [`DENY_ALL_POLICY`], never to `None`. `None` would pass every
+/// [`policy_check`]. Twin of the TS `policy_from_stored` (`fuz_forge_token_policy.ts`).
 #[must_use]
 pub fn policy_from_stored(policy_text: &str, api_token_id: &str) -> FuzForgeTokenPolicy {
     serde_json::from_str(policy_text).unwrap_or_else(|e| {

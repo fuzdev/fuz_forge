@@ -108,11 +108,11 @@ pub fn build_callback_url_base(port: Option<u16>) -> String {
 ///   transport the grammar never meant to admit is refused even if the
 ///   grammar regresses.
 ///
-/// Command-line `-c` outranks every config file, and [`git_env`] already
-/// keeps `/etc/gitconfig`, `~/.gitconfig` and any inherited
-/// `GIT_CONFIG_PARAMETERS` out, so nothing can undo these. Twin of
-/// `SEED_CLONE_GIT_CONFIG` in `storage.ts`; both are asserted against
-/// `src/test/fixtures/parity/seed_clone.json`.
+/// These hold only because [`git_env`] keeps `/etc/gitconfig`, `~/.gitconfig`
+/// and any inherited `GIT_CONFIG_PARAMETERS` out. A
+/// `http.<url>.followRedirects` in one of those is more specific than the `-c`
+/// here and wins over it. Twin of `SEED_CLONE_GIT_CONFIG` in `storage.ts`; both
+/// are asserted against `src/test/fixtures/parity/seed_clone.json`.
 pub(crate) const SEED_CLONE_GIT_CONFIG: &[&str] = &[
     "http.followRedirects=false",
     "protocol.allow=never",

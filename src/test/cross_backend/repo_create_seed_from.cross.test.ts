@@ -365,7 +365,7 @@ describe('repo_create seed_from grammar (cross-process, both backends)', () => {
 			);
 		});
 
-		test('an unseeded create has no tip until the first push', async () => {
+		test('an unseeded create has no tip until a push to its default branch', async () => {
 			// The other half of the contract: only a *seeded* create resolves a
 			// tip, because only a seeded repo has one. An empty repo stays
 			// `head_sha: null` with the empty log, exactly as before.

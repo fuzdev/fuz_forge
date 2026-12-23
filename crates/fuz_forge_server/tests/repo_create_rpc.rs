@@ -198,8 +198,8 @@ async fn creates_the_bare_repo_hooks_and_cell_without_a_seed() {
     assert_eq!(repo["name"], "new_repo");
     assert_eq!(repo["default_branch"], "main");
     assert_eq!(repo["seed_from"], Value::Null);
-    // Only a seeded create resolves a tip: an empty repo has none until the
-    // first push.
+    // Only a seeded create resolves a tip: an empty repo has none until a
+    // push to its default branch.
     assert_eq!(repo["head_sha"], Value::Null);
     let id = repo["id"].as_str().expect("a string id");
 

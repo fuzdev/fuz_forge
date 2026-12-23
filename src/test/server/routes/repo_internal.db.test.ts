@@ -280,8 +280,8 @@ describe_db('repo internal callback routes', (get_db) => {
 		});
 
 		test('an update whose new is not a full sha is rejected with 401', async () => {
-			// `new` becomes `head_sha`, which the read RPCs hand to git, so the
-			// body holds it to `is_full_sha` (the zero id of a delete included).
+			// The default branch's `new` becomes `head_sha`, so the body holds every
+			// `new` to `is_full_sha` (the zero id of a delete included).
 			// The Rust twin refuses the same set (`updates_are_valid`).
 			const { test_app, broadcast } = await build_test_app(get_db);
 			const { cell_id } = await seed_hooked_repo_cell(get_db(), { head_sha: 'previous_sha' });

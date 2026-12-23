@@ -339,7 +339,7 @@ pub(super) fn compose_full_router(
     // | `api`      | 1 MiB                         | checked                      | `/api/account`, `/api/db`, `/api/server`, `/api` (RPC + WS), audit SSE, cell facts |
     // | `internal` | 1 MiB                         | carved out                   | `/internal`                                                                        |
     // | `files`    | handler-owned                 | checked                      | `/api/fuz_forge/files`                                                             |
-    // | `git`      | handler-owned                 | checked                      | git smart-HTTP                                                                     |
+    // | `git`      | none                          | checked                      | git smart-HTTP                                                                     |
     // | `probes`   | 1 MiB                         | checked                      | `/health`, `/`, `/ready`                                                           |
     // | fallback   | 1 MiB                         | checked                      | the `not_found` answer for every unrouted path                                     |
     //
@@ -352,8 +352,8 @@ pub(super) fn compose_full_router(
     // cell-fact reads, the probes) are capped too: the cap only inspects the
     // *request* body, so it costs them nothing.
     //
-    // The two handler-owned groups are the one recorded exception to 413-first,
-    // so there a foreign `Origin` answers `403` before the handler's own cap:
+    // The `files` and `git` groups are the one recorded exception to 413-first:
+    // a foreign `Origin` answers `403` there, before the file store's own cap:
     //
     // - The file-store upload streams the raw `axum::body::Body` and enforces
     //   `env.file_store_max_bytes` itself — a `Content-Length` pre-check plus a

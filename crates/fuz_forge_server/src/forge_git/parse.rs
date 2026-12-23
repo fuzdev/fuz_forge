@@ -317,15 +317,16 @@ pub fn parse_tree_record(line: &str) -> Option<TreeEntry> {
 }
 
 /// git's "no such ref" stderr vocabulary. Converged branch-for-branch with
-/// `read.ts:is_no_such_ref_stderr`.
+/// `parse.ts:is_no_such_ref_stderr`.
 ///
 /// Which message git emits for the same absent ref is decided by the argv
 /// shape (wordings from git 2.47):
 ///
-/// - `git log … <rev> --` (`read.rs:read_log`) → `bad revision '<rev>'`.
-///   Every read that passes the `--` separator lands here: the separator
-///   settles the rev-vs-pathspec question up front, so git never reaches the
-///   `ambiguous argument` wording.
+/// - `git log … <rev> --` (`read.rs:read_log`) → `bad revision '<rev>'`. The
+///   `--` settles the rev-vs-pathspec question up front, so git never reaches
+///   the `ambiguous argument` wording. For an absent full sha, it and
+///   `git show <sha> --` print `bad object`, which only `read.rs:read_commit`
+///   checks for.
 /// - `git show-ref --verify <ref>` (`read.rs:resolve_full_ref`) →
 ///   `'<ref>' - not a valid ref`. It is the wording for an empty repo, for a repo
 ///   whose configured default branch was never pushed, and for a deleted branch
@@ -352,7 +353,7 @@ pub fn is_no_such_ref_stderr(stderr: &str) -> bool {
 }
 
 /// git's "that path isn't in this tree-ish" stderr vocabulary. Converged
-/// branch-for-branch with `read.ts:is_no_such_path_stderr` — the two
+/// branch-for-branch with `parse.ts:is_no_such_path_stderr` — the two
 /// classifiers must agree or the same repo answers 404 on one backend and 503
 /// on the other.
 ///
@@ -364,11 +365,8 @@ pub fn is_no_such_ref_stderr(stderr: &str) -> bool {
 ///   git prints the same wording when the **rev** half is the miss
 ///   (`git ls-tree <absent-sha>:README.md`), so a caller that passed an
 ///   unresolved rev would answer 404 `path` where 404 `ref` is the truth.
-///   Latent, not reachable: `read.rs:read_tree` resolves the rev with its
-///   own `git rev-parse` first and only ever interpolates a sha git just
-///   returned. The day a reader passes an unresolved rev, a `<rev>:` shape
-///   check belongs here — and in the TS twin the same day, or the same repo
-///   answers differently on each backend.
+///   `read.rs:read_tree` reaches it with an absent full sha, which
+///   `git rev-parse` passes through.
 /// - `not a tree object` — three producers share this one wording, all from the
 ///   same `git ls-tree <sha>:<path>`: the path resolves but names a **blob** (a
 ///   client asking for a tree listing at a file path), it names a **gitlink**

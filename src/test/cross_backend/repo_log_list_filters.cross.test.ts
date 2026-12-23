@@ -431,7 +431,7 @@ describe('repo log + list filters (cross-process, both backends)', () => {
 	 * ago` works) and never an error envelope.
 	 *
 	 * "Never an error" is not "no-op", and the difference is worth pinning: git
-	 * resolves a spelling it doesn't recognize to **now**
+	 * resolves `garbage` to **now**
 	 * (`git rev-parse --since=garbage` prints `--max-age=<current epoch>`), so
 	 * `since: 'garbage'` silently drops every commit already in the past rather
 	 * than returning the full log. Identical on both backends, and the reason
@@ -501,7 +501,7 @@ describe('repo log + list filters (cross-process, both backends)', () => {
 		assert.strictEqual(
 			await log_with({ since: 'garbage' }),
 			0,
-			'an unrecognized approxidate resolves to now, so past commits drop out'
+			'`garbage` resolves to now, so past commits drop out'
 		);
 	});
 });

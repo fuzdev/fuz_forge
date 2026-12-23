@@ -33,9 +33,9 @@
  * store root, so it can `readdir` it before and after — which is why the
  * cross-backend twin claims the cell rollback only.
  *
- * The generated RPC round-trip suite skips this method (side-effecting +
- * a two-segment slug the body generator can't synthesize), so this file
- * is its primary coverage.
+ * The generated RPC round-trip suite skips this method (it is side-effecting,
+ * and the spec's `slug` is a plain string, so the generated one isn't a valid
+ * `RepoSlug`), so this file is its primary coverage.
  *
  * @module
  */
@@ -128,7 +128,7 @@ describe_db('fuz_forge_repo_create', (get_db) => {
 		assert.strictEqual(repo.default_branch, 'main');
 		assert.strictEqual(repo.seed_from, null);
 		// Only a *seeded* create resolves a tip, because only a seeded repo has
-		// one: an empty repo has no default-branch tip until the first push.
+		// one: an empty repo has none until a push to its default branch.
 		assert.strictEqual(repo.head_sha, null);
 		assert.strictEqual(typeof repo.id, 'string');
 		const id = repo.id as string;

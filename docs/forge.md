@@ -112,10 +112,10 @@ so browsers must use a cookie session. The reverse proxy forwards
 Every git auth refusal is the same 401 with a `Basic` challenge; a foreign
 `Origin` or `Host` gets the app's 403 first. A password without
 an API token's shape is refused before any database read. A database read that
-fails is not a refusal: git gets a 500, or a 503 when no database connection
-can be checked out, so an outage never looks like a revoked token. The file
-store answers that 503 too when its scoped-token policy read cannot get a
-connection.
+fails is not a refusal: git gets a 500, or a 503 when the database is unavailable
+(no connection could be checked out, or the read timed out or lost a deadlock), so
+an outage never looks like a revoked token. The file store answers that 503 too
+when its scoped-token policy read finds the database unavailable.
 
 For CI, mint a **scoped** token — `forge_push` / `forge_pull` narrow it to
 named repos by their UUID ids (a slug is refused at mint):

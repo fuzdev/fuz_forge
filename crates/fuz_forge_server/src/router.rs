@@ -29,11 +29,11 @@
 //! tracing around everything, then per route group the body cap, the origin
 //! check, and client-IP resolution. The cap sits outside the origin check, so a
 //! declared over-cap body answers `413` ahead of a `403` — except in the file
-//! store and git groups, whose handlers own their caps. Every path is
-//! origin-checked, the probes and the `not_found` fallback included, except
-//! the `/internal` callbacks, carved out by name. The group → policy table and
-//! the reasoning are in [`compose`]. The boot-only router (no database)
-//! composes through the same stack.
+//! store group, whose handler owns its cap, and the git group, which has none.
+//! Every path is origin-checked, the probes and the `not_found` fallback
+//! included, except the `/internal` callbacks, carved out by name. The group →
+//! policy table and the reasoning are in [`compose`]. The boot-only router (no
+//! database) composes through the same stack.
 //!
 //! ## Migration namespace
 //!
@@ -512,8 +512,8 @@ mod gates {
     }
 
     /// A capped group answers a declared over-cap body 413 ahead of the origin
-    /// check; the handler-owned groups (file store, git) check the origin
-    /// first and own their size limits.
+    /// check; the file store and git groups check the origin first: the file
+    /// store has its own cap, and git has none.
     #[tokio::test]
     async fn the_body_cap_is_first_in_the_capped_groups_only() {
         let router = full_router();
