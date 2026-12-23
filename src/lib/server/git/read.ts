@@ -59,8 +59,8 @@ const text_decoder = new TextDecoder('utf-8', { ignoreBOM: true });
 const decode = (bytes: Uint8Array): string => text_decoder.decode(bytes);
 
 /**
- * Wall-clock limit on one git read. A request runs a few in a row at most, so
- * the whole of it answers inside nginx's default 60 s. Twin of
+ * Wall-clock limit on one git read. A request runs a few in a row, and the first
+ * to run out ends it, so it normally answers inside nginx's default 60 s. Twin of
  * `GIT_READ_TIMEOUT` in `forge_git/read.rs`.
  */
 export const GIT_READ_TIMEOUT_MS = 10_000;
@@ -327,8 +327,8 @@ const resolve_full_ref = (
 /**
  * Resolves the `ref` of a request to a SHA. A name that a branch and a tag share is the
  * branch, where git would take the tag. `HEAD` and a name under `refs/` are that ref alone.
- * Git reads what is left: a full sha, of 40 or 64 digits, and a name that is no branch or
- * tag. Check `is_safe_ref_name` first. Twin of `resolve_ref` in `forge_git/read.rs`.
+ * Git reads what is left: a full sha, and a name that is no branch or tag. Check
+ * `is_safe_ref_name` first. Twin of `resolve_ref` in `forge_git/read.rs`.
  */
 const resolve_ref = async (
 	deps: GitReadDeps,
@@ -336,7 +336,7 @@ const resolve_ref = async (
 	ref: string
 ): Promise<ResolvedSha> => {
 	if (ref === 'HEAD' || ref.startsWith('refs/')) return resolve_full_ref(deps, repo_path, ref);
-	if (!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i.test(ref)) {
+	if (!/^[0-9a-f]{40}$/i.test(ref)) {
 		for (const full of [`refs/heads/${ref}`, `refs/tags/${ref}`]) {
 			const named = await resolve_full_ref(deps, repo_path, full);
 			if (named.ok || named.reason !== 'no_such_ref') return named;

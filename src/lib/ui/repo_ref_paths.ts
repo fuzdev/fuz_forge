@@ -39,7 +39,7 @@ export const ref_link_name = (full: string): string => {
 		full.startsWith('refs/heads/') &&
 		short !== 'HEAD' &&
 		!short.startsWith('refs/') &&
-		!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i.test(short);
+		!/^[0-9a-f]{40}$/i.test(short);
 	return is_plain ? short : full;
 };
 

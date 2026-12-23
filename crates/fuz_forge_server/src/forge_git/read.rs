@@ -32,8 +32,8 @@ use super::parse::{
 };
 use crate::subprocess::{SpawnCollectOptions, spawn_collect};
 
-/// Wall-clock limit on one git read. A request runs a few in a row at most, so
-/// the whole of it answers inside nginx's default 60 s. Twin of
+/// Wall-clock limit on one git read. A request runs a few in a row, and the first
+/// to run out ends it, so it normally answers inside nginx's default 60 s. Twin of
 /// `GIT_READ_TIMEOUT_MS` in `read.ts`.
 pub const GIT_READ_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 
@@ -280,7 +280,7 @@ async fn resolve_full_ref(
 /// Resolve the `ref` of a request to a SHA, `Ok(None)` when the repo has no such
 /// ref. A name that a branch and a tag share is the branch, where git would take
 /// the tag. `HEAD` and a name under `refs/` are that ref alone. Git reads what is
-/// left: a full sha, of 40 or 64 digits, and a name that is no branch or tag.
+/// left: a full sha, and a name that is no branch or tag.
 /// Check [`is_safe_ref_name`] first. `label` and `message` are the log line and
 /// the 503 of a failed read. Twin of `read.ts:resolve_ref`.
 async fn resolve_ref(
@@ -301,7 +301,7 @@ async fn resolve_ref(
         ];
         resolve_sha(git_path, repo_path, args, GIT_READ_TIMEOUT).await
     };
-    let is_sha = matches!(ref_.len(), 40 | 64) && ref_.bytes().all(|b| b.is_ascii_hexdigit());
+    let is_sha = ref_.len() == 40 && ref_.bytes().all(|b| b.is_ascii_hexdigit());
     let resolved = if ref_ == "HEAD" || ref_.starts_with("refs/") {
         exact(ref_).await
     } else if is_sha {

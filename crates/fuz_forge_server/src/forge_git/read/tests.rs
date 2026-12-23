@@ -529,6 +529,10 @@ async fn a_ref_is_a_branch_before_a_tag() {
     let older = repo.commit("main", "older", &[("f", "older\n")], &[]);
     let newer = repo.commit("main", "newer", &[("f", "newer\n")], &[&older]);
     let sha_named = format!("refs/heads/{older}");
+    // no sha has this many digits here
+    let digits = "a1".repeat(32);
+    let digits_branch = format!("refs/heads/{digits}");
+    let digits_tag = format!("refs/tags/{digits}");
     for (name, sha) in [
         ("refs/heads/both", &newer),
         ("refs/tags/both", &older),
@@ -544,6 +548,8 @@ async fn a_ref_is_a_branch_before_a_tag() {
         // branches named as another ref's full name or as a commit's sha
         ("refs/heads/refs/tags/both", &newer),
         (&sha_named, &newer),
+        (&digits_branch, &newer),
+        (&digits_tag, &older),
     ] {
         repo.git(&["update-ref", name, sha]);
     }
@@ -564,6 +570,7 @@ async fn a_ref_is_a_branch_before_a_tag() {
         (older.as_str(), &older),
         (upper.as_str(), &older),
         (&older[..12], &older),
+        (digits.as_str(), &newer),
     ] {
         let filters = LogFilters::default();
         let log = read_log(&git_path, repo.path(), ref_, None, 10, &filters)

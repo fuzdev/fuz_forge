@@ -359,6 +359,17 @@ describe_db('fuz_forge_repo_log', (get_db) => {
 				assert.strictEqual(result.ref, 'main', 'the answer names the branch as the cell does');
 				await git(repo_path, ['update-ref', '-d', other]);
 			}
+			// nor does one stand in for it when the branch is gone
+			await git(repo_path, ['update-ref', 'refs/tags/main', older]);
+			await git(repo_path, ['update-ref', '-d', 'refs/heads/main']);
+			const gone = await rpc_call({
+				app: test_app.app,
+				path: '/api/rpc',
+				method: 'fuz_forge_repo_log',
+				params: { id },
+				headers: admin.create_session_headers()
+			});
+			assert.deepEqual(gone.ok && gone.result, { commits: [], next_cursor: null, ref: 'main' });
 		} finally {
 			await rm(store, { recursive: true, force: true });
 			await rm(work, { recursive: true, force: true });

@@ -56,8 +56,7 @@ describe('ref_link_name', () => {
 			'refs/tags/main',
 			'refs/heads/refs/tags/main',
 			'refs/heads/HEAD',
-			`refs/heads/${'a'.repeat(40)}`,
-			`refs/heads/${'A1'.repeat(32)}`
+			`refs/heads/${'A1'.repeat(20)}`
 		]) {
 			assert.strictEqual(ref_link_name(full), full);
 		}

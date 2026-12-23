@@ -96,7 +96,10 @@ describe('a ref', () => {
 			['refs/tags/refs/heads/only-a-tag', newer],
 			// branches named as another ref's full name or as a commit's sha
 			['refs/heads/refs/tags/both', newer],
-			[`refs/heads/${older}`, newer]
+			[`refs/heads/${older}`, newer],
+			// no sha has this many digits here
+			[`refs/heads/${'a1'.repeat(32)}`, newer],
+			[`refs/tags/${'a1'.repeat(32)}`, older]
 		] as const) {
 			await git(repo_path, ['update-ref', name, sha]);
 		}
@@ -114,7 +117,8 @@ describe('a ref', () => {
 			['refs/unlisted', newer],
 			[older, older],
 			[older.toUpperCase(), older],
-			[older.slice(0, 12), older]
+			[older.slice(0, 12), older],
+			['a1'.repeat(32), newer]
 		];
 		for (const [ref, sha] of cases) {
 			const log = await read_log(deps, { repo_path, ref });

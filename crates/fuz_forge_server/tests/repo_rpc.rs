@@ -306,6 +306,13 @@ async fn a_log_without_a_ref_is_of_the_default_branch() {
         );
         repo.git(&["update-ref", "-d", other]);
     }
+    // nor does one stand in for it when the branch is gone
+    repo.git(&["update-ref", "refs/tags/main", &older]);
+    repo.git(&["update-ref", "-d", "refs/heads/main"]);
+    let log = repo
+        .rpc("fuz_forge_repo_log", json!({"id": repo.id.to_string()}))
+        .await;
+    assert_eq!(log["commits"], json!([]));
 }
 
 /// A log without a `ref` finds a default branch of the longest name. Its TS twin
