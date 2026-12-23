@@ -59,7 +59,7 @@
 
 {#if refs_slot.loading && refs.length === 0}
 	<p class="text_50"><PendingAnimation /> loading refs…</p>
-{:else}
+{:else if data}
 	<section class="mb_lg">
 		<h3 class="font_size_md mb_sm">Branches ({branches.length})</h3>
 		{#if branches.length === 0}
