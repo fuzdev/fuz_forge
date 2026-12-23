@@ -67,13 +67,10 @@ const main = async (): Promise<void> => {
 
 	console.log(`[server] Listening on http://${env.HOST}:${env.PORT}`);
 
-	// The `ws` server `@hono/node-server` upgrades `/api/ws` through, its
-	// frames capped at twice the endpoint's message limit (`/api/ws` keeps
-	// fuz_app's default) rather than `ws`'s 100 MiB. Past its cap `ws` closes
-	// with 1009 and no reason, so the headroom leaves a message just over the
-	// limit to `register_action_ws`'s own check, which sends the
-	// `message too big` reason as the Rust spine does, while a grossly
-	// oversized one is still refused at the frame layer.
+	// `ws` closes a frame past its cap with 1009 and no reason. A cap of twice the endpoint's
+	// limit, fuz_app's default, leaves a message just over the limit to the endpoint's own
+	// check, which closes with `message too big`, as the Rust server does. Unset, the cap would
+	// be 100 MiB.
 	const wss = new WebSocketServer({
 		noServer: true,
 		maxPayload: 2 * DEFAULT_WS_MAX_MESSAGE_BYTES

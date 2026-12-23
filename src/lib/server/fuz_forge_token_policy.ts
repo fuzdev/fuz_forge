@@ -90,7 +90,8 @@ export const policy_from_stored = (
 
 /**
  * Format a capability as `<section>.<op>:<resource_id>`, such as `files.read:<filename>`.
- * Refusals report it as `required`, and clients may parse it, so keep the format.
+ * The file store's refusals report it as `required`, and clients may parse it, so keep the
+ * format. The git routes only log it.
  */
 export const capability_string = (capability: FuzForgeCapability): string => {
 	switch (capability.kind) {
@@ -137,11 +138,7 @@ export const policy_from_template = (
 			return { version: 1, files: { read: map, write: map } };
 		}
 		case 'rpc_subset':
-			// `rpc` is a **record, not a grant**: nothing reads it back, because the
-			// spine's `api_token.scope` — derived from this same template at mint —
-			// is what gates RPC methods. It stays so the stored row still says what
-			// the token was minted for. Do not add a checker for it; that decision
-			// belongs to `perform_action`.
+			// a record, not a grant: see `FuzForgeTokenPolicy.rpc`
 			return { version: 1, rpc: build_resource_map(template.methods) };
 	}
 };

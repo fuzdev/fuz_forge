@@ -48,8 +48,7 @@ export const FuzForgeTokenPolicy = object({
 export type FuzForgeTokenPolicy = Infer<typeof FuzForgeTokenPolicy>;
 
 /**
- * The policy that a stored document which doesn't parse resolves to. It grants nothing,
- * where `null` would pass every `policy_check`.
+ * The policy that a stored document which doesn't parse resolves to. It grants nothing.
  *
  * Frozen because every caller gets this one object, so a grant written onto it would widen
  * them all. Twin of the Rust `DENY_ALL_POLICY` (`token_policy/types.rs`).

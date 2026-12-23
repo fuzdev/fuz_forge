@@ -9,13 +9,8 @@ import {
 import { all_fuz_forge_action_specs } from './action_specs.ts';
 
 /**
- * Generates frontend action handler types based on spec.initiator.
- * Uses `TypedActionEvent` to carry typed input/output from the generated `ActionEventDatas` map.
- *
- * `include_protocol_actions: true` keeps `heartbeat` / `cancel` / `peer/ping` slots in the
- * `FrontendActionHandlers` shape for symmetry with the open `ActionMethod`
- * union — runtime handlers for protocol actions are dispatcher-owned and
- * remain undefined.
+ * Generates `frontend_action_types.ts` from the forge's own specs. `FrontendActionHandlers`
+ * also gets slots for the protocol actions, which the forge leaves unset.
  *
  * @nodocs
  */

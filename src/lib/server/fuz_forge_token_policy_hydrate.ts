@@ -23,7 +23,6 @@ import {
 	type FuzForgeTokenSurface
 } from './fuz_forge_token_surfaces.ts';
 
-/** Dependencies for reading a request's policy. */
 export interface HydratePolicyDeps {
 	query_deps: QueryDeps;
 	log: Pick<Logger, 'error'>;
@@ -34,16 +33,15 @@ export interface HydratePolicyDeps {
  * is not an API token (no read is made) or when the token has no policy row. A row that
  * doesn't parse is `DENY_ALL_POLICY`.
  *
- * A read that fails because the database is unavailable is rethrown, and the request
- * answers 503. Any other failure is logged and answers `null`, as if the token had no
- * policy. That widens nothing: the mint gives every token with a policy a `methods` scope,
- * and a token without a policy is held to its scope (`token_scope_admits_forge_surface`). A
- * token with both a policy and a `full` scope would be widened, so the mint must never make
- * one.
+ * An unavailable database throws. Any other failed read is logged and answers `null`, as if
+ * the token had no policy. A token with a policy is then refused, because the mint gives it
+ * a `methods` scope (`token_scope_admits_forge_surface`). One with a `full` scope would be
+ * admitted, so the mint must never make one.
  *
  * Twin of the Rust `hydrate_policy` (`token_policy/hydrate.rs`).
  *
- * @throws Error when the read fails with an `is_db_unavailable_error`
+ * @throws Error when the database is unavailable (`is_db_unavailable_error`), which the
+ * request answers with a 503
  */
 export const hydrate_policy = async (
 	deps: HydratePolicyDeps,
@@ -83,7 +81,7 @@ export const load_request_authority = async (
 	policy: await hydrate_policy(deps, credential)
 });
 
-/** The code of a resource-bound capability denial, `enforce_capability`'s. */
+/** The error code of `REST_FORBIDDEN`. */
 export const ERROR_FORBIDDEN = 'forbidden';
 
 /**

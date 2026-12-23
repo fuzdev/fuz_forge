@@ -30,11 +30,7 @@ import { token_scope_admits_non_rpc, type TokenScope } from '@fuzdev/fuz_app/aut
 
 import type { FuzForgeTokenPolicy } from './fuz_forge_token_policy_schema.ts';
 
-/**
- * The table browser (`/api/db/*`), under the spine's own name for it. Its routes admit only
- * sessions, so the declared scope refuses nothing today; it would still refuse a narrowed
- * token if they came to admit tokens.
- */
+/** The table browser (`/api/db/*`), under the spine's own name for it. */
 export const SURFACE_DB_ADMIN = 'surface:db_admin';
 
 /** The file store (`/api/fuz_forge/files/*`). */

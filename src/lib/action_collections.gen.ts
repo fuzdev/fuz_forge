@@ -14,23 +14,9 @@ import { all_account_action_specs } from '@fuzdev/fuz_app/auth/account_action_sp
 import { all_fuz_forge_action_specs } from './action_specs.ts';
 
 /**
- * Generated action collection types from fuz_forge + standard action specs.
- *
- * Multi-source consumer: `create_namespace_qualifier` registers `* as ns`
- * imports for each source on the shared `ImportBuilder` and threads a
- * per-spec `qualify_spec` callback through the helpers so emitted
- * identifiers like `admin_specs.account_list_action_spec` resolve to the
- * right module.
- *
- * `include_protocol_actions: true` keeps `heartbeat` / `cancel` / `peer/ping` in the
- * runtime arrays + typed maps so the registry built from `action_specs`
- * covers every dispatchable method and `ActionInputs[method]` resolves
- * uniformly. The narrow handler-side enums in `action_metatypes.ts`
- * exclude protocols separately (see comment there).
- *
- * Mirrors the server's `rpc_endpoints` factory in
- * `server/routes/fuz_forge_route_specs.ts` (fuz_forge-specific + standard surface bundled
- * by `create_standard_rpc_actions`). Add a row when wiring a new spec group.
+ * Generates `action_collections.ts` from the forge's specs and fuz_app's standard ones. The
+ * cell actions the server also mounts are left out. A spec group the frontend calls goes
+ * here and in `action_metatypes.gen.ts`, whose output reads these types.
  *
  * @nodocs
  */
@@ -57,6 +43,7 @@ export const gen: Gen = ({ origin_path }) => {
 		],
 		imports
 	);
+	// `action_metatypes.ts` names the protocol actions, so they need types here
 	const options = { qualify_spec, include_protocol_actions: true };
 	return compose_gen_file({
 		origin_path,

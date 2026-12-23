@@ -15,17 +15,11 @@ import {
  */
 export const SHUTDOWN_TIMEOUT_MS = 2 * DEFAULT_SHUTDOWN_DRAIN_TIMEOUT_MS;
 
-/** Options for `create_shutdown_handler`. */
 export interface ShutdownHandlerOptions {
-	/**
-	 * Stop accepting new connections; resolves once the listener has drained.
-	 * Called before `close` and not awaited first: live WebSockets hold the
-	 * drain open until `close` ends them.
-	 */
+	/** Stop accepting new connections; resolves once the listener has drained. */
 	stop_listening: () => Promise<void>;
 	/** Close the app — `ServerApp.close`, resolving what its drain gave up on. */
 	close: () => Promise<ShutdownDrainGivenUp>;
-	/** Exit the process with `code`. */
 	exit: (code: number) => void;
 	/**
 	 * Bound on the whole shutdown, in milliseconds.
@@ -82,8 +76,6 @@ export const create_shutdown_handler = (options: ShutdownHandlerOptions): (() =>
 			exit(1);
 			return;
 		}
-		// a failed close or a give-up exits without the listener's drain, which a
-		// request the drain gave up on still holds open
 		if (closed.status === 'rejected' || shutdown_gave_up(closed.value)) {
 			clearTimeout(timer);
 			if (closed.status === 'rejected') {

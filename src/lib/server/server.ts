@@ -74,16 +74,14 @@ export interface ServerDeps {
 	 */
 	spawn_collect?: SpawnCollect;
 	/**
-	 * Test-only assembly seams, **never set in production**. They swap in a fast password
-	 * hasher, write a daemon-token file, add the `_testing_*` actions, await each
-	 * response's pending effects, and turn every rate limiter off unless its env gate turns
-	 * it on (`resolve_testing_login_rate_limiter_mode`,
+	 * Test-only assembly seams, **never set in production**. Setting them also makes each
+	 * HTTP response await its pending effects, and turns every rate limiter off unless its env
+	 * gate turns it on (`resolve_testing_login_rate_limiter_mode`,
 	 * `resolve_testing_action_rate_limiters`).
 	 */
 	testing?: ServerTestingOptions;
 }
 
-/** The test-only seams of `ServerDeps.testing`. */
 export interface ServerTestingOptions {
 	/** A fast password hasher, so a test's bootstrap and login don't pay for Argon2. */
 	password: PasswordHashDeps;
@@ -107,7 +105,6 @@ export interface ServerTestingOptions {
 	final_rpc_actions_factory: FinalRpcActionsFactory;
 }
 
-/** The assembled server. */
 export interface ServerApp {
 	app: Hono;
 	env: ServerEnv;
@@ -214,16 +211,7 @@ export const create_app = async (deps: ServerDeps): Promise<ServerApp> => {
 	} = await create_app_server({
 		backend,
 		audit_log_sse: true,
-		// Schedule the spine's auth cleanup beside the server — a pass at
-		// assembly, then one per interval: expired sessions deleted and the
-		// sockets and audit streams they opened closed through
-		// `backend.deps.connection_closer`, expired role-grant offers audited
-		// once, audit rows past their outcome's retention deleted.
-		// `close_app_server` stops the schedule and waits for a pass in
-		// progress within its drain bound, before it closes the pool. On in
-		// every posture, the test binary included, as the Rust twin's `run_app`
-		// schedules `fuz_auth::AuthCleanup` (the router's serve duties) for
-		// `fuzfd` and `testing_fuzfd` alike.
+		// on in every posture, the test binary included, as on the Rust server
 		auth_cleanup: {
 			every_ms: DEFAULT_AUTH_CLEANUP_INTERVAL_MS,
 			audit_retention: default_audit_retention
@@ -246,12 +234,7 @@ export const create_app = async (deps: ServerDeps): Promise<ServerApp> => {
 		action_account_rate_limiter,
 		action_mutation_rate_limiter,
 		daemon_token_state,
-		// Await fire-and-forget effects before each HTTP response returns so a
-		// mutation's audit emits are durable by response time. Test mode only.
-		// WS replies don't wait on it — a socket message's effects flush after
-		// its reply — so the barrier for those is `_testing_drain_effects`
-		// awaiting every request's effect flush and the audit emitter's
-		// in-flight writes.
+		// test mode only; a WebSocket reply doesn't wait for its effects (`_testing_drain_effects`)
 		await_pending_effects,
 		bootstrap: bootstrap_options,
 		transform_middleware: (api_middleware) => [
@@ -294,17 +277,6 @@ export const create_app = async (deps: ServerDeps): Promise<ServerApp> => {
 				extra_actions: extra_rpc_actions,
 				final_actions_factory: final_rpc_actions_factory
 			}),
-		// Mounted ahead of `post_route_middleware` and static serving, with the
-		// server's action rate limiters (one budget per caller across both
-		// transports) and `allowed_origins`, serving the `/api/rpc` action set
-		// above — the testing server's extras included, matching the Rust
-		// backend's single registry. `create_app_server` adds `connection_registry` to
-		// `backend.deps.connection_closer` — so a revocation over HTTP RPC, REST,
-		// or the socket itself closes the sockets opened here once its
-		// transaction commits — and registers its revocation guard on that
-		// closer, which repeats that close when the audit row is announced
-		// (covering a revocation emitted by code holding no closer). Twin of the
-		// Rust `fuz_auth::register_revocation_guard`.
 		ws_endpoints: build_ws_endpoint_specs(connection_registry),
 		upgrade_websocket,
 		env_schema: ServerEnv,
