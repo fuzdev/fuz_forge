@@ -82,10 +82,11 @@ pub enum FuzForgeCapability<'a> {
 }
 
 impl FuzForgeCapability<'_> {
-    /// Stable `<section>.<op>:<resource_id>` string for the
-    /// `{required: ...}` response body. Port of `capability_string` in
-    /// `fuz_forge_token_policy.ts`. The spine emits the `rpc:<method>` form for
-    /// its own per-method gate; nothing here does.
+    /// Stable `<section>.<op>:<resource_id>` string. The file store's refusals
+    /// report it as `required` in the response body; the git gate only logs it.
+    /// Port of `capability_string` in `fuz_forge_token_policy.ts`. The spine
+    /// emits the `rpc:<method>` form for its own per-method gate; nothing here
+    /// does.
     #[must_use]
     pub fn as_string(&self) -> String {
         match self {

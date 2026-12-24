@@ -342,13 +342,26 @@ pub(super) fn check_repo_capability(auth: &GitAuthOk, op: GitOp) -> bool {
         );
         return false;
     }
-    policy_check(auth.policy.as_ref(), &op.capability(&auth.repo_id))
+    let capability = op.capability(&auth.repo_id);
+    if !policy_check(auth.policy.as_ref(), &capability) {
+        tracing::warn!(
+            account_id = %auth.account_id,
+            capability = %capability.as_string(),
+            "forge_git: policy denied",
+        );
+        return false;
+    }
+    true
 }
 
 #[cfg(test)]
 mod tests {
+    use fuz_testing::LogCapture;
+    use tracing::Level;
+
     use super::*;
     use crate::parity::parity_rows;
+    use crate::token_policy::{FuzForgeTokenTemplate, TemplateResources, policy_from_template};
 
     const REPO_SLUG_FIXTURE: &str =
         include_str!("../../../../src/test/fixtures/parity/repo_slug.json");
@@ -408,5 +421,85 @@ mod tests {
             is_valid_repo_slug("myorg/myrepo"),
         );
         assert_eq!("MyOrg/MyRepo".to_lowercase(), "myorg/myrepo");
+    }
+
+    /// A validated credential on some repo, as [`authenticate_git_request`]
+    /// resolves it.
+    fn git_auth(scope: TokenScope, policy: Option<FuzForgeTokenPolicy>) -> GitAuthOk {
+        let repo_id = uuid::Uuid::new_v4().to_string();
+        GitAuthOk {
+            account_id: uuid::Uuid::new_v4(),
+            username: "admin".to_owned(),
+            repo_path: PathBuf::from(format!("{repo_id}.git")),
+            repo_id,
+            scope,
+            policy,
+        }
+    }
+
+    /// The scope of a token narrowed to no RPC method, which is what the
+    /// `forge_*` and `files_*` templates mint beside their policy row.
+    fn narrowed_scope() -> TokenScope {
+        TokenScope::Methods(std::iter::empty::<String>().collect())
+    }
+
+    /// The policy of a token that may push to `repo_id` alone.
+    fn push_policy(repo_id: &str) -> Option<FuzForgeTokenPolicy> {
+        policy_from_template(&FuzForgeTokenTemplate::ForgePush(TemplateResources::List(
+            vec![repo_id.to_owned()],
+        )))
+    }
+
+    /// The caller answers with a generic 401, so this line is the only place
+    /// the refusal's reason shows. Its fields are pinned whole: the account
+    /// and the capability, and nothing of the credential.
+    #[test]
+    fn a_policy_denial_logs_the_capability_it_refused() {
+        let other_repo = uuid::Uuid::new_v4().to_string();
+        let auth = git_auth(narrowed_scope(), push_policy(&other_repo));
+        for (op, kind) in [(GitOp::Push, "forge.push"), (GitOp::Pull, "forge.pull")] {
+            let log = LogCapture::start();
+            assert!(!check_repo_capability(&auth, op));
+            let events = log.events();
+            assert_eq!(events.len(), 1, "{kind}: {events:#?}");
+            assert_eq!(events[0].level, Level::WARN);
+            assert_eq!(events[0].message, "forge_git: policy denied");
+            assert_eq!(
+                events[0].fields,
+                [
+                    ("account_id", auth.account_id.to_string()),
+                    ("capability", format!("{kind}:{}", auth.repo_id)),
+                ]
+            );
+        }
+    }
+
+    #[test]
+    fn a_scope_denial_logs_the_surface_it_refused() {
+        let auth = git_auth(narrowed_scope(), None);
+        let log = LogCapture::start();
+        assert!(!check_repo_capability(&auth, GitOp::Pull));
+        let events = log.events();
+        assert_eq!(events.len(), 1, "{events:#?}");
+        assert_eq!(events[0].level, Level::WARN);
+        assert_eq!(events[0].message, "forge_git: token scope denied");
+        assert_eq!(
+            events[0].fields,
+            [
+                ("account_id", auth.account_id.to_string()),
+                ("surface", SURFACE_GIT_HTTP.as_str().to_owned()),
+            ]
+        );
+    }
+
+    #[test]
+    fn an_allowed_op_logs_nothing() {
+        let unscoped = git_auth(TokenScope::Full, None);
+        let mut granted = git_auth(narrowed_scope(), None);
+        granted.policy = push_policy(&granted.repo_id);
+        let log = LogCapture::start();
+        assert!(check_repo_capability(&unscoped, GitOp::Push));
+        assert!(check_repo_capability(&granted, GitOp::Push));
+        assert_eq!(log.events(), []);
     }
 }
