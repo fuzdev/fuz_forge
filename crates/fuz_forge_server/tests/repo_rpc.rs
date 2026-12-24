@@ -337,6 +337,55 @@ async fn a_log_without_a_ref_finds_the_longest_branch_name() {
     assert_eq!(log["commits"][0]["sha"], tip);
 }
 
+/// A pushed branch has its commits while the default branch has none. Twin of
+/// the case in `src/test/server/routes/fuz_forge_repo_log_rpc.db.test.ts`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_pushed_branch_has_its_commits_while_the_default_branch_has_none() {
+    let repo = BootedRepo::create().await;
+    assert_eq!(repo.data().await["head_sha"], Value::Null);
+    let read_page = async |params: Value| {
+        let mut params = params;
+        params["id"] = json!(repo.id.to_string());
+        let page = repo.rpc("fuz_forge_repo_log", params).await;
+        let subjects: Vec<Value> = page["commits"]
+            .as_array()
+            .expect("commits")
+            .iter()
+            .map(|c| c["subject"].clone())
+            .collect();
+        (subjects, page["next_cursor"].clone(), page["ref"].clone())
+    };
+
+    // nothing is pushed yet
+    assert_eq!(
+        read_page(json!({"ref": "feature"})).await,
+        (vec![], Value::Null, json!("feature"))
+    );
+
+    let older = repo.commit("older", &[]);
+    let tip = repo.commit("tip", &[&older]);
+    repo.git(&["update-ref", "refs/heads/feature", &tip]);
+    let (subjects, cursor, ref_name) = read_page(json!({"ref": "feature", "limit": 1})).await;
+    assert_eq!((subjects, ref_name), (vec![json!("tip")], json!("feature")));
+    assert!(cursor.is_string(), "{cursor}");
+    assert_eq!(
+        read_page(json!({"ref": "feature", "limit": 1, "cursor": cursor})).await,
+        (vec![json!("older")], Value::Null, json!("feature"))
+    );
+    for (params, ref_name) in [
+        (json!({}), "main"),
+        (json!({"ref": "main"}), "main"),
+        (json!({"ref": "HEAD"}), "HEAD"),
+        (json!({"ref": "absent"}), "absent"),
+    ] {
+        assert_eq!(
+            read_page(params).await,
+            (vec![], Value::Null, json!(ref_name)),
+            "{ref_name}"
+        );
+    }
+}
+
 /// Pages have every commit of a history with merges, whatever moves in between,
 /// until git collects the history they began with. Twin of the case in
 /// `src/test/server/routes/fuz_forge_repo_log_rpc.db.test.ts`.

@@ -2,7 +2,7 @@
  * Handler-level tests for `fuz_forge_repo_log`.
  *
  * The git subprocess is stubbed via a fake `spawn_collect`, apart from the last
- * two cases, which read a real repo, so the handler's branches all exercise:
+ * three cases, which read a real repo, so the handler's branches all exercise:
  *
  *   - first page (no cursor): defaults ref to the cell's
  *     `default_branch`, returns `next_cursor: null` when fewer than
@@ -12,8 +12,9 @@
  *     not from the ref; rejects malformed cursors
  *   - filter passthrough: `--author=`, `--since=`, and a path
  *     argument after `--`
- *   - empty repo (no head_sha) skips the subprocess on the no-cursor
- *     case and returns the configured ref alongside an empty page
+ *   - a default branch with no tip (no head_sha) skips the subprocess on
+ *     the no-cursor case, omitted or named, and returns its name alongside
+ *     an empty page; another branch is read as usual
  *   - subprocess failure → `service_unavailable`
  *
  * Surface auth + the schema shape are covered by the standard RPC
@@ -252,15 +253,20 @@ describe_db('fuz_forge_repo_log', (get_db) => {
 			get_db(),
 			create_pushed_repo_cell_data({ head_sha: null, last_pushed_at: null })
 		);
-		const res = await rpc_call({
-			app: test_app.app,
-			path: '/api/rpc',
-			method: 'fuz_forge_repo_log',
-			params: { id, limit: 50 },
-			headers: admin.create_session_headers()
-		});
-		assert.isTrue(res.ok);
-		assert.deepStrictEqual(res.result, { commits: [], next_cursor: null, ref: 'main' });
+		for (const params of [
+			{ id, limit: 50 },
+			{ id, ref: 'main' }
+		]) {
+			const res = await rpc_call({
+				app: test_app.app,
+				path: '/api/rpc',
+				method: 'fuz_forge_repo_log',
+				params,
+				headers: admin.create_session_headers()
+			});
+			assert.isTrue(res.ok);
+			assert.deepStrictEqual(res.result, { commits: [], next_cursor: null, ref: 'main' });
+		}
 		assert.strictEqual(fake_calls.length, 0);
 	});
 
@@ -370,6 +376,67 @@ describe_db('fuz_forge_repo_log', (get_db) => {
 				headers: admin.create_session_headers()
 			});
 			assert.deepEqual(gone.ok && gone.result, { commits: [], next_cursor: null, ref: 'main' });
+		} finally {
+			await rm(store, { recursive: true, force: true });
+			await rm(work, { recursive: true, force: true });
+		}
+	});
+
+	test('a pushed branch has its commits while the default branch has none', async () => {
+		const store = await mkdtemp(join(tmpdir(), 'fuz_forge-log-rpc-'));
+		const work = await create_work_repo('log-rpc');
+		try {
+			current_spawn_collect = spawn_collect;
+			runtime.mock_env.set('FUZ_FORGE_REPO_STORE_PATH', store);
+			await git(work, ['checkout', '-b', 'feature']);
+			await commit_files(work, { f: '1' }, 'older');
+			await commit_files(work, { f: '2' }, 'tip');
+			const id = await seed_repo_cell(get_db(), create_pushed_repo_cell_data({ head_sha: null }));
+			const repo_path = join(store, `${id}.git`);
+			await git(store, ['init', '--bare', '--initial-branch=main', repo_path]);
+
+			const read_page = async (
+				params: Record<string, unknown>
+			): Promise<{ subjects: Array<string>; next_cursor: string | null; ref: string }> => {
+				const res = await rpc_call({
+					app: test_app.app,
+					path: '/api/rpc',
+					method: 'fuz_forge_repo_log',
+					params: { id, ...params },
+					headers: admin.create_session_headers()
+				});
+				assert.isTrue(res.ok);
+				const { commits, next_cursor, ref } = res.result as {
+					commits: Array<{ subject: string }>;
+					next_cursor: string | null;
+					ref: string;
+				};
+				return { subjects: commits.map((c) => c.subject), next_cursor, ref };
+			};
+
+			// nothing is pushed yet
+			assert.deepEqual(await read_page({ ref: 'feature' }), {
+				subjects: [],
+				next_cursor: null,
+				ref: 'feature'
+			});
+
+			await git(work, ['push', repo_path, 'feature']);
+			const first = await read_page({ ref: 'feature', limit: 1 });
+			assert.deepEqual([first.subjects, first.ref], [['tip'], 'feature']);
+			assert.isNotNull(first.next_cursor);
+			assert.deepEqual(await read_page({ ref: 'feature', limit: 1, cursor: first.next_cursor }), {
+				subjects: ['older'],
+				next_cursor: null,
+				ref: 'feature'
+			});
+			for (const ref of [undefined, 'main', 'HEAD', 'absent']) {
+				assert.deepEqual(
+					await read_page(ref === undefined ? {} : { ref }),
+					{ subjects: [], next_cursor: null, ref: ref ?? 'main' },
+					ref
+				);
+			}
 		} finally {
 			await rm(store, { recursive: true, force: true });
 			await rm(work, { recursive: true, force: true });

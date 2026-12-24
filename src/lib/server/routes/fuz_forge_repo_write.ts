@@ -179,8 +179,9 @@ const assemble_repo = async (
 		callback_url_base: build_callback_url_base(runtime)
 	});
 	if (!seed_from) return null;
-	// `fuz_forge_repo_log` answers an empty first page while `head_sha` is null, so without
-	// this a seeded repo would show no commits until a push to its default branch or a resync.
+	// `fuz_forge_repo_log` answers an empty first page of the default branch while `head_sha`
+	// is null, so without this a seeded repo would show no commits there until a push to it
+	// or a resync.
 	//
 	// `no_such_ref` is no failure: the upstream may have no branch by this name, as when a
 	// `master` upstream seeds a `main` repo.

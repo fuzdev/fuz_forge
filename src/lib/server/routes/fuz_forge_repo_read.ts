@@ -113,9 +113,8 @@ export const create_fuz_forge_repo_read_rpc_actions = (
 					id: input.id
 				});
 				const ref = input.ref ?? data.default_branch;
-				// The default branch has no known tip, so the first page is empty without asking
-				// git, whichever branch `ref` names.
-				if (!data.head_sha && input.cursor === undefined) {
+				// The default branch has no known tip, so its first page is empty without asking git.
+				if (!data.head_sha && input.cursor === undefined && ref === data.default_branch) {
 					return { commits: [], next_cursor: null, ref };
 				}
 

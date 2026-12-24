@@ -288,7 +288,9 @@ pub fn fuz_forge_repo_log(
             .ref_
             .as_deref()
             .unwrap_or(data.default_branch.as_str());
-        if data.push.head_sha.is_none() && input.cursor.is_none() {
+        // the default branch has no known tip, so its first page is empty
+        // without asking git
+        if data.push.head_sha.is_none() && input.cursor.is_none() && ref_ == data.default_branch {
             return to_value_out(
                 &RepoLogOutput {
                     commits: Vec::new(),

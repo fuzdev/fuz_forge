@@ -313,8 +313,8 @@ export const LOG_SINCE_MAX_LENGTH = 64;
  * The filters and the paging of `fuz_forge_repo_log`.
  *
  * A branch or tag the repo doesn't have answers an empty page, but a full sha it doesn't have,
- * as the `ref`, is an error. The first page is empty too for a repo whose `head_sha` is
- * `null`, whatever `ref` names.
+ * as the `ref`, is an error. The default branch's first page is empty too, named or omitted,
+ * for a repo whose `head_sha` is `null`.
  */
 export const FuzForgeRepoLogInput = object({
 	id: meta(RepoId, { id_access: { kind: 'admin', gate: 'role' } }),
