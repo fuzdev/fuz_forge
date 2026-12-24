@@ -555,8 +555,8 @@ project but ESLint-ignored by the shared preset. Neither zap config is format-ch
 ## RuntimeDeps Mock
 
 `create_mock_runtime` from `@fuzdev/fuz_app/runtime/mock.ts`: `env_get` reads
-`mock_env`, `exit` records `exit_calls` and throws `MockExitError`, and `stat` /
-`read_file` / `write_file` use `mock_fs` / `mock_dirs`. The runtime runs no
+`mock_env`, `exit` records `exit_calls` and throws `MockExitError`, and the file
+functions use `mock_fs` (text), `mock_fs_bytes` (bytes), and `mock_dirs`. The runtime runs no
 programs: a flow that does takes each as its own handle (the setup flows'
 `createdb` / `dropdb`), faked with fuz_app's `create_mock_program` /
 `create_mock_program_factory`, while a test that runs `git` itself uses the
