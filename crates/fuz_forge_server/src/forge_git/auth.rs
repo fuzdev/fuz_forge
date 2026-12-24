@@ -263,8 +263,7 @@ pub async fn authenticate_git_request(
     // case-agnostic, so this runs after the gate.)
     let slug = slug.to_lowercase();
     // Repo cells live at `repos/<slug>` with the top-level `cell.kind =
-    // 'repo'` — no
-    // hub. The clone URL carries the slug, so match on the path (indexed,
+    // 'repo'`. The clone URL carries the slug, so match on the path (indexed,
     // unique). The cell's `id` (UUID) is the on-disk dir + wire handle.
     let cell_row = client
         .query_opt(

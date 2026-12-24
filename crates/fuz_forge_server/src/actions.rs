@@ -17,7 +17,7 @@
 //! ## Actions INCLUDED
 //!
 //! - `fuz_forge_repo_list`, `fuz_forge_repo_get` — repo cell reads (the
-//!   `repos/<slug>` cells with the top-level `cell.kind = 'repo'`, no hub;
+//!   `repos/<slug>` cells with the top-level `cell.kind = 'repo'`;
 //!   `id` is the cell-id UUID).
 //! - `fuz_forge_repo_log`, `fuz_forge_repo_commit`, `fuz_forge_repo_refs`,
 //!   `fuz_forge_repo_tree`, `fuz_forge_repo_blob` — subprocess wrappers around

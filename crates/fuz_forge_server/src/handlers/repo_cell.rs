@@ -40,7 +40,7 @@ pub fn hash_hook_secret(secret: &str) -> String {
 
 /// Global `cell.path` prefix for forge repo cells (mirrors
 /// `REPO_PATH_PREFIX` in `plan_repo.ts`). A repo's cell lives at
-/// `repos/<slug>` with the top-level `cell.kind = 'repo'` — no hub. The cell's `id`
+/// `repos/<slug>` with the top-level `cell.kind = 'repo'`. The cell's `id`
 /// (a UUID) is the wire/dir handle; the slug is mirrored into the path
 /// for an indexed slug lookup + uniqueness.
 pub const REPO_PATH_PREFIX: &str = "repos/";

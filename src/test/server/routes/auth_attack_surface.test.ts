@@ -45,8 +45,8 @@ describe_standard_attack_surface_tests({
 		'GET /ready',
 		'GET /api/account/status',
 		// Cell-scoped per-reference fact read — `account: 'none'` because the
-		// handler builds the request context itself from `c.var.account_id` and
-		// enforces `can_view_cell` per reference; an anonymous caller is admitted
+		// handler builds the request context itself from the route's credential and
+		// enforces the cell view rule per reference; an anonymous caller is admitted
 		// only by a public cell. The admin-only bare-hash twin
 		// (`GET /api/facts/:hash`) is gated on the route shape and so is not here.
 		'GET /api/cells/:cell_id/facts/:hash',

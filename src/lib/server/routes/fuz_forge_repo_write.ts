@@ -366,7 +366,7 @@ export const create_fuz_forge_repo_write_rpc_actions = (
 					await query_cell_update(tx_deps, cell.id, { data: next_data });
 				}
 				// TODO: insert fuz_forge_repo_event row
-				// {event_type: 'resync', actor_id: ctx.auth.account.id,
+				// {event_type: 'resync', actor_id: ctx.auth.actor.id,
 				//  payload: {previous_head_sha, head_sha}}.
 				return { previous_head_sha, head_sha };
 			}
@@ -446,7 +446,7 @@ export const create_fuz_forge_repo_write_rpc_actions = (
 					throw jsonrpc_errors.internal_error(ROTATE_SECRET_REVERTED_MESSAGE);
 				}
 				// TODO: insert fuz_forge_repo_event row
-				// {event_type: 'rotate_secret', actor_id: ctx.auth.account.id}.
+				// {event_type: 'rotate_secret', actor_id: ctx.auth.actor.id}.
 				return { ok: true as const };
 			}
 		)
