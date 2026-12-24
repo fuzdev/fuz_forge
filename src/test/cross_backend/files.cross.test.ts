@@ -24,8 +24,8 @@
  *   (`routes/files.ts` ↔ `files/content_type.rs`), so the whole extension map
  *   is pinned literally, including the unlisted extensions that must fall to
  *   `application/octet-stream` rather than growing a new mapping on one side.
- * - **an unbounded list** — a Rust list read through `query_cell_list` with
- *   `limit: CELL_LIST_LIMIT_MAX` silently truncates a store past 200 files
+ * - **an unbounded list** — a Rust list read through `query_cell_find` with
+ *   `limit: CELL_FIND_LIMIT_MAX` silently truncates a store past 200 files
  *   where TS is complete, so the case uploads past that bound and counts every
  *   file back.
  * - **the `acting` phase order on a roleless account** — the actor selector
@@ -467,8 +467,8 @@ describe('file cell fact address (cross-process, both backends)', () => {
 });
 
 describe('file list is unbounded (cross-process, both backends)', () => {
-	// A Rust list read through `query_cell_list` carries `limit:
-	// CELL_LIST_LIMIT_MAX` (200) where the TS by-kind scan has no limit, so
+	// A Rust list read through `query_cell_find` carries `limit:
+	// CELL_FIND_LIMIT_MAX` (200) where the TS by-kind scan has no limit, so
 	// that bound is where the production backend can silently truncate while
 	// the reference one stays complete. `BULK_COUNT` sits just
 	// past it: enough to catch the truncation, small enough that the slower

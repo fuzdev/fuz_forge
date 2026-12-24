@@ -22,19 +22,19 @@
 //! `fuz_forge/repo/` boundaries draw); every handler is re-exported here so
 //! `actions.rs` reaches them as `handlers::fuz_forge_*`:
 //!
-//! - [`repo_read`] — read RPCs (`repo_list`/`get`/`log`/`commit`/`refs`/`tree`/`blob`).
+//! - [`repo_read`] — read RPCs (`repo_find`/`get`/`log`/`commit`/`refs`/`tree`/`blob`).
 //! - [`repo_cell`] — the crate-wide repo-cell shape ([`RepoCellData`] +
 //!   [`PushFacts`]), the cell-select + point-lookup helpers, the cell→output
 //!   narrow, and the on-disk path resolver the five subprocess reads go
 //!   through (`resync` and `rotate_secret` resolve through
 //!   `resolve_repo_mutation` in [`repo_write`]).
 //! - [`repo_write`] — mutation RPCs (`repo_create`/`resync`/`rotate_secret`).
-//! - [`token`] — scoped-token RPCs (`token_create_scoped`/`token_policy_list`).
+//! - [`token`] — scoped-token RPCs (`token_create_scoped`/`token_policy_find`).
 //! - [`repo_id`] — the create RPC's slug validator over the `fuz_forge_wire`
 //!   grammar (keeping its `validation_error` strings).
 //! - [`input_bounds`] — the length/count/selector checks the TS action specs
 //!   declare as schema bounds.
-//! - [`repo_list_since`] — the `fuz_forge_repo_list` `since` datetime grammar.
+//! - [`repo_find_since`] — the `fuz_forge_repo_find` `since` datetime grammar.
 //! - [`seed_from`] — the `fuz_forge_repo_create` `seed_from` URL grammar and
 //!   host policy.
 //!
@@ -84,19 +84,19 @@
 
 mod input_bounds;
 mod repo_cell;
+mod repo_find_since;
 mod repo_id;
-mod repo_list_since;
 mod repo_read;
 mod repo_write;
 mod seed_from;
 mod token;
 
 pub use repo_read::{
-    fuz_forge_repo_blob, fuz_forge_repo_commit, fuz_forge_repo_get, fuz_forge_repo_list,
+    fuz_forge_repo_blob, fuz_forge_repo_commit, fuz_forge_repo_find, fuz_forge_repo_get,
     fuz_forge_repo_log, fuz_forge_repo_refs, fuz_forge_repo_tree,
 };
 pub use repo_write::{fuz_forge_repo_create, fuz_forge_repo_resync, fuz_forge_repo_rotate_secret};
-pub use token::{fuz_forge_token_create_scoped, fuz_forge_token_policy_list};
+pub use token::{fuz_forge_token_create_scoped, fuz_forge_token_policy_find};
 
 pub(crate) use repo_cell::{PushFacts, REPO_PATH_PREFIX, RepoCellData, hash_hook_secret};
 

@@ -1,5 +1,5 @@
 /**
- * Cross-process coverage for the `fuz_forge_repo_log` and `fuz_forge_repo_list`
+ * Cross-process coverage for the `fuz_forge_repo_log` and `fuz_forge_repo_find`
  * server-side filters — run against BOTH fuz_forge backends (TS/Hono + Rust
  * `fuz_forge_server`).
  *
@@ -12,8 +12,8 @@
  *   - `repo_log` `author` — `--author=<pattern>` regex on the commit author.
  *   - `repo_log` `since`  — `--since=<approxidate>` window.
  *   - `repo_log` `path`   — path pathspec after the `--` separator.
- *   - `repo_list` `slug_prefix` — case-sensitive exact prefix on `data.slug`.
- *   - `repo_list` `since`       — `last_pushed_at >= since`, excluding
+ *   - `repo_find` `slug_prefix` — case-sensitive exact prefix on `data.slug`.
+ *   - `repo_find` `since`       — `last_pushed_at >= since`, excluding
  *     never-pushed repos (null `last_pushed_at`).
  *
  * Plus the `repo_log` degenerate-selector shape: an argv-unsafe `ref`, a
@@ -318,7 +318,7 @@ describe('repo log + list filters (cross-process, both backends)', () => {
 		);
 	});
 
-	test('repo_list filters by slug_prefix and since identically on both backends', async () => {
+	test('repo_find filters by slug_prefix and since identically on both backends', async () => {
 		const fixture = await setup_test();
 
 		// Three repos: two share the `team/` prefix, one is under `other/`.
@@ -353,7 +353,7 @@ describe('repo log + list filters (cross-process, both backends)', () => {
 			const res = await rpc_call({
 				app: fixture.transport,
 				path: SPINE_RPC_PATH,
-				method: 'fuz_forge_repo_list',
+				method: 'fuz_forge_repo_find',
 				params,
 				headers: fixture.create_session_headers()
 			});
@@ -398,7 +398,7 @@ describe('repo log + list filters (cross-process, both backends)', () => {
 		const future = await list_with({ since: '2999-01-01T00:00:00Z' });
 		assert.deepEqual(future, [], 'a future since matches nothing');
 
-		// The grammar gate, over the wire. `repo_list.since` is the shared UTC
+		// The grammar gate, over the wire. `repo_find.since` is the shared UTC
 		// ISO 8601 datetime on both backends (`Datetime` on the TS input schema,
 		// `require_iso8601_datetime` on Rust), and it exists because the two
 		// stores resolve the string with different parsers: Postgres takes its
@@ -411,15 +411,15 @@ describe('repo log + list filters (cross-process, both backends)', () => {
 			const refused = await rpc_call({
 				app: fixture.transport,
 				path: SPINE_RPC_PATH,
-				method: 'fuz_forge_repo_list',
+				method: 'fuz_forge_repo_find',
 				params: { since },
 				headers: fixture.create_session_headers()
 			});
-			assert.isFalse(refused.ok, `repo_list since=${since} must be refused`);
+			assert.isFalse(refused.ok, `repo_find since=${since} must be refused`);
 			assert.strictEqual(
 				refused.error.code,
 				INVALID_PARAMS,
-				`repo_list since=${since}: ${refused.error.message}`
+				`repo_find since=${since}: ${refused.error.message}`
 			);
 		}
 	});
@@ -435,7 +435,7 @@ describe('repo log + list filters (cross-process, both backends)', () => {
 	 * (`git rev-parse --since=garbage` prints `--max-age=<current epoch>`), so
 	 * `since: 'garbage'` silently drops every commit already in the past rather
 	 * than returning the full log. Identical on both backends, and the reason
-	 * `repo_list` — where the same string is `-32602` — does not follow suit.
+	 * `repo_find` — where the same string is `-32602` — does not follow suit.
 	 */
 	test('repo_log since stays git approxidate on both backends', async () => {
 		const fixture = await setup_test();
@@ -484,7 +484,7 @@ describe('repo log + list filters (cross-process, both backends)', () => {
 			'an ISO window before the commit keeps it'
 		);
 
-		// A *relative* approxidate — which `repo_list` refuses outright — is a
+		// A *relative* approxidate — which `repo_find` refuses outright — is a
 		// clean 200 here and correctly drops the 2020 commit.
 		assert.strictEqual(
 			await log_with({ since: '2 weeks ago' }),
@@ -493,7 +493,7 @@ describe('repo log + list filters (cross-process, both backends)', () => {
 		);
 
 		// `garbage` is not approxidate. git does not fail on it — the call is a
-		// clean 200, where `repo_list` answers `-32602` for the same string —
+		// clean 200, where `repo_find` answers `-32602` for the same string —
 		// but it does not ignore it either: `git rev-parse --since=garbage`
 		// resolves to `--max-age=<now>`, so every past commit drops out. The
 		// page is empty on both backends, and that is the pin: forgiving is not

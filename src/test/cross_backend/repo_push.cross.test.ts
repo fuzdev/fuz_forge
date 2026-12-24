@@ -30,8 +30,8 @@
  * `refs/tags/*`) are all a bare `-32003`, and an absent default branch (empty
  * repo, or history pushed only to a feature branch) is
  * `fuz_forge_repo_resync`'s documented `head_sha: null` rather than a 503.
- * A sibling suite (`repo_log_list_filters.cross.test.ts`) covers the
- * `fuz_forge_repo_log` author/since/path filters and the `fuz_forge_repo_list`
+ * A sibling suite (`repo_log_find_filters.cross.test.ts`) covers the
+ * `fuz_forge_repo_log` author/since/path filters and the `fuz_forge_repo_find`
  * slug_prefix/since filters.
  *
  * Requires `git` + `python3` on the host (the hooks are python3); both are

@@ -76,7 +76,7 @@ const setup_test = default_cross_process_setup(handle);
 
 /**
  * Assert each freshly minted token id stored the policy row its template
- * implies, in one `fuz_forge_token_policy_list` read.
+ * implies, in one `fuz_forge_token_policy_find` read.
  *
  * The mint's echoed `template` cannot do this job: both backends hand back the
  * request's own discriminant (`input.template.kind` in
@@ -98,7 +98,7 @@ const assert_stored_templates = async (
 	const listed = await rpc_call({
 		app: fixture.transport,
 		path: SPINE_RPC_PATH,
-		method: 'fuz_forge_token_policy_list',
+		method: 'fuz_forge_token_policy_find',
 		params: {},
 		headers: fixture.create_session_headers()
 	});
@@ -197,7 +197,7 @@ describe('rpc input bounds (cross-process, both backends)', () => {
 		// both collapse the list *after* the bound), so a backend that
 		// deduplicated first would mint this one. Same shape as
 		// `repo_id_grammar.cross.test.ts`'s 65-entry `repo_ids` row.
-		for (const methods of [[], [''], Array.from({ length: 65 }, () => 'fuz_forge_repo_list')]) {
+		for (const methods of [[], [''], Array.from({ length: 65 }, () => 'fuz_forge_repo_find')]) {
 			const res = await rpc_call({
 				app: fixture.transport,
 				path: SPINE_RPC_PATH,
@@ -223,8 +223,8 @@ describe('rpc input bounds (cross-process, both backends)', () => {
 		// refusals above.
 		const minted: Array<[string, string]> = [];
 		for (const methods of [
-			['fuz_forge_repo_list'],
-			Array.from({ length: 64 }, () => 'fuz_forge_repo_list')
+			['fuz_forge_repo_find'],
+			Array.from({ length: 64 }, () => 'fuz_forge_repo_find')
 		]) {
 			const res = await rpc_call({
 				app: fixture.transport,

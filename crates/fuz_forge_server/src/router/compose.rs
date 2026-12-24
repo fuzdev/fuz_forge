@@ -166,7 +166,7 @@ pub(super) fn compose_full_router(
     // The ACCOUNT axis is live: these forge specs declare
     // `RateLimitClass::Account` (`fuz_forge_repo_rotate_secret`,
     // `fuz_forge_repo_create`, `fuz_forge_repo_resync`,
-    // `fuz_forge_token_create_scoped`, `fuz_forge_token_policy_list` — twins
+    // `fuz_forge_token_create_scoped`, `fuz_forge_token_policy_find` — twins
     // of the TS `rate_limit: 'account'` markings), so this bucket is the one
     // that fires for them. The
     // `actions::tests::spec_metadata_matches_the_expectation_table` twin table
@@ -175,7 +175,7 @@ pub(super) fn compose_full_router(
     // Every method on the IP axis is the spine's, not the forge's:
     // `peer/ping` declares `RateLimitClass::Ip` on both spines (`rate_limit:
     // 'ip'` on the TS `peer_ping_action_spec`), and the mounted cell bundle
-    // adds `cell_get` / `cell_list` / `cell_field_list` / `cell_item_list`,
+    // adds `cell_get` / `cell_find` / `cell_field_find` / `cell_item_find`,
     // whose TS twins carry the same class. On this backend `peer/ping`'s class
     // is what stops an anonymous HTTP caller looping the no-transport refusal
     // for two pool checkouts apiece; the TS twin's public auth shape skips the

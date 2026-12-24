@@ -90,7 +90,7 @@ describe('session-only db-admin gate (cross-process, both backends)', () => {
 		// naming RPC methods never buys a non-session surface.
 		const { token } = await mint_scoped_token(
 			fixture,
-			{ kind: 'rpc_subset', methods: ['fuz_forge_repo_list'] },
+			{ kind: 'rpc_subset', methods: ['fuz_forge_repo_find'] },
 			'db admin channel reject probe'
 		);
 

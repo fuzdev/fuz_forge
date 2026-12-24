@@ -158,7 +158,7 @@ const seed_forge_fixtures = async (handle: BootstrappedBackendHandle): Promise<v
  * report shows forge paths beside a comparable baseline. All reads, all
  * idempotent (safe to repeat against one seeded backend with no reset).
  *
- * - `fuz_forge_repo_list` — the dashboard's repo index (cell list read).
+ * - `fuz_forge_repo_find` — the dashboard's repo index (cell list read).
  * - `fuz_forge_repo_get` — a single repo by slug (cell get + git tip resolve).
  * - `file_get` — the content-addressed artifact serve the `fuz` installer
  *   hits; raw GET (not RPC) through the same pre-authed transport, draining
@@ -171,14 +171,14 @@ const seed_forge_fixtures = async (handle: BootstrappedBackendHandle): Promise<v
  */
 const forge_scenarios: ReadonlyArray<BenchScenario> = [
 	{
-		name: 'fuz_forge_repo_list',
+		name: 'fuz_forge_repo_find',
 		run: async (ctx) => {
 			const res = await rpc_call({
 				app: ctx.transport,
 				path: ctx.rpc_path,
-				method: 'fuz_forge_repo_list'
+				method: 'fuz_forge_repo_find'
 			});
-			if (!res.ok) throw new Error(`repo_list failed: ${res.error.code} ${res.error.message}`);
+			if (!res.ok) throw new Error(`repo_find failed: ${res.error.code} ${res.error.message}`);
 		}
 	},
 	{

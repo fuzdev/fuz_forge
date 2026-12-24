@@ -1,18 +1,18 @@
 /**
  * Cross-process integration suite for the **`rpc_subset` scoped-token RPC
- * method gate** and **`fuz_forge_token_policy_list`** — run against BOTH
+ * method gate** and **`fuz_forge_token_policy_find`** — run against BOTH
  * fuz_forge backends (TS/Hono + Rust `fuz_forge_server`) via the
  * `cross_backend_*` mechanism. Companion to `files_scoped_token.cross.test.ts`
  * (which probes the file-route capability gate); this one probes the JSON-RPC
  * method gate `files_scoped_token.cross.test.ts` never fires an RPC against.
  *
  * Flow: mint a scoped token via `fuz_forge_token_create_scoped({template:
- * {kind: 'rpc_subset', methods: ['fuz_forge_repo_list']}})` over the keeper
+ * {kind: 'rpc_subset', methods: ['fuz_forge_repo_find']}})` over the keeper
  * SESSION; then over the scoped Bearer (Authorization header, NO Origin — the
  * auth middleware discards bearer credentials when an Origin/Referer is
  * present):
  *
- *   - the granted method (`fuz_forge_repo_list`) dispatches (ok / repos array)
+ *   - the granted method (`fuz_forge_repo_find`) dispatches (ok / repos array)
  *   - a denied method (`fuz_forge_repo_refs`) → JSON-RPC error `-32002` naming
  *     the missing capability `'rpc:fuz_forge_repo_refs'`
  *
@@ -23,7 +23,7 @@
  * capability string is forge's `rpc:<method>` vocabulary, which the spine
  * adopted when it took the gate over.
  *
- * Then `fuz_forge_token_policy_list` over the keeper SESSION lists the minted
+ * Then `fuz_forge_token_policy_find` over the keeper SESSION lists the minted
  * token with template `'rpc_subset'`, and a freshly-minted secondary account's
  * policy list is empty (per-account isolation) — both green on both backends.
  *
@@ -52,13 +52,13 @@ import { DEFAULT_MAX_TOKENS } from '@fuzdev/fuz_app/auth/account_route_schema.ts
 import { post_rpc_bearer, type RpcPostResult } from './rpc_helpers.ts';
 import { JSONRPC_ERROR_CODES } from '@fuzdev/fuz_app/http/jsonrpc_errors.ts';
 import { SPINE_RPC_PATH } from '@fuzdev/fuz_app/testing/cross_backend/spine_surface_constants.ts';
-import { FuzForgeTokenPolicyListOutput } from '#lib/action_specs.ts';
+import { FuzForgeTokenPolicyFindOutput } from '#lib/action_specs.ts';
 
 import { mint_scoped_token, scoped_token_rpc_denial_data } from './scoped_token_mint.ts';
 
 const handle = inject_backend_handle();
 // The secondary account in the isolation case is granted ROLE_ADMIN so it can
-// call `fuz_forge_token_policy_list` (admin-gated) — that grant is made per
+// call `fuz_forge_token_policy_find` (admin-gated) — that grant is made per
 // case below, through the production offer/accept flow. The keeper holds admin
 // already: `_testing_reset` seeds it `[ROLE_KEEPER, ROLE_ADMIN]`, and
 // `extra_keeper_roles` is for roles beyond that default.
@@ -73,15 +73,15 @@ const DENIED_CAPABILITY = `rpc:${DENIED_METHOD}`;
 const EXPECTED_DENIAL_DATA = scoped_token_rpc_denial_data(DENIED_METHOD);
 
 /**
- * Mint an `rpc_subset` token granting only `fuz_forge_repo_list` and fire the
+ * Mint an `rpc_subset` token granting only `fuz_forge_repo_find` and fire the
  * denied `fuz_forge_repo_refs` over the scoped bearer.
  */
 const probe_denied_rpc_over_scoped_bearer = async (): Promise<RpcPostResult> => {
 	const fixture = await setup_test();
 	const { token } = await mint_scoped_token(
 		fixture,
-		{ kind: 'rpc_subset', methods: ['fuz_forge_repo_list'] },
-		'rpc subset: repo_list only (denial probe)'
+		{ kind: 'rpc_subset', methods: ['fuz_forge_repo_find'] },
+		'rpc subset: repo_find only (denial probe)'
 	);
 	return post_rpc_bearer(base_url, token, DENIED_METHOD, {
 		id: '00000000-0000-4000-8000-000000000000'
@@ -94,13 +94,13 @@ describe('rpc_subset scoped-token method gate (cross-process, both backends)', (
 
 		const { token } = await mint_scoped_token(
 			fixture,
-			{ kind: 'rpc_subset', methods: ['fuz_forge_repo_list'] },
-			'rpc subset: repo_list only'
+			{ kind: 'rpc_subset', methods: ['fuz_forge_repo_find'] },
+			'rpc subset: repo_find only'
 		);
 
-		// Granted method dispatches — the scoped token allows `fuz_forge_repo_list`,
+		// Granted method dispatches — the scoped token allows `fuz_forge_repo_find`,
 		// so the request reaches the handler and returns a repos array.
-		const allowed = await post_rpc_bearer(base_url, token, 'fuz_forge_repo_list', {});
+		const allowed = await post_rpc_bearer(base_url, token, 'fuz_forge_repo_find', {});
 		assert.strictEqual(
 			allowed.status,
 			200,
@@ -132,12 +132,12 @@ describe('rpc_subset scoped-token method gate (cross-process, both backends)', (
 		assert.deepStrictEqual(data, EXPECTED_DENIAL_DATA);
 	});
 
-	test('token_policy_list lists the minted token with its template; per-account isolation', async () => {
+	test('token_policy_find lists the minted token with its template; per-account isolation', async () => {
 		const fixture = await setup_test();
 
 		const { id: minted_id } = await mint_scoped_token(
 			fixture,
-			{ kind: 'rpc_subset', methods: ['fuz_forge_repo_list'] },
+			{ kind: 'rpc_subset', methods: ['fuz_forge_repo_find'] },
 			'rpc subset for policy list'
 		);
 
@@ -145,12 +145,12 @@ describe('rpc_subset scoped-token method gate (cross-process, both backends)', (
 		const listed = await rpc_call({
 			app: fixture.transport,
 			path: SPINE_RPC_PATH,
-			method: 'fuz_forge_token_policy_list',
+			method: 'fuz_forge_token_policy_find',
 			params: {},
 			headers: fixture.create_session_headers()
 		});
-		assert.isTrue(listed.ok, `policy_list failed: ${JSON.stringify(listed)}`);
-		const out = parse_or_throw(FuzForgeTokenPolicyListOutput, listed.result);
+		assert.isTrue(listed.ok, `policy_find failed: ${JSON.stringify(listed)}`);
+		const out = parse_or_throw(FuzForgeTokenPolicyFindOutput, listed.result);
 		const entry = out.policies.find((p) => p.api_token_id === minted_id);
 		assert.ok(entry, `minted token ${minted_id} should appear in the keeper's policy list`);
 		assert.strictEqual(entry.template, 'rpc_subset');
@@ -165,15 +165,15 @@ describe('rpc_subset scoped-token method gate (cross-process, both backends)', (
 		const secondary_listed = await rpc_call({
 			app: fixture.transport,
 			path: SPINE_RPC_PATH,
-			method: 'fuz_forge_token_policy_list',
+			method: 'fuz_forge_token_policy_find',
 			params: {},
 			headers: secondary.create_session_headers()
 		});
 		assert.isTrue(
 			secondary_listed.ok,
-			`secondary policy_list failed: ${JSON.stringify(secondary_listed)}`
+			`secondary policy_find failed: ${JSON.stringify(secondary_listed)}`
 		);
-		const secondary_out = parse_or_throw(FuzForgeTokenPolicyListOutput, secondary_listed.result);
+		const secondary_out = parse_or_throw(FuzForgeTokenPolicyFindOutput, secondary_listed.result);
 		assert.strictEqual(
 			secondary_out.policies.length,
 			0,
@@ -194,7 +194,7 @@ describe('rpc_subset scoped-token method gate (cross-process, both backends)', (
 			method: 'fuz_forge_token_create_scoped',
 			params: {
 				name: 'bounded scoped token',
-				template: { kind: 'rpc_subset', methods: ['fuz_forge_repo_list'] },
+				template: { kind: 'rpc_subset', methods: ['fuz_forge_repo_find'] },
 				lifetime: { kind: 'ttl', days: 30 }
 			},
 			headers: fixture.create_session_headers()
@@ -276,13 +276,13 @@ describe('rpc_subset scoped-token method gate (cross-process, both backends)', (
 		const policy_res = await rpc_call({
 			app: fixture.transport,
 			path: SPINE_RPC_PATH,
-			method: 'fuz_forge_token_policy_list',
+			method: 'fuz_forge_token_policy_find',
 			params: {},
 			headers: fixture.create_session_headers()
 		});
-		assert.isTrue(policy_res.ok, `policy_list failed: ${JSON.stringify(policy_res)}`);
+		assert.isTrue(policy_res.ok, `policy_find failed: ${JSON.stringify(policy_res)}`);
 		const policy_ids = parse_or_throw(
-			FuzForgeTokenPolicyListOutput,
+			FuzForgeTokenPolicyFindOutput,
 			policy_res.result
 		).policies.map((p) => p.api_token_id);
 		assert.notInclude(policy_ids, minted[0], "the evicted token's policy row is gone");

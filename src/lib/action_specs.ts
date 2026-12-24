@@ -56,7 +56,7 @@ import type {} from '@fuzdev/fuz_app/sensitivity.ts';
 export { heartbeat_action_spec, cancel_action_spec, peer_ping_action_spec };
 
 import { RepoId, RepoSlug } from './fuz_forge/repo/repo_id.ts';
-import { RepoListSince } from './fuz_forge/repo/repo_list_since.ts';
+import { RepoFindSince } from './fuz_forge/repo/repo_find_since.ts';
 import { seed_from_url_canonical, SEED_FROM_URL_MESSAGE } from './fuz_forge/repo/seed_from.ts';
 
 /**
@@ -111,29 +111,29 @@ export const fuz_forge_repo_updated_action_spec = {
 // RPC request/response actions
 
 /**
- * The filters of `fuz_forge_repo_list`. Repos come newest created first, and all of them when
+ * The filters of `fuz_forge_repo_find`. Repos come newest created first, and all of them when
  * no filter is given.
  */
-export const FuzForgeRepoListInput = with_default_fn(
+export const FuzForgeRepoFindInput = with_default_fn(
 	object({
 		/** An exact prefix. Slugs are lowercase, so one with an uppercase letter matches nothing. */
 		slug_prefix: optional(pipe(string, max_length(255))),
 		/** Keeps the repos last pushed to at this time or after, which drops one never pushed to. */
-		since: optional(RepoListSince),
+		since: optional(RepoFindSince),
 		acting: ActingActor
 	}),
 	() => ({})
 );
-export type FuzForgeRepoListInput = Infer<typeof FuzForgeRepoListInput>;
+export type FuzForgeRepoFindInput = Infer<typeof FuzForgeRepoFindInput>;
 
-export const fuz_forge_repo_list_action_spec = {
-	method: 'fuz_forge_repo_list',
+export const fuz_forge_repo_find_action_spec = {
+	method: 'fuz_forge_repo_find',
 	kind: 'request_response',
 	initiator: 'frontend',
 	auth: { account: 'required', actor: 'required', roles: ['admin'] },
 	side_effects: false,
 	async: true,
-	input: FuzForgeRepoListInput,
+	input: FuzForgeRepoFindInput,
 	output: object({ repos: array(FuzForgeRepoOutput) }),
 	description: 'List forge-hosted repos'
 } satisfies RequestResponseActionSpec;
@@ -656,7 +656,7 @@ export const fuz_forge_token_create_scoped_action_spec = {
  * A token with no policy row is absent. That is one minted from `admin`, or by fuz_app's
  * `account_token_create`, which can still have limited its RPC methods.
  */
-export const FuzForgeTokenPolicyListOutput = object({
+export const FuzForgeTokenPolicyFindOutput = object({
 	policies: array(
 		object({
 			api_token_id: string,
@@ -664,10 +664,10 @@ export const FuzForgeTokenPolicyListOutput = object({
 		})
 	)
 });
-export type FuzForgeTokenPolicyListOutput = Infer<typeof FuzForgeTokenPolicyListOutput>;
+export type FuzForgeTokenPolicyFindOutput = Infer<typeof FuzForgeTokenPolicyFindOutput>;
 
-export const fuz_forge_token_policy_list_action_spec = {
-	method: 'fuz_forge_token_policy_list',
+export const fuz_forge_token_policy_find_action_spec = {
+	method: 'fuz_forge_token_policy_find',
 	kind: 'request_response',
 	initiator: 'frontend',
 	auth: {
@@ -679,7 +679,7 @@ export const fuz_forge_token_policy_list_action_spec = {
 	side_effects: false,
 	async: true,
 	input: with_default_fn(object({ acting: ActingActor }), () => ({})),
-	output: FuzForgeTokenPolicyListOutput,
+	output: FuzForgeTokenPolicyFindOutput,
 	description:
 		'List per-token policy template names for the calling account. Absent tokens are unscoped.',
 	rate_limit: 'account'
@@ -692,7 +692,7 @@ export const fuz_forge_token_policy_list_action_spec = {
 export const all_fuz_forge_action_specs: Array<ActionSpecUnion> = [
 	...protocol_action_specs,
 	fuz_forge_repo_updated_action_spec,
-	fuz_forge_repo_list_action_spec,
+	fuz_forge_repo_find_action_spec,
 	fuz_forge_repo_get_action_spec,
 	fuz_forge_repo_log_action_spec,
 	fuz_forge_repo_commit_action_spec,
@@ -703,5 +703,5 @@ export const all_fuz_forge_action_specs: Array<ActionSpecUnion> = [
 	fuz_forge_repo_resync_action_spec,
 	fuz_forge_repo_rotate_secret_action_spec,
 	fuz_forge_token_create_scoped_action_spec,
-	fuz_forge_token_policy_list_action_spec
+	fuz_forge_token_policy_find_action_spec
 ];

@@ -60,7 +60,7 @@ export class AccountTokensState {
 		const result = await this.list.run(async () => {
 			const [tokens_result, policies_result] = await Promise.all([
 				this.#api.account_token_list(),
-				this.#api.fuz_forge_token_policy_list({})
+				this.#api.fuz_forge_token_policy_find({})
 			]);
 			const templates: Record<string, string> = {};
 			for (const row of policies_result.policies) templates[row.api_token_id] = row.template;

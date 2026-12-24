@@ -132,9 +132,9 @@ a live lookup on Rust. Every ingress therefore applies the canonical grammar fir
 field, or `fuz_http::is_valid_uuid` where it is decoded by hand.
 
 **The two `since` filters** are held to **different grammars deliberately**,
-each identical across backends. `repo_list.since` is a strict UTC ISO 8601
+each identical across backends. `repo_find.since` is a strict UTC ISO 8601
 datetime, `-32602` off the grammar (the reasons are in
-`src/lib/fuz_forge/repo/repo_list_since.ts`). `repo_log.since` is git's
+`src/lib/fuz_forge/repo/repo_find_since.ts`). `repo_log.since` is git's
 approxidate, handed to `git log --since=` verbatim, so a misspelled date is
 never an error.
 

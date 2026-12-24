@@ -222,8 +222,8 @@ describe('RPC envelope params contract (cross-process, both backends)', () => {
 		const fixture = await setup_test();
 		const cases: Array<[string, unknown]> = [
 			['fuz_forge_repo_get', [ABSENT_ID]],
-			['fuz_forge_repo_list', 'x'],
-			['fuz_forge_repo_list', null]
+			['fuz_forge_repo_find', 'x'],
+			['fuz_forge_repo_find', null]
 		];
 		for (const [method, params] of cases) {
 			const { status, body } = await post_rpc_session(fixture, {
@@ -254,13 +254,13 @@ describe('RPC envelope params contract (cross-process, both backends)', () => {
 		// above cannot simply be "non-object → reject": `optional` admits
 		// an **absent** key, which the dispatcher then reads as `{}`
 		// (`raw_params ?? {}` on TS, `parse_params`'s null→`{}` on Rust).
-		// `fuz_forge_repo_list` declares no required field, so a no-arg call
+		// `fuz_forge_repo_find` declares no required field, so a no-arg call
 		// must succeed on both.
 		const fixture = await setup_test();
 		const { status, body } = await post_rpc_session(fixture, {
 			jsonrpc: JSONRPC_VERSION,
 			id: 'test',
-			method: 'fuz_forge_repo_list'
+			method: 'fuz_forge_repo_find'
 		});
 		assert.isUndefined(
 			body.error,

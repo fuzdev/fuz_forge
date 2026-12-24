@@ -20,7 +20,7 @@ import { Uuid } from '@fuzdev/fuz_app/primitive_schemas.ts';
 import {
 	FuzForgeRepoCreateInput,
 	FuzForgeRepoGetInput,
-	FuzForgeRepoListInput,
+	FuzForgeRepoFindInput,
 	FuzForgeRepoLogInput,
 	FuzForgeRepoMutationInput
 } from '#lib/action_specs.ts';
@@ -106,7 +106,7 @@ describe('string bounds count UTF-16 units', () => {
 	// fuz_schema's `max_length` does, so an astral character (two units) spends
 	// two of the bound on both backends. `slug_prefix` is capped at 255.
 	const slug_prefix = (value: string): boolean =>
-		parse(FuzForgeRepoListInput, { slug_prefix: value }).ok;
+		parse(FuzForgeRepoFindInput, { slug_prefix: value }).ok;
 
 	test('an astral string is measured in units, not code points', () => {
 		assert.isTrue(slug_prefix('😀'.repeat(127)), '254 units');

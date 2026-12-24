@@ -20,7 +20,7 @@ export const ActionSpecs: ActionSpecs = {
 	cancel: fuz_forge_specs.cancel_action_spec,
 	'peer/ping': fuz_forge_specs.peer_ping_action_spec,
 	fuz_forge_repo_updated: fuz_forge_specs.fuz_forge_repo_updated_action_spec,
-	fuz_forge_repo_list: fuz_forge_specs.fuz_forge_repo_list_action_spec,
+	fuz_forge_repo_find: fuz_forge_specs.fuz_forge_repo_find_action_spec,
 	fuz_forge_repo_get: fuz_forge_specs.fuz_forge_repo_get_action_spec,
 	fuz_forge_repo_log: fuz_forge_specs.fuz_forge_repo_log_action_spec,
 	fuz_forge_repo_commit: fuz_forge_specs.fuz_forge_repo_commit_action_spec,
@@ -31,7 +31,7 @@ export const ActionSpecs: ActionSpecs = {
 	fuz_forge_repo_resync: fuz_forge_specs.fuz_forge_repo_resync_action_spec,
 	fuz_forge_repo_rotate_secret: fuz_forge_specs.fuz_forge_repo_rotate_secret_action_spec,
 	fuz_forge_token_create_scoped: fuz_forge_specs.fuz_forge_token_create_scoped_action_spec,
-	fuz_forge_token_policy_list: fuz_forge_specs.fuz_forge_token_policy_list_action_spec,
+	fuz_forge_token_policy_find: fuz_forge_specs.fuz_forge_token_policy_find_action_spec,
 	admin_account_list: admin_specs.admin_account_list_action_spec,
 	admin_session_list: admin_specs.admin_session_list_action_spec,
 	admin_session_revoke_all: admin_specs.admin_session_revoke_all_action_spec,
@@ -68,7 +68,7 @@ export type ActionSpecs = {
 	readonly cancel: typeof fuz_forge_specs.cancel_action_spec;
 	readonly 'peer/ping': typeof fuz_forge_specs.peer_ping_action_spec;
 	readonly fuz_forge_repo_updated: typeof fuz_forge_specs.fuz_forge_repo_updated_action_spec;
-	readonly fuz_forge_repo_list: typeof fuz_forge_specs.fuz_forge_repo_list_action_spec;
+	readonly fuz_forge_repo_find: typeof fuz_forge_specs.fuz_forge_repo_find_action_spec;
 	readonly fuz_forge_repo_get: typeof fuz_forge_specs.fuz_forge_repo_get_action_spec;
 	readonly fuz_forge_repo_log: typeof fuz_forge_specs.fuz_forge_repo_log_action_spec;
 	readonly fuz_forge_repo_commit: typeof fuz_forge_specs.fuz_forge_repo_commit_action_spec;
@@ -79,7 +79,7 @@ export type ActionSpecs = {
 	readonly fuz_forge_repo_resync: typeof fuz_forge_specs.fuz_forge_repo_resync_action_spec;
 	readonly fuz_forge_repo_rotate_secret: typeof fuz_forge_specs.fuz_forge_repo_rotate_secret_action_spec;
 	readonly fuz_forge_token_create_scoped: typeof fuz_forge_specs.fuz_forge_token_create_scoped_action_spec;
-	readonly fuz_forge_token_policy_list: typeof fuz_forge_specs.fuz_forge_token_policy_list_action_spec;
+	readonly fuz_forge_token_policy_find: typeof fuz_forge_specs.fuz_forge_token_policy_find_action_spec;
 	readonly admin_account_list: typeof admin_specs.admin_account_list_action_spec;
 	readonly admin_session_list: typeof admin_specs.admin_session_list_action_spec;
 	readonly admin_session_revoke_all: typeof admin_specs.admin_session_revoke_all_action_spec;
@@ -123,7 +123,7 @@ export interface ActionInputs {
 	cancel: Infer<typeof fuz_forge_specs.cancel_action_spec.input>;
 	'peer/ping': Infer<typeof fuz_forge_specs.peer_ping_action_spec.input>;
 	fuz_forge_repo_updated: Infer<typeof fuz_forge_specs.fuz_forge_repo_updated_action_spec.input>;
-	fuz_forge_repo_list: Infer<typeof fuz_forge_specs.fuz_forge_repo_list_action_spec.input>;
+	fuz_forge_repo_find: Infer<typeof fuz_forge_specs.fuz_forge_repo_find_action_spec.input>;
 	fuz_forge_repo_get: Infer<typeof fuz_forge_specs.fuz_forge_repo_get_action_spec.input>;
 	fuz_forge_repo_log: Infer<typeof fuz_forge_specs.fuz_forge_repo_log_action_spec.input>;
 	fuz_forge_repo_commit: Infer<typeof fuz_forge_specs.fuz_forge_repo_commit_action_spec.input>;
@@ -138,8 +138,8 @@ export interface ActionInputs {
 	fuz_forge_token_create_scoped: Infer<
 		typeof fuz_forge_specs.fuz_forge_token_create_scoped_action_spec.input
 	>;
-	fuz_forge_token_policy_list: Infer<
-		typeof fuz_forge_specs.fuz_forge_token_policy_list_action_spec.input
+	fuz_forge_token_policy_find: Infer<
+		typeof fuz_forge_specs.fuz_forge_token_policy_find_action_spec.input
 	>;
 	admin_account_list: Infer<typeof admin_specs.admin_account_list_action_spec.input>;
 	admin_session_list: Infer<typeof admin_specs.admin_session_list_action_spec.input>;
@@ -200,7 +200,7 @@ export interface ActionCallInputs {
 	fuz_forge_repo_updated: InferInput<
 		typeof fuz_forge_specs.fuz_forge_repo_updated_action_spec.input
 	>;
-	fuz_forge_repo_list: InferInput<typeof fuz_forge_specs.fuz_forge_repo_list_action_spec.input>;
+	fuz_forge_repo_find: InferInput<typeof fuz_forge_specs.fuz_forge_repo_find_action_spec.input>;
 	fuz_forge_repo_get: InferInput<typeof fuz_forge_specs.fuz_forge_repo_get_action_spec.input>;
 	fuz_forge_repo_log: InferInput<typeof fuz_forge_specs.fuz_forge_repo_log_action_spec.input>;
 	fuz_forge_repo_commit: InferInput<typeof fuz_forge_specs.fuz_forge_repo_commit_action_spec.input>;
@@ -215,8 +215,8 @@ export interface ActionCallInputs {
 	fuz_forge_token_create_scoped: InferInput<
 		typeof fuz_forge_specs.fuz_forge_token_create_scoped_action_spec.input
 	>;
-	fuz_forge_token_policy_list: InferInput<
-		typeof fuz_forge_specs.fuz_forge_token_policy_list_action_spec.input
+	fuz_forge_token_policy_find: InferInput<
+		typeof fuz_forge_specs.fuz_forge_token_policy_find_action_spec.input
 	>;
 	admin_account_list: InferInput<typeof admin_specs.admin_account_list_action_spec.input>;
 	admin_session_list: InferInput<typeof admin_specs.admin_session_list_action_spec.input>;
@@ -277,7 +277,7 @@ export interface ActionOutputs {
 	cancel: Infer<typeof fuz_forge_specs.cancel_action_spec.output>;
 	'peer/ping': Infer<typeof fuz_forge_specs.peer_ping_action_spec.output>;
 	fuz_forge_repo_updated: Infer<typeof fuz_forge_specs.fuz_forge_repo_updated_action_spec.output>;
-	fuz_forge_repo_list: Infer<typeof fuz_forge_specs.fuz_forge_repo_list_action_spec.output>;
+	fuz_forge_repo_find: Infer<typeof fuz_forge_specs.fuz_forge_repo_find_action_spec.output>;
 	fuz_forge_repo_get: Infer<typeof fuz_forge_specs.fuz_forge_repo_get_action_spec.output>;
 	fuz_forge_repo_log: Infer<typeof fuz_forge_specs.fuz_forge_repo_log_action_spec.output>;
 	fuz_forge_repo_commit: Infer<typeof fuz_forge_specs.fuz_forge_repo_commit_action_spec.output>;
@@ -292,8 +292,8 @@ export interface ActionOutputs {
 	fuz_forge_token_create_scoped: Infer<
 		typeof fuz_forge_specs.fuz_forge_token_create_scoped_action_spec.output
 	>;
-	fuz_forge_token_policy_list: Infer<
-		typeof fuz_forge_specs.fuz_forge_token_policy_list_action_spec.output
+	fuz_forge_token_policy_find: Infer<
+		typeof fuz_forge_specs.fuz_forge_token_policy_find_action_spec.output
 	>;
 	admin_account_list: Infer<typeof admin_specs.admin_account_list_action_spec.output>;
 	admin_session_list: Infer<typeof admin_specs.admin_session_list_action_spec.output>;
@@ -364,10 +364,10 @@ export interface ActionEventDatas {
 		'fuz_forge_repo_updated',
 		ActionInputs['fuz_forge_repo_updated']
 	>;
-	fuz_forge_repo_list: ActionEventRequestResponseData<
-		'fuz_forge_repo_list',
-		ActionInputs['fuz_forge_repo_list'],
-		ActionOutputs['fuz_forge_repo_list']
+	fuz_forge_repo_find: ActionEventRequestResponseData<
+		'fuz_forge_repo_find',
+		ActionInputs['fuz_forge_repo_find'],
+		ActionOutputs['fuz_forge_repo_find']
 	>;
 	fuz_forge_repo_get: ActionEventRequestResponseData<
 		'fuz_forge_repo_get',
@@ -419,10 +419,10 @@ export interface ActionEventDatas {
 		ActionInputs['fuz_forge_token_create_scoped'],
 		ActionOutputs['fuz_forge_token_create_scoped']
 	>;
-	fuz_forge_token_policy_list: ActionEventRequestResponseData<
-		'fuz_forge_token_policy_list',
-		ActionInputs['fuz_forge_token_policy_list'],
-		ActionOutputs['fuz_forge_token_policy_list']
+	fuz_forge_token_policy_find: ActionEventRequestResponseData<
+		'fuz_forge_token_policy_find',
+		ActionInputs['fuz_forge_token_policy_find'],
+		ActionOutputs['fuz_forge_token_policy_find']
 	>;
 	admin_account_list: ActionEventRequestResponseData<
 		'admin_account_list',

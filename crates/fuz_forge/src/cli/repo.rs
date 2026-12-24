@@ -24,7 +24,7 @@ use crate::format::{
     DASH, SHORT_HASH_LEN, fit_column, format_sha_paren, format_ts, render_kv_block, short,
 };
 use crate::output::{
-    RepoCommitOutput, RepoEnvelope, RepoListOutput, RepoLogOutput, RepoRefsOutput, RepoResyncOutput,
+    RepoCommitOutput, RepoEnvelope, RepoFindOutput, RepoLogOutput, RepoRefsOutput, RepoResyncOutput,
 };
 use crate::repo_id::{lookup_params, parse_slug, resolve_repo_id_or_slug};
 
@@ -228,7 +228,7 @@ async fn cmd_list(args: ListRepos) -> Result<(), CliError> {
     insert_opt(&mut params, "since", args.since.as_deref());
 
     let mut value: Value = client
-        .rpc("fuz_forge_repo_list", Value::Object(params))
+        .rpc("fuz_forge_repo_find", Value::Object(params))
         .await?;
 
     // Apply the client-side --limit to the raw `repos` array in place, so
@@ -245,7 +245,7 @@ async fn cmd_list(args: ListRepos) -> Result<(), CliError> {
         return Ok(());
     }
 
-    let repos = typed::<RepoListOutput>(value)?.repos;
+    let repos = typed::<RepoFindOutput>(value)?.repos;
     if repos.is_empty() {
         println!("No repos.");
         return Ok(());

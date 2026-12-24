@@ -43,7 +43,7 @@ fn assert_invalid_params(err: &JsonrpcError) {
 /// "no filter" on Rust and 400 on TS).
 #[test]
 fn read_inputs_reject_an_unknown_key() {
-    assert_invalid_params(&parse_strict_params::<RepoListInput>(json!({"nope": 1})).unwrap_err());
+    assert_invalid_params(&parse_strict_params::<RepoFindInput>(json!({"nope": 1})).unwrap_err());
     assert_invalid_params(
         &parse_strict_params::<RepoGetInput>(json!({"id": ID, "nope": 1})).unwrap_err(),
     );
@@ -74,7 +74,7 @@ fn read_inputs_reject_an_unknown_key() {
 /// strict — otherwise a multi-actor account's request would 400.
 #[test]
 fn read_inputs_accept_the_dispatcher_owned_acting_selector() {
-    assert!(parse_strict_params::<RepoListInput>(json!({"acting": ID})).is_ok());
+    assert!(parse_strict_params::<RepoFindInput>(json!({"acting": ID})).is_ok());
     assert!(parse_strict_params::<RepoGetInput>(json!({"id": ID, "acting": ID})).is_ok());
     assert!(parse_strict_params::<RepoLogInput>(json!({"id": ID, "acting": ID})).is_ok());
     assert!(
@@ -102,10 +102,10 @@ fn read_inputs_accept_the_dispatcher_owned_acting_selector() {
 #[test]
 fn read_inputs_reject_a_null_on_an_optional_key() {
     assert_invalid_params(
-        &parse_strict_params::<RepoListInput>(json!({"slug_prefix": null})).unwrap_err(),
+        &parse_strict_params::<RepoFindInput>(json!({"slug_prefix": null})).unwrap_err(),
     );
     assert_invalid_params(
-        &parse_strict_params::<RepoListInput>(json!({"since": null})).unwrap_err(),
+        &parse_strict_params::<RepoFindInput>(json!({"since": null})).unwrap_err(),
     );
     assert_invalid_params(
         &parse_strict_params::<RepoGetInput>(json!({"id": null, "slug": "org/repo"})).unwrap_err(),

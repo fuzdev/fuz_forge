@@ -13,7 +13,7 @@ use serde::Deserialize;
 // deserializes the full structs (the inner commit/ref types reach the renderer
 // as fields of these wrappers) and renders the subset it needs.
 pub use fuz_forge_wire::output::{
-    RepoCommitOutput, RepoEnvelope, RepoListOutput, RepoLogOutput, RepoRefsOutput, RepoResyncOutput,
+    RepoCommitOutput, RepoEnvelope, RepoFindOutput, RepoLogOutput, RepoRefsOutput, RepoResyncOutput,
 };
 
 // The file-store REST shapes, likewise shared with the server. The upload body

@@ -1,7 +1,7 @@
 //! Read-side RPC handlers for forge repos.
 //!
 //! Port of `src/lib/server/routes/fuz_forge_repo_read.ts`:
-//! `fuz_forge_repo_list` / `get` / `log` / `commit` / `refs` / `tree` / `blob`.
+//! `fuz_forge_repo_find` / `get` / `log` / `commit` / `refs` / `tree` / `blob`.
 //! The repo-cell shape, its lookups and the on-disk path resolver live in
 //! [`super::repo_cell`]; the git subprocess + parse work is delegated to
 //! [`crate::forge_git`].
@@ -12,7 +12,7 @@ use std::sync::Arc;
 use futures::future::BoxFuture;
 use fuz_actions::ActionContext;
 use fuz_forge_wire::output::{
-    RepoCommitOutput, RepoEnvelope, RepoListOutput, RepoLogOutput, RepoOutput, RepoRefsOutput,
+    RepoCommitOutput, RepoEnvelope, RepoFindOutput, RepoLogOutput, RepoOutput, RepoRefsOutput,
     RepoTreeOutput,
 };
 use fuz_http::{JsonrpcError, internal_error_with_source, not_found, parse_strict_params};
@@ -27,7 +27,7 @@ use super::repo_cell::{
     REPO_CELL_MALFORMED_MESSAGE, REPO_CELL_SKIPPED_MESSAGE, query_repo_cell,
     query_repo_cell_by_slug, repo_cell_select, repo_row_to_output, resolve_repo_path,
 };
-use super::repo_list_since::{SINCE_MAX_LENGTH, require_iso8601_datetime};
+use super::repo_find_since::{SINCE_MAX_LENGTH, require_iso8601_datetime};
 use super::to_value_out;
 use crate::app::FuzForgeApp;
 use crate::forge_git::parse::is_full_sha;
@@ -38,7 +38,7 @@ const DEFAULT_LOG_LIMIT: usize = 50;
 
 /// Length cap on `fuz_forge_repo_log.since`. The value is a git approxidate
 /// handed to `git log --since` on both backends (deliberately NOT the ISO
-/// grammar `fuz_forge_repo_list.since` takes — `SINCE_MAX_LENGTH` is that
+/// grammar `fuz_forge_repo_find.since` takes — `SINCE_MAX_LENGTH` is that
 /// field's cap), so this is a plain byte bound. Twin of the TS
 /// `LOG_SINCE_MAX_LENGTH` in `action_specs.ts`.
 const LOG_SINCE_MAX_LENGTH: usize = 64;
@@ -49,16 +49,16 @@ const MAX_LOG_LIMIT: usize = 200;
 const SERIALIZE_CONTEXT: &str = "fuz_forge_repo: serialize output";
 
 // =============================================================================
-//  fuz_forge_repo_list / fuz_forge_repo_get
+//  fuz_forge_repo_find / fuz_forge_repo_get
 // =============================================================================
 
-/// Filter inputs for `fuz_forge_repo_list`. Both optional, mirroring
-/// `FuzForgeRepoListInput` in `action_specs.ts`.
+/// Filter inputs for `fuz_forge_repo_find`. Both optional, mirroring
+/// `FuzForgeRepoFindInput` in `action_specs.ts`.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct RepoListInput {
+struct RepoFindInput {
     /// Prefix match on `data.slug`, applied **case-sensitively** — the twin
-    /// of the TS contract (see `FuzForgeRepoListInput`). Slugs are stored
+    /// of the TS contract (see `FuzForgeRepoFindInput`). Slugs are stored
     /// lowercase-canonical, so a caller passes a lowercase prefix; `MyOrg/`
     /// matches nothing rather than being folded.
     #[serde(default)]
@@ -75,7 +75,7 @@ struct RepoListInput {
     acting: Option<Uuid>,
 }
 
-pub fn fuz_forge_repo_list(
+pub fn fuz_forge_repo_find(
     params: Value,
     ctx: ActionContext<'_>,
 ) -> BoxFuture<'_, Result<Value, JsonrpcError>> {
@@ -84,10 +84,10 @@ pub fn fuz_forge_repo_list(
         // maps to `{}` — the twin of the TS dispatcher's `raw_params ?? {}`
         // against the spec's `with_default_fn`. Its `null` walk is a no-op on a
         // non-object, so a no-arg call needs no branch of its own.
-        let input: RepoListInput = parse_strict_params(params)?;
+        let input: RepoFindInput = parse_strict_params(params)?;
         require_opt_len("slug_prefix", input.slug_prefix.as_deref(), 0, 255)?;
         // Length first, then the grammar — the same order the TS twin's
-        // `RepoListSince` applies its `.max()` and its regex. The cap is not
+        // `RepoFindSince` applies its `.max()` and its regex. The cap is not
         // redundant with the grammar: the fractional part is `\.\d+`, so
         // without it a 150-digit fraction passes the shape on both backends and
         // then fails Postgres's bound-param parse here (`invalid input syntax`
@@ -105,8 +105,8 @@ pub fn fuz_forge_repo_list(
         // The two `since` fields carry **different grammars on purpose**, and
         // each is identical across the backends.
         //
-        // `fuz_forge_repo_list`'s is the shared UTC ISO 8601 datetime —
-        // `require_iso8601_datetime` above, `RepoListSince` on the TS input
+        // `fuz_forge_repo_find`'s is the shared UTC ISO 8601 datetime —
+        // `require_iso8601_datetime` above, `RepoFindSince` on the TS input
         // schema — so an off-grammar value is `-32602` on both before any store
         // sees it. It has to be: the filter is then resolved by each backend's
         // own parser (the `timestamptz` cast below, `Date.parse` there), and
@@ -122,7 +122,7 @@ pub fn fuz_forge_repo_list(
         // to `git log --since=` on both backends, which is identical by
         // construction and much wider (`2 weeks ago`). Git never *fails* on a
         // misspelled date: it takes what it can, and `garbage` is now, so that
-        // window silently drops every past commit. That is the trade `fuz_forge_repo_list` refuses to make,
+        // window silently drops every past commit. That is the trade `fuz_forge_repo_find` refuses to make,
         // which is why its own `since` is the strict grammar above. Twin:
         // `src/lib/server/routes/fuz_forge_repo_read.ts`.
         let slug_prefix = input.slug_prefix.filter(|p| !p.is_empty());
@@ -160,14 +160,14 @@ pub fn fuz_forge_repo_list(
             .db
             .query(&sql, &bind)
             .await
-            .map_err(|e| internal_error_with_source("fuz_forge_repo_list: query", &e))?;
+            .map_err(|e| internal_error_with_source("fuz_forge_repo_find: query", &e))?;
         let repos: Vec<RepoOutput> = rows
             .into_iter()
             .filter_map(|row| {
-                repo_row_to_output("fuz_forge_repo_list", REPO_CELL_SKIPPED_MESSAGE, &row)
+                repo_row_to_output("fuz_forge_repo_find", REPO_CELL_SKIPPED_MESSAGE, &row)
             })
             .collect();
-        to_value_out(&RepoListOutput { repos }, SERIALIZE_CONTEXT)
+        to_value_out(&RepoFindOutput { repos }, SERIALIZE_CONTEXT)
     })
 }
 
@@ -314,7 +314,7 @@ pub fn fuz_forge_repo_log(
             &LogFilters {
                 author: input.author.as_deref(),
                 // `since` is git's approxidate here, not the date parser
-                // `fuz_forge_repo_list` uses — see the note there. Same on both
+                // `fuz_forge_repo_find` uses — see the note there. Same on both
                 // backends: the string reaches `git log --since=` verbatim.
                 since: input.since.as_deref(),
                 path: input.path.as_deref(),

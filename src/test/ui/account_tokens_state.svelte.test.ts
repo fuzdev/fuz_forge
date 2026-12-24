@@ -22,7 +22,7 @@ const create_fake = (
 	return new AccountTokensState({
 		api: {
 			account_token_list: async () => ({ tokens: current }),
-			fuz_forge_token_policy_list: async () => ({ policies }),
+			fuz_forge_token_policy_find: async () => ({ policies }),
 			account_token_revoke: async ({ token_id }: { token_id: string }) => {
 				if (fail_revoke) throw new Error('refused');
 				current = current.filter((t) => t.id !== token_id);
@@ -85,7 +85,7 @@ test('an older response that lands last is dropped, its templates too', async ()
 				calls.push(deferred);
 				return deferred.promise;
 			},
-			fuz_forge_token_policy_list: async () => ({
+			fuz_forge_token_policy_find: async () => ({
 				policies: [{ api_token_id: 'tok_a', template: `from_fetch_${++fetches}` }]
 			})
 		} as any

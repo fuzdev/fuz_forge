@@ -422,7 +422,7 @@ describe_db('files.ts scoped-token gating', (get_db) => {
 			const test_app = await build_test_app(get_db);
 			const admin = await test_app.create_account({
 				roles: [ROLE_ADMIN],
-				api_token_scope: token_scope_methods(['fuz_forge_repo_list'])
+				api_token_scope: token_scope_methods(['fuz_forge_repo_find'])
 			});
 
 			// Seed with the bootstrapped admin so the target exists — a 403 on a
@@ -507,7 +507,7 @@ describe_db('files.ts scoped-token gating', (get_db) => {
 			const test_app = await build_test_app(get_db, () => throwing_db(checkout_failure));
 			const admin = await test_app.create_account({
 				roles: [ROLE_ADMIN],
-				api_token_scope: token_scope_methods(['fuz_forge_repo_list'])
+				api_token_scope: token_scope_methods(['fuz_forge_repo_find'])
 			});
 
 			const headers = admin.create_bearer_headers();
@@ -537,7 +537,7 @@ describe_db('files.ts scoped-token gating', (get_db) => {
 			);
 			const admin = await test_app.create_account({
 				roles: [ROLE_ADMIN],
-				api_token_scope: token_scope_methods(['fuz_forge_repo_list'])
+				api_token_scope: token_scope_methods(['fuz_forge_repo_find'])
 			});
 
 			const res = await download(test_app, admin.create_bearer_headers(), 'attempt.bin');

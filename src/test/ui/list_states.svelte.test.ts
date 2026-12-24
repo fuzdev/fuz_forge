@@ -46,7 +46,7 @@ const assert_latest_wins = async (
 describe('an older response that lands last is dropped', () => {
 	test('ReposState', async () => {
 		const queue = create_queue<{ repos: Array<unknown> }>();
-		const state = new ReposState({ fuz_forge_repo_list: queue.next } as any);
+		const state = new ReposState({ fuz_forge_repo_find: queue.next } as any);
 		await assert_latest_wins(
 			state,
 			(index, name) => queue.calls[index]!.resolve({ repos: [{ name }] }),

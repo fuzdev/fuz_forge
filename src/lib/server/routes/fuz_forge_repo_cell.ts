@@ -175,7 +175,7 @@ export interface FuzForgeRoutesDeps {
 	 */
 	query_deps: QueryDeps;
 	/**
-	 * Runs git and `chmod` for the repo actions. Without it, all but `fuz_forge_repo_list`
+	 * Runs git and `chmod` for the repo actions. Without it, all but `fuz_forge_repo_find`
 	 * and `fuz_forge_repo_get` answer 503.
 	 */
 	spawn_collect?: SpawnCollect;

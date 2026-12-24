@@ -1,5 +1,5 @@
 /**
- * The grammar of the `since` that `fuz_forge_repo_list` takes: a UTC ISO 8601 datetime,
+ * The grammar of the `since` that `fuz_forge_repo_find` takes: a UTC ISO 8601 datetime,
  * `YYYY-MM-DDTHH:MM[:SS[.sss]]Z`, with no offset, local, or date-only form.
  *
  * Each backend reads the value with its own parser, `Date.parse` here and a
@@ -12,7 +12,7 @@
  * The `since` of `fuz_forge_repo_log` has no grammar here: it goes to
  * `git log --since=` as given.
  *
- * Twin of `crates/fuz_forge_server/src/handlers/repo_list_since.rs`, which has the same
+ * Twin of `crates/fuz_forge_server/src/handlers/repo_find_since.rs`, which has the same
  * two bounds.
  *
  * @module
@@ -60,11 +60,11 @@ const SINCE_REGEX = new RegExp(
 );
 
 /**
- * The `since` of `fuz_forge_repo_list`: a UTC ISO 8601 datetime that both backends can
+ * The `since` of `fuz_forge_repo_find`: a UTC ISO 8601 datetime that both backends can
  * parse. This server drops what is finer than a millisecond, and the Rust one keeps
  * microseconds.
  */
-export const RepoListSince = pipe(
+export const RepoFindSince = pipe(
 	string,
 	max_length(SINCE_MAX_LENGTH),
 	message(regex(SINCE_REGEX), SINCE_DATETIME_MESSAGE),
@@ -73,4 +73,4 @@ export const RepoListSince = pipe(
 		SINCE_DATETIME_MESSAGE
 	)
 );
-export type RepoListSince = Infer<typeof RepoListSince>;
+export type RepoFindSince = Infer<typeof RepoFindSince>;

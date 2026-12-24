@@ -84,7 +84,7 @@ describe('scoped-token WS upgrade reject (cross-process, both backends)', () => 
 			const fixture = await setup_test();
 			const { token } = await mint_scoped_token(
 				fixture,
-				{ kind: 'rpc_subset', methods: ['fuz_forge_repo_list'] },
+				{ kind: 'rpc_subset', methods: ['fuz_forge_repo_find'] },
 				'ws upgrade reject probe'
 			);
 

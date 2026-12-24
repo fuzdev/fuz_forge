@@ -23,7 +23,7 @@ export class ReposState {
 	}
 
 	async fetch(): Promise<void> {
-		const repos = await this.list.run(async () => (await this.#api.fuz_forge_repo_list()).repos);
+		const repos = await this.list.run(async () => (await this.#api.fuz_forge_repo_find()).repos);
 		if (repos) this.repos = repos;
 	}
 }

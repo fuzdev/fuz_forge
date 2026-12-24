@@ -63,18 +63,18 @@ export interface FrontendActionHandlers {
 			action_event: TypedActionEvent<'fuz_forge_repo_updated', 'receive', 'handling'>
 		) => void | Promise<void>;
 	};
-	fuz_forge_repo_list?: {
+	fuz_forge_repo_find?: {
 		send_request?: (
-			action_event: TypedActionEvent<'fuz_forge_repo_list', 'send_request', 'handling'>
+			action_event: TypedActionEvent<'fuz_forge_repo_find', 'send_request', 'handling'>
 		) => void | Promise<void>;
 		receive_response?: (
-			action_event: TypedActionEvent<'fuz_forge_repo_list', 'receive_response', 'handling'>
+			action_event: TypedActionEvent<'fuz_forge_repo_find', 'receive_response', 'handling'>
 		) => void | Promise<void>;
 		send_error?: (
-			action_event: TypedActionEvent<'fuz_forge_repo_list', 'send_error', 'handling'>
+			action_event: TypedActionEvent<'fuz_forge_repo_find', 'send_error', 'handling'>
 		) => void | Promise<void>;
 		receive_error?: (
-			action_event: TypedActionEvent<'fuz_forge_repo_list', 'receive_error', 'handling'>
+			action_event: TypedActionEvent<'fuz_forge_repo_find', 'receive_error', 'handling'>
 		) => void | Promise<void>;
 	};
 	fuz_forge_repo_get?: {
@@ -221,18 +221,18 @@ export interface FrontendActionHandlers {
 			action_event: TypedActionEvent<'fuz_forge_token_create_scoped', 'receive_error', 'handling'>
 		) => void | Promise<void>;
 	};
-	fuz_forge_token_policy_list?: {
+	fuz_forge_token_policy_find?: {
 		send_request?: (
-			action_event: TypedActionEvent<'fuz_forge_token_policy_list', 'send_request', 'handling'>
+			action_event: TypedActionEvent<'fuz_forge_token_policy_find', 'send_request', 'handling'>
 		) => void | Promise<void>;
 		receive_response?: (
-			action_event: TypedActionEvent<'fuz_forge_token_policy_list', 'receive_response', 'handling'>
+			action_event: TypedActionEvent<'fuz_forge_token_policy_find', 'receive_response', 'handling'>
 		) => void | Promise<void>;
 		send_error?: (
-			action_event: TypedActionEvent<'fuz_forge_token_policy_list', 'send_error', 'handling'>
+			action_event: TypedActionEvent<'fuz_forge_token_policy_find', 'send_error', 'handling'>
 		) => void | Promise<void>;
 		receive_error?: (
-			action_event: TypedActionEvent<'fuz_forge_token_policy_list', 'receive_error', 'handling'>
+			action_event: TypedActionEvent<'fuz_forge_token_policy_find', 'receive_error', 'handling'>
 		) => void | Promise<void>;
 	};
 }

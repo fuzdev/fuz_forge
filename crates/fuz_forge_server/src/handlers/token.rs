@@ -1,7 +1,7 @@
 //! Scoped-token RPC handlers.
 //!
 //! Port of `src/lib/server/routes/fuz_forge_token.ts`:
-//! `fuz_forge_token_create_scoped` / `fuz_forge_token_policy_list`. Maps the
+//! `fuz_forge_token_create_scoped` / `fuz_forge_token_policy_find`. Maps the
 //! wire `template` discriminated union onto the [`FuzForgeTokenTemplate`]
 //! grammar, derives the policy doc via the shared [`policy_from_template`], and
 //! writes the `api_token` + `fuz_forge_api_token_policy` rows in one tx, after
@@ -27,7 +27,7 @@ use fuz_auth::audit_event_type::AuditEventType;
 use fuz_auth::connection_closer::ConnectionCloseTarget;
 use fuz_auth::session_queries::query_session_is_live;
 use fuz_auth::token_scope::TokenScopeDocument;
-use fuz_forge_wire::output::{TokenCreateScopedOutput, TokenPolicyEntry, TokenPolicyListOutput};
+use fuz_forge_wire::output::{TokenCreateScopedOutput, TokenPolicyEntry, TokenPolicyFindOutput};
 use fuz_http::{
     JsonrpcError, internal_error, internal_error_with_source, invalid_params, parse_strict_params,
     parse_strict_params_allowing_null, unauthenticated, validation_error,
@@ -45,7 +45,7 @@ use crate::token_policy::{
 };
 
 // =============================================================================
-//  fuz_forge_token_create_scoped / fuz_forge_token_policy_list
+//  fuz_forge_token_create_scoped / fuz_forge_token_policy_find
 // =============================================================================
 
 /// The context [`to_value_out`] names on a failed serialize.
@@ -76,13 +76,13 @@ struct TokenCreateInput {
     acting: Option<Uuid>,
 }
 
-/// Mirrors `fuz_forge_token_policy_list`'s input — `acting` only, and
+/// Mirrors `fuz_forge_token_policy_find`'s input — `acting` only, and
 /// `with_default_fn` supplies `{}` when params are absent. Carries no field the
 /// handler reads; it exists so an unknown key is the same `-32602` the TS strict `object`
 /// produces.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct TokenPolicyListInput {
+struct TokenPolicyFindInput {
     #[serde(default, deserialize_with = "fuz_http::deserialize_optional_wire_uuid")]
     #[expect(dead_code, reason = "resolved by the dispatcher, not the handler")]
     acting: Option<Uuid>,
@@ -473,7 +473,7 @@ pub fn fuz_forge_token_create_scoped(
     })
 }
 
-pub fn fuz_forge_token_policy_list(
+pub fn fuz_forge_token_policy_find(
     _app: Arc<FuzForgeApp>,
     params: Value,
     ctx: ActionContext<'_>,
@@ -483,9 +483,9 @@ pub fn fuz_forge_token_policy_list(
         // maps to `{}` — the twin of the TS dispatcher's `raw_params ?? {}`
         // against the spec's `with_default_fn`. Every field is dispatcher-owned,
         // so the parse is a shape check only.
-        let _input: TokenPolicyListInput = parse_strict_params(params)?;
+        let _input: TokenPolicyFindInput = parse_strict_params(params)?;
         let Some(auth) = ctx.auth.actor() else {
-            return Err(internal_error("fuz_forge_token_policy_list: missing auth"));
+            return Err(internal_error("fuz_forge_token_policy_find: missing auth"));
         };
         let account_id: Uuid = auth.account.id;
         let rows = ctx
@@ -499,7 +499,7 @@ pub fn fuz_forge_token_policy_list(
                 &[&account_id],
             )
             .await
-            .map_err(|e| internal_error_with_source("fuz_forge_token_policy_list: query", &e))?;
+            .map_err(|e| internal_error_with_source("fuz_forge_token_policy_find: query", &e))?;
         let policies: Vec<TokenPolicyEntry> = rows
             .into_iter()
             .map(|row| TokenPolicyEntry {
@@ -507,7 +507,7 @@ pub fn fuz_forge_token_policy_list(
                 template: row.get::<_, String>(1),
             })
             .collect();
-        to_value_out(&TokenPolicyListOutput { policies }, SERIALIZE_CONTEXT)
+        to_value_out(&TokenPolicyFindOutput { policies }, SERIALIZE_CONTEXT)
     })
 }
 
@@ -669,18 +669,18 @@ mod tests {
         }
     }
 
-    /// `fuz_forge_token_policy_list` takes only `acting`, so an unknown key is
+    /// `fuz_forge_token_policy_find` takes only `acting`, so an unknown key is
     /// the same `-32602` the TS strict `{acting}` object (default `{}`) gives.
     #[test]
-    fn token_policy_list_input_is_strict() {
+    fn token_policy_find_input_is_strict() {
         assert!(
-            parse_strict_params::<super::TokenPolicyListInput>(
+            parse_strict_params::<super::TokenPolicyFindInput>(
                 serde_json::json!({"acting": REPO_UUID})
             )
             .is_ok()
         );
         assert_invalid_params(
-            &parse_strict_params::<super::TokenPolicyListInput>(serde_json::json!({"nope": 1}))
+            &parse_strict_params::<super::TokenPolicyFindInput>(serde_json::json!({"nope": 1}))
                 .unwrap_err(),
         );
     }
@@ -702,27 +702,27 @@ mod tests {
         assert_invalid_params(&err);
         assert_eq!(reason(&err), None);
         assert!(
-            parse_strict_params::<super::TokenPolicyListInput>(
+            parse_strict_params::<super::TokenPolicyFindInput>(
                 serde_json::json!({"acting": REPO_UUID})
             )
             .is_ok()
         );
     }
 
-    /// `fuz_forge_token_policy_list`'s input is `acting` and nothing else, so
+    /// `fuz_forge_token_policy_find`'s input is `acting` and nothing else, so
     /// a `null` there is the whole payload — the shape a client most easily
     /// sends by serializing an unset selector, and `-32602` on both backends
     /// rather than the unscoped listing a `None` would produce.
     #[test]
-    fn token_policy_list_input_refuses_a_null_acting() {
+    fn token_policy_find_input_refuses_a_null_acting() {
         assert_invalid_params(
-            &parse_strict_params::<super::TokenPolicyListInput>(
+            &parse_strict_params::<super::TokenPolicyFindInput>(
                 serde_json::json!({"acting": serde_json::Value::Null}),
             )
             .unwrap_err(),
         );
         // Absent is the no-selector call, and still reaches the handler.
-        assert!(parse_strict_params::<super::TokenPolicyListInput>(serde_json::json!({})).is_ok());
+        assert!(parse_strict_params::<super::TokenPolicyFindInput>(serde_json::json!({})).is_ok());
     }
 
     /// `pipe(array(pipe(string, min_length(1))), min_length(1), max_length(64))`
@@ -906,11 +906,11 @@ mod tests {
     #[test]
     fn rpc_subset_mints_its_method_list() {
         let scope = token_scope_for_template(&TokenTemplateInput::RpcSubset {
-            methods: vec!["fuz_forge_repo_list".to_owned()],
+            methods: vec!["fuz_forge_repo_find".to_owned()],
         });
         assert_eq!(
             method_set(&scope),
-            BTreeSet::from(["fuz_forge_repo_list".to_owned()])
+            BTreeSet::from(["fuz_forge_repo_find".to_owned()])
         );
     }
 
@@ -974,7 +974,7 @@ mod tests {
         let inputs = [
             TokenTemplateInput::Admin {},
             TokenTemplateInput::RpcSubset {
-                methods: vec!["fuz_forge_repo_list".to_owned(), "cell_get".to_owned()],
+                methods: vec!["fuz_forge_repo_find".to_owned(), "cell_get".to_owned()],
             },
             TokenTemplateInput::ForgePush {
                 repo_ids: vec![REPO_UUID.to_owned()],

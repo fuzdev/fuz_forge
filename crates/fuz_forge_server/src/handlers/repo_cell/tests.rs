@@ -123,7 +123,7 @@ fn a_malformed_repo_cell_is_skipped_with_a_warning() {
     // Positive control: a well-formed cell converts, and logs nothing.
     let (ok, quiet) = capture_warnings(|| {
         repo_cell_to_output(
-            "fuz_forge_repo_list",
+            "fuz_forge_repo_find",
             REPO_CELL_SKIPPED_MESSAGE,
             row(WELL_FORMED_DATA, path),
         )
@@ -135,7 +135,7 @@ fn a_malformed_repo_cell_is_skipped_with_a_warning() {
     // with the caller's method and the cell id in the line.
     let (skipped, warned) = capture_warnings(|| {
         repo_cell_to_output(
-            "fuz_forge_repo_list",
+            "fuz_forge_repo_find",
             REPO_CELL_SKIPPED_MESSAGE,
             row(
                 r#"{"slug":"org/repo","name":"repo","default_branch":"main"}"#,
@@ -149,7 +149,7 @@ fn a_malformed_repo_cell_is_skipped_with_a_warning() {
         "expected the skip warning, got: {warned}"
     );
     assert!(
-        warned.contains("fuz_forge_repo_list") && warned.contains(&id.to_string()),
+        warned.contains("fuz_forge_repo_find") && warned.contains(&id.to_string()),
         "the warning must name the caller + the cell id, got: {warned}"
     );
 
@@ -159,7 +159,7 @@ fn a_malformed_repo_cell_is_skipped_with_a_warning() {
     // cloned, or resynced.
     let (no_path, warned_no_path) = capture_warnings(|| {
         repo_cell_to_output(
-            "fuz_forge_repo_list",
+            "fuz_forge_repo_find",
             REPO_CELL_SKIPPED_MESSAGE,
             row(WELL_FORMED_DATA, None),
         )

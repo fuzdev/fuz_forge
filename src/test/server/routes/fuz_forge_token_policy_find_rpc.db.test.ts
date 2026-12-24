@@ -1,5 +1,5 @@
 /**
- * Handler tests for `fuz_forge_token_policy_list`.
+ * Handler tests for `fuz_forge_token_policy_find`.
  *
  * The list endpoint joins fuz_app's `api_token` rows with fuz_forge's
  * `fuz_forge_api_token_policy` rows to surface the template name per
@@ -17,13 +17,13 @@ import { ROLE_ADMIN } from '@fuzdev/fuz_app/auth/role_schema.ts';
 import { rpc_call } from '@fuzdev/fuz_app/testing/rpc_helpers.ts';
 import type { TestApp, TestAppAccount } from '@fuzdev/fuz_app/testing/test_app.ts';
 
-import type { FuzForgeTokenPolicyListOutput } from '#lib/action_specs.ts';
+import type { FuzForgeTokenPolicyFindOutput } from '#lib/action_specs.ts';
 
 import { describe_db } from '../../db_fixture.ts';
 import { create_fuz_forge_admin_test_app } from './fuz_forge_test_helpers.ts';
 import { attach_policy } from './scoped_token_helpers.ts';
 
-describe_db('fuz_forge_token_policy_list handler', (get_db) => {
+describe_db('fuz_forge_token_policy_find handler', (get_db) => {
 	let test_app: TestApp;
 	let admin: TestAppAccount;
 
@@ -39,12 +39,12 @@ describe_db('fuz_forge_token_policy_list handler', (get_db) => {
 		const res = await rpc_call({
 			app: test_app.app,
 			path: '/api/rpc',
-			method: 'fuz_forge_token_policy_list',
+			method: 'fuz_forge_token_policy_find',
 			params: {},
 			headers: admin.create_session_headers()
 		});
 		assert.isTrue(res.ok);
-		const out = res.result as FuzForgeTokenPolicyListOutput;
+		const out = res.result as FuzForgeTokenPolicyFindOutput;
 		assert.deepStrictEqual(out.policies, []);
 	});
 
@@ -60,12 +60,12 @@ describe_db('fuz_forge_token_policy_list handler', (get_db) => {
 		const res = await rpc_call({
 			app: test_app.app,
 			path: '/api/rpc',
-			method: 'fuz_forge_token_policy_list',
+			method: 'fuz_forge_token_policy_find',
 			params: {},
 			headers: admin.create_session_headers()
 		});
 		assert.isTrue(res.ok);
-		const out = res.result as FuzForgeTokenPolicyListOutput;
+		const out = res.result as FuzForgeTokenPolicyFindOutput;
 		assert.deepStrictEqual(out.policies, [{ api_token_id: token_id, template: 'forge_push' }]);
 	});
 
@@ -75,19 +75,19 @@ describe_db('fuz_forge_token_policy_list handler', (get_db) => {
 		await attach_policy(
 			get_db(),
 			other_token_id,
-			{ version: 1, rpc: { fuz_forge_repo_list: true } },
+			{ version: 1, rpc: { fuz_forge_repo_find: true } },
 			'rpc_subset'
 		);
 
 		const res = await rpc_call({
 			app: test_app.app,
 			path: '/api/rpc',
-			method: 'fuz_forge_token_policy_list',
+			method: 'fuz_forge_token_policy_find',
 			params: {},
 			headers: admin.create_session_headers()
 		});
 		assert.isTrue(res.ok);
-		const out = res.result as FuzForgeTokenPolicyListOutput;
+		const out = res.result as FuzForgeTokenPolicyFindOutput;
 		assert.deepStrictEqual(out.policies, []);
 	});
 });

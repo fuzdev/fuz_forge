@@ -22,7 +22,7 @@
 			"level": "info",
 			"category": "schema",
 			"message": "Part of the schema has no JSON Schema form and is left out or written as {} there: cannot express `check` at #/properties/since: it holds a function",
-			"source": "/api/rpc fuz_forge_repo_list input"
+			"source": "/api/rpc fuz_forge_repo_find input"
 		},
 		{
 			"level": "info",
@@ -94,7 +94,7 @@
 			"level": "info",
 			"category": "schema",
 			"message": "Part of the schema has no JSON Schema form and is left out or written as {} there: cannot express `check` at #/properties/since: it holds a function",
-			"source": "/api/ws fuz_forge_repo_list input"
+			"source": "/api/ws fuz_forge_repo_find input"
 		},
 		{
 			"level": "info",
@@ -6451,7 +6451,7 @@
 			"path": "/api/rpc",
 			"methods": [
 				{
-					"name": "fuz_forge_repo_list",
+					"name": "fuz_forge_repo_find",
 					"auth": {
 						"account": "required",
 						"actor": "required",
@@ -7779,7 +7779,7 @@
 					"rate_limit_key": "account"
 				},
 				{
-					"name": "fuz_forge_token_policy_list",
+					"name": "fuz_forge_token_policy_find",
 					"auth": {
 						"account": "required",
 						"actor": "required",
@@ -14923,7 +14923,7 @@
 					"rate_limit_key": "ip"
 				},
 				{
-					"name": "fuz_forge_repo_list",
+					"name": "fuz_forge_repo_find",
 					"kind": "request_response",
 					"auth": {
 						"account": "required",
@@ -16262,7 +16262,7 @@
 					"rate_limit_key": "account"
 				},
 				{
-					"name": "fuz_forge_token_policy_list",
+					"name": "fuz_forge_token_policy_find",
 					"kind": "request_response",
 					"auth": {
 						"account": "required",

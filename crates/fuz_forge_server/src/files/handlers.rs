@@ -667,8 +667,8 @@ pub(super) async fn handle_list(
     // The whole `file` kind, unbounded: the file store treats files as
     // account-readable (not cell-visibility gated), and the store *is* the
     // namespace — a page cap would silently hide files from a client that
-    // asked for the list. So this is not `query_cell_list`, whose
-    // `CELL_LIST_LIMIT_MAX` page cap would truncate a large store. Only cells
+    // asked for the list. So this is not `query_cell_find`, whose
+    // `CELL_FIND_LIMIT_MAX` page cap would truncate a large store. Only cells
     // at a path: a file is addressed by its `files/<key>` path, so a pathless
     // `file` cell is no entry, and filtering it in the SQL means the scan never
     // loads one. It reads the three columns the entry needs, `uploaded_at`

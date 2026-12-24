@@ -152,7 +152,7 @@ const INPUTS: Array<[label: string, input: unknown, expected: Expected]> = [
 	['filenames null', with_template({ kind: 'files_read', filenames: null }), 'refused'],
 	[
 		'rpc_subset',
-		with_template({ kind: 'rpc_subset', methods: ['fuz_forge_repo_list'] }),
+		with_template({ kind: 'rpc_subset', methods: ['fuz_forge_repo_find'] }),
 		'accepted'
 	],
 	['methods empty', with_template({ kind: 'rpc_subset', methods: [] }), 'refused'],

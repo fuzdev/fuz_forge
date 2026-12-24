@@ -682,7 +682,7 @@ mod tests {
         let (port, served) = serve_one_redirect(location.clone());
         let client = client_for(&format!("http://127.0.0.1:{port}"));
         let err = client
-            .rpc::<serde_json::Value>("fuz_forge_repo_list", serde_json::json!({}))
+            .rpc::<serde_json::Value>("fuz_forge_repo_find", serde_json::json!({}))
             .await
             .unwrap_err();
         assert!(
@@ -798,7 +798,7 @@ mod tests {
         });
         let (port, served) = serve_one(reply("200 OK", &serde_json::to_vec(&envelope).unwrap()));
         let err = client_for(&format!("http://127.0.0.1:{port}"))
-            .rpc::<serde_json::Value>("fuz_forge_repo_list", serde_json::json!({}))
+            .rpc::<serde_json::Value>("fuz_forge_repo_find", serde_json::json!({}))
             .await
             .unwrap_err();
         joined(served).await;
@@ -806,7 +806,7 @@ mod tests {
         let shown = fuz_sys::cli::format_error_chain(&err);
         assert!(!shown.chars().any(char::is_control), "{shown:?}");
         assert!(
-            shown.starts_with("RPC fuz_forge_repo_list: \\u{1b}[31mred\\r\\nerror: forged"),
+            shown.starts_with("RPC fuz_forge_repo_find: \\u{1b}[31mred\\r\\nerror: forged"),
             "{shown}"
         );
         assert!(
@@ -856,7 +856,7 @@ mod tests {
 
         let (port, served) = serve_one(declared(MAX_RPC_RESPONSE_SIZE + 1));
         let err = client_for(&format!("http://127.0.0.1:{port}"))
-            .rpc::<serde_json::Value>("fuz_forge_repo_list", serde_json::json!({}))
+            .rpc::<serde_json::Value>("fuz_forge_repo_find", serde_json::json!({}))
             .await
             .unwrap_err();
         joined(served).await;

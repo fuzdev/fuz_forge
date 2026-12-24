@@ -67,12 +67,12 @@
 use serde::{Deserialize, Serialize};
 
 // =============================================================================
-//  repo_list / repo_get / repo_create
+//  repo_find / repo_get / repo_create
 // =============================================================================
 
 /// One forge-hosted repo row. The body of `fuz_forge_repo_get` /
 /// `fuz_forge_repo_create` (wrapped in [`RepoEnvelope`]) and each element of
-/// `fuz_forge_repo_list`'s array ([`RepoListOutput`]).
+/// `fuz_forge_repo_find`'s array ([`RepoFindOutput`]).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RepoOutput {
     pub id: String,
@@ -89,9 +89,9 @@ pub struct RepoOutput {
     pub updated_at: String,
 }
 
-/// `fuz_forge_repo_list` output: `{repos: [...]}`.
+/// `fuz_forge_repo_find` output: `{repos: [...]}`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct RepoListOutput {
+pub struct RepoFindOutput {
     pub repos: Vec<RepoOutput>,
 }
 
@@ -251,7 +251,7 @@ pub struct RepoResyncOutput {
 }
 
 // =============================================================================
-//  rotate_secret / token_create_scoped / token_policy_list
+//  rotate_secret / token_create_scoped / token_policy_find
 // =============================================================================
 
 /// A bare `{ok: true}` acknowledgement (`fuz_forge_repo_rotate_secret`).
@@ -285,7 +285,7 @@ impl std::fmt::Debug for TokenCreateScopedOutput {
     }
 }
 
-/// One scoped-token policy row from `fuz_forge_token_policy_list` — exactly the
+/// One scoped-token policy row from `fuz_forge_token_policy_find` — exactly the
 /// token id and its template kind.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TokenPolicyEntry {
@@ -293,9 +293,9 @@ pub struct TokenPolicyEntry {
     pub template: String,
 }
 
-/// `fuz_forge_token_policy_list` output: `{policies: [...]}`.
+/// `fuz_forge_token_policy_find` output: `{policies: [...]}`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct TokenPolicyListOutput {
+pub struct TokenPolicyFindOutput {
     pub policies: Vec<TokenPolicyEntry>,
 }
 
@@ -466,10 +466,10 @@ mod tests {
     }
 
     #[test]
-    fn repo_list_empty_is_empty_array() {
+    fn repo_find_empty_is_empty_array() {
         // An empty `Vec` must serialize to `[]`, not be omitted.
         assert_eq!(
-            serde_json::to_value(RepoListOutput { repos: vec![] }).unwrap(),
+            serde_json::to_value(RepoFindOutput { repos: vec![] }).unwrap(),
             json!({ "repos": [] }),
         );
     }
@@ -785,9 +785,9 @@ mod tests {
     }
 
     #[test]
-    fn token_policy_list_empty_is_empty_array() {
+    fn token_policy_find_empty_is_empty_array() {
         assert_eq!(
-            serde_json::to_value(TokenPolicyListOutput { policies: vec![] }).unwrap(),
+            serde_json::to_value(TokenPolicyFindOutput { policies: vec![] }).unwrap(),
             json!({ "policies": [] }),
         );
     }

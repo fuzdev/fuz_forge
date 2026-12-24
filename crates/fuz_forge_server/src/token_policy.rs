@@ -55,7 +55,7 @@
 //! mint-time record of what the template granted, and not something forge
 //! enforces. Nothing reads it back at all:
 //! [`FuzForgeCapability`] has no `Rpc` variant, and
-//! `fuz_forge_token_policy_list` returns `{api_token_id, template}` rather than
+//! `fuz_forge_token_policy_find` returns `{api_token_id, template}` rather than
 //! the document. It is stored so the row says what the token was minted for.
 //!
 //! ## Module layout

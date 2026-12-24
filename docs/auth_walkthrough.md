@@ -52,9 +52,9 @@ Expected behavior when testing the auth system end-to-end.
 
 fuz_forge operations dispatch through `/api/rpc` (HTTP) and `/api/ws` (WebSocket). Role enforcement happens per-action inside the JSON-RPC dispatch, so the tests target action methods rather than HTTP paths. Every `fuz_forge_*` request/response action requires the `admin` role (the `fuz_forge_repo_updated` broadcast is gated by the WS upgrade).
 
-- [ ] Authenticated user without `admin` gets 403 / `-32002` on the repo RPCs (`fuz_forge_repo_list`, `fuz_forge_repo_get`, `fuz_forge_repo_create`, `fuz_forge_repo_resync`, `fuz_forge_repo_log`, `fuz_forge_repo_commit`, `fuz_forge_repo_refs`, `fuz_forge_repo_tree`, `fuz_forge_repo_blob`) and the management RPCs (`fuz_forge_repo_rotate_secret`, `fuz_forge_token_create_scoped`, `fuz_forge_token_policy_list`)
+- [ ] Authenticated user without `admin` gets 403 / `-32002` on the repo RPCs (`fuz_forge_repo_find`, `fuz_forge_repo_get`, `fuz_forge_repo_create`, `fuz_forge_repo_resync`, `fuz_forge_repo_log`, `fuz_forge_repo_commit`, `fuz_forge_repo_refs`, `fuz_forge_repo_tree`, `fuz_forge_repo_blob`) and the management RPCs (`fuz_forge_repo_rotate_secret`, `fuz_forge_token_create_scoped`, `fuz_forge_token_policy_find`)
 - [ ] The `admin` role grants all of the above
-- [ ] Session-only RPCs (`fuz_forge_repo_rotate_secret`, `fuz_forge_token_create_scoped`, `fuz_forge_token_policy_list`) reject bearer/api-token callers with 403 `credential_type_required` + `required_credential_types: ['session']`, even when the account has `admin`
+- [ ] Session-only RPCs (`fuz_forge_repo_rotate_secret`, `fuz_forge_token_create_scoped`, `fuz_forge_token_policy_find`) reject bearer/api-token callers with 403 `credential_type_required` + `required_credential_types: ['session']`, even when the account has `admin`
 - [ ] Unauthenticated requests get 401 on protected `/api/*` routes (public endpoints: `/health`, `/ready`, `/api/account/status`, `/api/account/login`, `/api/account/signup`, `/api/account/bootstrap`, `/api/cells/:cell_id/facts/:hash` (a fact a public cell references, else 404); on `/api/rpc`, the generic cell bundle's reads (`cell_get`, `cell_list`, …) and `peer/ping` also answer anonymous callers)
 - [ ] A non-admin `cell_create` or `cell_clone` of a `repo` or `file` cell gets 403 `cell_create_forbidden` — those kinds are the forge's own (repos and file-store entries); every other kind stays open to any account
 - [ ] `/api/ws` WebSocket upgrade requires authentication (cookie session or bearer token) and the `admin` role; per-action `admin` is still enforced on each dispatched message
@@ -62,11 +62,11 @@ fuz_forge operations dispatch through `/api/rpc` (HTTP) and `/api/ws` (WebSocket
 ## API tokens (bearer)
 
 - [ ] Create token via `account_token_create` (RPC) — raw token (`secret_fuz_token_...`) returned once
-- [ ] `curl -H "Authorization: Bearer <token>" -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"fuz_forge_repo_list","params":{}}' /api/rpc` works
+- [ ] `curl -H "Authorization: Bearer <token>" -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"fuz_forge_repo_find","params":{}}' /api/rpc` works
 - [ ] A token sent with `Referer`, or with an allowed `Origin`, is discarded (no token-specific 403), so a protected route answers 401; a foreign `Origin` gets the origin check's 403 first
 - [ ] Revoked token returns 401
 - [ ] `account_token_list` (RPC) lists tokens without hashes (shows `tok_`-prefixed public ID)
-- [ ] API token **cannot** exercise session-only operations (`fuz_forge_token_create_scoped`, `fuz_forge_repo_rotate_secret`, `fuz_forge_token_policy_list` return 403 `credential_type_required` even when the account has `admin`)
+- [ ] API token **cannot** exercise session-only operations (`fuz_forge_token_create_scoped`, `fuz_forge_repo_rotate_secret`, `fuz_forge_token_policy_find` return 403 `credential_type_required` even when the account has `admin`)
 - [ ] Creating tokens while at cap (default 10) evicts the oldest token and closes the connections it opened
 - [ ] Bearer/api_token call to `account_token_create` or `account_token_revoke` returns 403 `credential_type_required` with `required_credential_types: ['session']` (credential-channel gate — self-service token mgmt is session-only; admin scripting uses `admin_token_revoke_all`)
 
@@ -97,7 +97,7 @@ writes no forge policy row.
       and writes a `fuz_forge_api_token_policy` row when
       `template.kind !== 'admin'`. `admin` template skips the policy
       insert — the token is intentionally unscoped
-- [ ] `fuz_forge_token_policy_list` returns one row per token of the calling
+- [ ] `fuz_forge_token_policy_find` returns one row per token of the calling
       account that has a policy row, suitable for joining against
       `account_token_list` in the UI. A token without one is absent, one that
       `account_token_create` narrowed included

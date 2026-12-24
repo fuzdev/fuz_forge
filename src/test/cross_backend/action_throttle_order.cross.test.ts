@@ -21,7 +21,7 @@
  * exhausting a per-account budget can't reach the other cases sharing the
  * spawn.
  *
- * `fuz_forge_token_policy_list` is the cheapest `rate_limit: 'account'` action
+ * `fuz_forge_token_policy_find` is the cheapest `rate_limit: 'account'` action
  * the forge mounts — read-only, session-only, admin-gated, no-arg — so the
  * budget can be spent without writing anything. The malformed probe reuses the
  * same method with an undeclared key: its input is a strict `object`, so a
@@ -51,7 +51,7 @@ import {
 import { JSONRPC_ERROR_CODES } from '@fuzdev/fuz_app/http/jsonrpc_errors.ts';
 import { ROLE_ADMIN } from '@fuzdev/fuz_app/auth/role_schema.ts';
 import { TEST_ORIGIN } from '@fuzdev/fuz_app/testing/test_origin.ts';
-import { fuz_forge_token_policy_list_action_spec } from '#lib/action_specs.ts';
+import { fuz_forge_token_policy_find_action_spec } from '#lib/action_specs.ts';
 
 import { LOGIN_SECURITY_ACTION_RATE_LIMIT_MAX_ATTEMPTS } from './fuz_forge_backend_config.ts';
 import { post_envelope, type CrossFixture, type RpcPostResult } from './rpc_helpers.ts';
@@ -60,7 +60,7 @@ const handle = inject_backend_handle();
 const setup_test = default_cross_process_setup(handle);
 const { base_url, ws_path, capabilities } = handle.config;
 
-const METHOD = fuz_forge_token_policy_list_action_spec.method;
+const METHOD = fuz_forge_token_policy_find_action_spec.method;
 
 /**
  * The per-account action budget the spawn was started with — the test cap,

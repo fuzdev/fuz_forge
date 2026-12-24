@@ -39,9 +39,9 @@ import { policy_from_template } from '../fuz_forge_token_policy.ts';
 import { MAX_POLICY_BYTES } from '../fuz_forge_token_policy_schema.ts';
 import {
 	fuz_forge_token_create_scoped_action_spec,
-	fuz_forge_token_policy_list_action_spec,
+	fuz_forge_token_policy_find_action_spec,
 	type FuzForgeTokenCreateScopedOutput,
-	type FuzForgeTokenPolicyListOutput
+	type FuzForgeTokenPolicyFindOutput
 } from '../../action_specs.ts';
 
 /**
@@ -152,8 +152,8 @@ export const create_fuz_forge_token_rpc_actions = (
 			}
 		),
 		rpc_action(
-			fuz_forge_token_policy_list_action_spec,
-			async (_input, ctx): Promise<FuzForgeTokenPolicyListOutput> => {
+			fuz_forge_token_policy_find_action_spec,
+			async (_input, ctx): Promise<FuzForgeTokenPolicyFindOutput> => {
 				const rows = await query_token_policies_by_account({ db: ctx.db }, ctx.auth.account.id);
 				return { policies: rows };
 			}

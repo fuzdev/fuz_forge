@@ -1,5 +1,5 @@
 /**
- * Tests for the read-side repo RPC handlers `fuz_forge_repo_list` and
+ * Tests for the read-side repo RPC handlers `fuz_forge_repo_find` and
  * `fuz_forge_repo_get` (`src/lib/server/routes/fuz_forge_repo_read.ts`).
  *
  * The standard RPC round-trip + auth attack surface suites already
@@ -46,7 +46,7 @@ const seed_malformed_repo_cell = async (
 	return cell.id;
 };
 
-describe_db('fuz_forge_repo_list / fuz_forge_repo_get', (get_db) => {
+describe_db('fuz_forge_repo_find / fuz_forge_repo_get', (get_db) => {
 	let test_app: TestApp;
 	let admin: TestAccount;
 
@@ -58,12 +58,12 @@ describe_db('fuz_forge_repo_list / fuz_forge_repo_get', (get_db) => {
 		admin = await test_app.create_account({ roles: [ROLE_ADMIN] });
 	});
 
-	describe('fuz_forge_repo_list', () => {
+	describe('fuz_forge_repo_find', () => {
 		test('returns empty list when no repos exist', async () => {
 			const res = await rpc_call({
 				app: test_app.app,
 				path: '/api/rpc',
-				method: 'fuz_forge_repo_list',
+				method: 'fuz_forge_repo_find',
 				params: {},
 				headers: admin.create_session_headers()
 			});
@@ -81,7 +81,7 @@ describe_db('fuz_forge_repo_list / fuz_forge_repo_get', (get_db) => {
 			const res = await rpc_call({
 				app: test_app.app,
 				path: '/api/rpc',
-				method: 'fuz_forge_repo_list',
+				method: 'fuz_forge_repo_find',
 				params: {},
 				headers: admin.create_session_headers()
 			});
@@ -113,7 +113,7 @@ describe_db('fuz_forge_repo_list / fuz_forge_repo_get', (get_db) => {
 			const res = await rpc_call({
 				app: test_app.app,
 				path: '/api/rpc',
-				method: 'fuz_forge_repo_list',
+				method: 'fuz_forge_repo_find',
 				params: {},
 				headers: admin.create_session_headers()
 			});
@@ -286,7 +286,7 @@ describe_db('fuz_forge_repo_list / fuz_forge_repo_get', (get_db) => {
 		});
 	});
 
-	describe('fuz_forge_repo_list filters', () => {
+	describe('fuz_forge_repo_find filters', () => {
 		test('slug_prefix filters to slugs starting with the prefix', async () => {
 			await seed_repo_cell(
 				get_db(),
@@ -301,7 +301,7 @@ describe_db('fuz_forge_repo_list / fuz_forge_repo_get', (get_db) => {
 			const res = await rpc_call({
 				app: test_app.app,
 				path: '/api/rpc',
-				method: 'fuz_forge_repo_list',
+				method: 'fuz_forge_repo_find',
 				params: { slug_prefix: 'fuzdev/' },
 				headers: admin.create_session_headers()
 			});
@@ -326,7 +326,7 @@ describe_db('fuz_forge_repo_list / fuz_forge_repo_get', (get_db) => {
 			const res = await rpc_call({
 				app: test_app.app,
 				path: '/api/rpc',
-				method: 'fuz_forge_repo_list',
+				method: 'fuz_forge_repo_find',
 				// Slugs are lowercase-canonical and the prefix match is exact +
 				// case-sensitive (the documented contract, held to cross-backend
 				// parity), so an uppercase prefix matches nothing.
@@ -358,7 +358,7 @@ describe_db('fuz_forge_repo_list / fuz_forge_repo_get', (get_db) => {
 			const res = await rpc_call({
 				app: test_app.app,
 				path: '/api/rpc',
-				method: 'fuz_forge_repo_list',
+				method: 'fuz_forge_repo_find',
 				params: { since: '2026-04-01T00:00:00.000Z' },
 				headers: admin.create_session_headers()
 			});
@@ -397,7 +397,7 @@ describe_db('fuz_forge_repo_list / fuz_forge_repo_get', (get_db) => {
 			const res = await rpc_call({
 				app: test_app.app,
 				path: '/api/rpc',
-				method: 'fuz_forge_repo_list',
+				method: 'fuz_forge_repo_find',
 				params: { slug_prefix: 'fuzdev/', since: '2026-04-01T00:00:00.000Z' },
 				headers: admin.create_session_headers()
 			});

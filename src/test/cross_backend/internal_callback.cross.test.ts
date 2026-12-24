@@ -151,7 +151,7 @@ const well_formed_body = (repo_id: string): string =>
  * **fixture affordance, not a leak**: they are the spine cell bundle's
  * admin-gated raw-cell surfaces, and the caller here is the bootstrap keeper.
  * The forge's own repo read DTO withholds `hook_secret_hash`
- * (`fuz_forge_repo_get` / `fuz_forge_repo_list` project a narrowed shape; the
+ * (`fuz_forge_repo_get` / `fuz_forge_repo_find` project a narrowed shape; the
  * Rust `RepoCellData` carrying it is capped at the crate boundary).
  */
 const set_hook_secret = async (

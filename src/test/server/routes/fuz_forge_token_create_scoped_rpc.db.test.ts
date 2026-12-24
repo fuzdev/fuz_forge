@@ -417,11 +417,11 @@ describe_db('fuz_forge_token_create_scoped handler', (get_db) => {
 
 		// `rpc_subset` is the one template that grants RPC, so it is the one whose
 		// method list is non-empty.
-		const rpc_token = await mint({ kind: 'rpc_subset', methods: ['fuz_forge_repo_list'] });
+		const rpc_token = await mint({ kind: 'rpc_subset', methods: ['fuz_forge_repo_find'] });
 		assert.deepStrictEqual(await get_token_scope(get_db(), rpc_token.id), {
 			version: 1,
 			kind: 'methods',
-			methods: ['fuz_forge_repo_list']
+			methods: ['fuz_forge_repo_find']
 		});
 
 		// The file / forge templates grant no RPC at all, so `methods: []` is the

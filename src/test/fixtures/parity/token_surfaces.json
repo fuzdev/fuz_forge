@@ -11,7 +11,7 @@
 				"policy": null,
 				"scope": {
 					"kind": "methods",
-					"methods": ["fuz_forge_repo_list"]
+					"methods": ["fuz_forge_repo_find"]
 				},
 				"accepted": false,
 				"note": "no policy row, so the spine scope governs and a narrowed one is refused; without that rule the answer would be `true`, arrived at by never asking"

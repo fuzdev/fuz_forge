@@ -70,10 +70,10 @@ const { base_url, rpc_path } = handle.config;
  * A method the narrowed token *does* name.
  *
  * Load-bearing: it proves the refusals below are the surface gate rather than a
- * backend rejecting the token outright. `fuz_forge_repo_list` is mounted on
+ * backend rejecting the token outright. `fuz_forge_repo_find` is mounted on
  * both backends and needs no fixture.
  */
-const ADMITTED_METHOD = 'fuz_forge_repo_list';
+const ADMITTED_METHOD = 'fuz_forge_repo_find';
 
 /** Every file-store route, read and write alike. */
 const FILE_STORE_PROBES = [

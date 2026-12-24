@@ -32,7 +32,7 @@ import {
 	type FuzForgeRoutesDeps
 } from './fuz_forge_repo_cell.ts';
 import {
-	fuz_forge_repo_list_action_spec,
+	fuz_forge_repo_find_action_spec,
 	fuz_forge_repo_get_action_spec,
 	fuz_forge_repo_log_action_spec,
 	fuz_forge_repo_commit_action_spec,
@@ -41,7 +41,7 @@ import {
 	fuz_forge_repo_blob_action_spec,
 	type FuzForgeRepoOutput,
 	type FuzForgeRepoGetInput,
-	type FuzForgeRepoListInput,
+	type FuzForgeRepoFindInput,
 	type FuzForgeRepoLogInput,
 	type FuzForgeRepoLogOutput,
 	type FuzForgeRepoCommitInput,
@@ -60,10 +60,10 @@ export const create_fuz_forge_repo_read_rpc_actions = (
 	const { runtime, query_deps, spawn_collect, log } = fuz_forge_deps;
 
 	return [
-		rpc_action(fuz_forge_repo_list_action_spec, async (input: FuzForgeRepoListInput) => {
+		rpc_action(fuz_forge_repo_find_action_spec, async (input: FuzForgeRepoFindInput) => {
 			const cells = await query_addressed_cells_by_kind(query_deps, 'repo');
 			// Filtered here and not in SQL, since a forge holds few repos. `since` is a UTC ISO
-			// 8601 datetime by its schema (`RepoListSince`), so `Date.parse` can't return `NaN`.
+			// 8601 datetime by its schema (`RepoFindSince`), so `Date.parse` can't return `NaN`.
 			// The `since` of `fuz_forge_repo_log` is git's own grammar.
 			const since_ms = input.since ? Date.parse(input.since) : null;
 			// case-sensitive: slugs are stored lowercase, so a prefix with an uppercase letter
@@ -74,7 +74,7 @@ export const create_fuz_forge_repo_read_rpc_actions = (
 				const output = repo_cell_to_output(cell);
 				if (!output) {
 					// skipped, so that one bad cell doesn't fail the whole list
-					log.warn(`[fuz_forge_repo_list] skipping malformed cell ${cell.id} (path=${cell.path})`);
+					log.warn(`[fuz_forge_repo_find] skipping malformed cell ${cell.id} (path=${cell.path})`);
 					continue;
 				}
 				if (slug_prefix && !output.slug.startsWith(slug_prefix)) continue;

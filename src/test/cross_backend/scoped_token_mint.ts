@@ -8,7 +8,7 @@
  * ['admin']`) and returns the raw token string plus its id. `acting` is omitted
  * — the keeper has a single actor, so the server resolves it implicitly. The
  * file suite reads `.token`; the rpc suite also reads `.id` (to find the token
- * in `fuz_forge_token_policy_list`), so the helper returns the superset.
+ * in `fuz_forge_token_policy_find`), so the helper returns the superset.
  *
  * Both backends derive a spine `api_token.scope` from the same template they
  * build the forge policy row from, so a token minted here is refused

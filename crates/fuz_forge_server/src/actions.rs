@@ -16,7 +16,7 @@
 //!
 //! ## Actions INCLUDED
 //!
-//! - `fuz_forge_repo_list`, `fuz_forge_repo_get` — repo cell reads (the
+//! - `fuz_forge_repo_find`, `fuz_forge_repo_get` — repo cell reads (the
 //!   `repos/<slug>` cells with the top-level `cell.kind = 'repo'`;
 //!   `id` is the cell-id UUID).
 //! - `fuz_forge_repo_log`, `fuz_forge_repo_commit`, `fuz_forge_repo_refs`,
@@ -26,7 +26,7 @@
 //! - `fuz_forge_repo_create`, `fuz_forge_repo_resync`,
 //!   `fuz_forge_repo_rotate_secret` — repo mutations (bare-repo init + cell
 //!   create, default-branch tip re-read, hook-secret rotation).
-//! - `fuz_forge_token_create_scoped`, `fuz_forge_token_policy_list` — scoped API
+//! - `fuz_forge_token_create_scoped`, `fuz_forge_token_policy_find` — scoped API
 //!   token CRUD.
 //!
 //! ## Rate limiting
@@ -35,13 +35,13 @@
 //! and repo-mutation surfaces (`fuz_forge_repo_rotate_secret`,
 //! `fuz_forge_repo_create`, `fuz_forge_repo_resync`,
 //! `fuz_forge_token_create_scoped`) and the token enumeration surface
-//! (`fuz_forge_token_policy_list`) — matching the
+//! (`fuz_forge_token_policy_find`) — matching the
 //! `rate_limit: 'account'` markings on their TS twins in
 //! `src/lib/action_specs.ts`. The dispatcher consults the class in
 //! `fuz_actions::perform_action` against the account limiter wired into the
 //! RPC + WS states by [`crate::router`] (one budget across both transports).
 //! The repo *reads* stay unclassed on both backends, for parity with the TS
-//! specs; `fuz_forge_token_policy_list` carries a class despite being a read
+//! specs; `fuz_forge_token_policy_find` carries a class despite being a read
 //! because it is an enumeration oracle over the account's policies. The five
 //! subprocess-backed reads are the open question on both backends: each forks
 //! `git`; `fuz_forge_repo_tree` / `fuz_forge_repo_blob` collect up to 5 MB of
@@ -92,10 +92,10 @@ pub fn all(app: &FuzForgeApp) -> Vec<ActionSpec> {
     vec![
         // ─── repo cell reads ───
         ActionSpec::read_only(
-            "fuz_forge_repo_list",
+            "fuz_forge_repo_find",
             admin_auth(),
             InputShape::Object,
-            Arc::new(handlers::fuz_forge_repo_list),
+            Arc::new(handlers::fuz_forge_repo_find),
         ),
         ActionSpec::read_only(
             "fuz_forge_repo_get",
@@ -179,10 +179,10 @@ pub fn all(app: &FuzForgeApp) -> Vec<ActionSpec> {
         )])
         .with_rate_limit(RateLimitClass::Account),
         ActionSpec::read_only(
-            "fuz_forge_token_policy_list",
+            "fuz_forge_token_policy_find",
             session_admin_auth(),
             InputShape::Object,
-            wrap(app, handlers::fuz_forge_token_policy_list),
+            wrap(app, handlers::fuz_forge_token_policy_find),
         )
         .with_rate_limit(RateLimitClass::Account),
     ]
@@ -285,7 +285,7 @@ mod tests {
     const EXPECTED_SPECS: &[ExpectedSpec] = &[
         // ─── repo cell reads ───
         row(
-            "fuz_forge_repo_list",
+            "fuz_forge_repo_find",
             CredentialGate::Any,
             ADMIN,
             None,
@@ -365,7 +365,7 @@ mod tests {
             true,
         ),
         row(
-            "fuz_forge_token_policy_list",
+            "fuz_forge_token_policy_find",
             CredentialGate::SESSION_ONLY,
             ADMIN,
             ACCOUNT_RL,

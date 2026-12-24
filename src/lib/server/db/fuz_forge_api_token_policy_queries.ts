@@ -91,7 +91,7 @@ export const query_token_policy_insert = async (
 };
 
 /** The listing's columns, which leave out the `policy` document each row carries. */
-const TOKEN_POLICY_LIST_COLUMNS = omit_columns(
+const TOKEN_POLICY_FIND_COLUMNS = omit_columns(
 	FUZ_FORGE_API_TOKEN_POLICY_COLUMNS,
 	'policy',
 	'policy_version',
@@ -104,7 +104,7 @@ export const query_token_policies_by_account = async (
 	account_id: string
 ): Promise<Array<{ api_token_id: string; template: string }>> => {
 	return await deps.db.query<{ api_token_id: string; template: string }>(
-		`SELECT ${qualify_columns(TOKEN_POLICY_LIST_COLUMNS, 'p')}
+		`SELECT ${qualify_columns(TOKEN_POLICY_FIND_COLUMNS, 'p')}
 		 FROM fuz_forge_api_token_policy p
 		 JOIN api_token t ON t.id = p.api_token_id
 		 WHERE t.account_id = $1

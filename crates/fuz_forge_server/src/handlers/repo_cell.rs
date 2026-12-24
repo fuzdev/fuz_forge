@@ -249,9 +249,9 @@ struct RepoCellRow {
     updated_at: String,
 }
 
-/// The WARN message `fuz_forge_repo_list` logs on a malformed cell — the list
+/// The WARN message `fuz_forge_repo_find` logs on a malformed cell — the list
 /// keeps making progress over the rest of the page, so the line says the row
-/// was skipped. Twin of the TS `[fuz_forge_repo_list] skipping malformed cell
+/// was skipped. Twin of the TS `[fuz_forge_repo_find] skipping malformed cell
 /// …`.
 pub(super) const REPO_CELL_SKIPPED_MESSAGE: &str = "skipping malformed repo cell";
 
@@ -287,11 +287,11 @@ pub(super) fn repo_row_to_output(
 /// whose `data` fails the narrow, and takes the same exit.
 ///
 /// A malformed cell is **skipped with a warning**, never silently dropped:
-/// `fuz_forge_repo_list` keeps making progress over the rest of the page and
+/// `fuz_forge_repo_find` keeps making progress over the rest of the page and
 /// `fuz_forge_repo_get` answers `not_found`, so without the log line the cell
 /// is invisible to an operator. Twin of the TS `repo_cell_to_output`
 /// (`src/lib/server/routes/fuz_forge_repo_cell.ts`) plus the `log.warn` its two
-/// warning callers emit (`fuz_forge_repo_list`'s skip line and
+/// warning callers emit (`fuz_forge_repo_find`'s skip line and
 /// `fuz_forge_repo_get`'s malformed line, both in
 /// `src/lib/server/routes/fuz_forge_repo_read.ts`), which is why the caller
 /// supplies `message` — the two say different things about what

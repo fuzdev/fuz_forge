@@ -14,7 +14,7 @@ export const ActionMethod = literals([
 	'cancel',
 	'peer/ping',
 	'fuz_forge_repo_updated',
-	'fuz_forge_repo_list',
+	'fuz_forge_repo_find',
 	'fuz_forge_repo_get',
 	'fuz_forge_repo_log',
 	'fuz_forge_repo_commit',
@@ -25,7 +25,7 @@ export const ActionMethod = literals([
 	'fuz_forge_repo_resync',
 	'fuz_forge_repo_rotate_secret',
 	'fuz_forge_token_create_scoped',
-	'fuz_forge_token_policy_list',
+	'fuz_forge_token_policy_find',
 	'admin_account_list',
 	'admin_session_list',
 	'admin_session_revoke_all',
@@ -65,7 +65,7 @@ export type ActionMethod = Infer<typeof ActionMethod>;
 export const RequestResponseActionMethod = literals([
 	'heartbeat',
 	'peer/ping',
-	'fuz_forge_repo_list',
+	'fuz_forge_repo_find',
 	'fuz_forge_repo_get',
 	'fuz_forge_repo_log',
 	'fuz_forge_repo_commit',
@@ -76,7 +76,7 @@ export const RequestResponseActionMethod = literals([
 	'fuz_forge_repo_resync',
 	'fuz_forge_repo_rotate_secret',
 	'fuz_forge_token_create_scoped',
-	'fuz_forge_token_policy_list',
+	'fuz_forge_token_policy_find',
 	'admin_account_list',
 	'admin_session_list',
 	'admin_session_revoke_all',
@@ -124,7 +124,7 @@ export const FrontendActionMethod = literals([
 	'cancel',
 	'peer/ping',
 	'fuz_forge_repo_updated',
-	'fuz_forge_repo_list',
+	'fuz_forge_repo_find',
 	'fuz_forge_repo_get',
 	'fuz_forge_repo_log',
 	'fuz_forge_repo_commit',
@@ -135,7 +135,7 @@ export const FrontendActionMethod = literals([
 	'fuz_forge_repo_resync',
 	'fuz_forge_repo_rotate_secret',
 	'fuz_forge_token_create_scoped',
-	'fuz_forge_token_policy_list',
+	'fuz_forge_token_policy_find',
 	'admin_account_list',
 	'admin_session_list',
 	'admin_session_revoke_all',
@@ -177,7 +177,7 @@ export const BackendActionMethod = literals([
 	'cancel',
 	'peer/ping',
 	'fuz_forge_repo_updated',
-	'fuz_forge_repo_list',
+	'fuz_forge_repo_find',
 	'fuz_forge_repo_get',
 	'fuz_forge_repo_log',
 	'fuz_forge_repo_commit',
@@ -188,7 +188,7 @@ export const BackendActionMethod = literals([
 	'fuz_forge_repo_resync',
 	'fuz_forge_repo_rotate_secret',
 	'fuz_forge_token_create_scoped',
-	'fuz_forge_token_policy_list',
+	'fuz_forge_token_policy_find',
 	'admin_account_list',
 	'admin_session_list',
 	'admin_session_revoke_all',
@@ -226,7 +226,7 @@ export type BackendActionMethod = Infer<typeof BackendActionMethod>;
  * Names of request_response actions the backend handles (initiator excludes backend).
  */
 export const BackendRequestResponseMethod = literals([
-	'fuz_forge_repo_list',
+	'fuz_forge_repo_find',
 	'fuz_forge_repo_get',
 	'fuz_forge_repo_log',
 	'fuz_forge_repo_commit',
@@ -237,7 +237,7 @@ export const BackendRequestResponseMethod = literals([
 	'fuz_forge_repo_resync',
 	'fuz_forge_repo_rotate_secret',
 	'fuz_forge_token_create_scoped',
-	'fuz_forge_token_policy_list',
+	'fuz_forge_token_policy_find',
 	'admin_account_list',
 	'admin_session_list',
 	'admin_session_revoke_all',
@@ -298,11 +298,11 @@ export interface FrontendActionsApi {
 		input?: ActionCallInputs['peer/ping'],
 		options?: RpcClientCallOptions
 	) => Promise<Result<{ value: ActionOutputs['peer/ping'] }, { error: JsonrpcErrorObject }>>;
-	fuz_forge_repo_list: (
-		input?: ActionCallInputs['fuz_forge_repo_list'],
+	fuz_forge_repo_find: (
+		input?: ActionCallInputs['fuz_forge_repo_find'],
 		options?: RpcClientCallOptions
 	) => Promise<
-		Result<{ value: ActionOutputs['fuz_forge_repo_list'] }, { error: JsonrpcErrorObject }>
+		Result<{ value: ActionOutputs['fuz_forge_repo_find'] }, { error: JsonrpcErrorObject }>
 	>;
 	fuz_forge_repo_get: (
 		input: ActionCallInputs['fuz_forge_repo_get'],
@@ -364,11 +364,11 @@ export interface FrontendActionsApi {
 	) => Promise<
 		Result<{ value: ActionOutputs['fuz_forge_token_create_scoped'] }, { error: JsonrpcErrorObject }>
 	>;
-	fuz_forge_token_policy_list: (
-		input?: ActionCallInputs['fuz_forge_token_policy_list'],
+	fuz_forge_token_policy_find: (
+		input?: ActionCallInputs['fuz_forge_token_policy_find'],
 		options?: RpcClientCallOptions
 	) => Promise<
-		Result<{ value: ActionOutputs['fuz_forge_token_policy_list'] }, { error: JsonrpcErrorObject }>
+		Result<{ value: ActionOutputs['fuz_forge_token_policy_find'] }, { error: JsonrpcErrorObject }>
 	>;
 	admin_account_list: (
 		input?: ActionCallInputs['admin_account_list'],

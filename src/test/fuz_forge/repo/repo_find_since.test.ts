@@ -1,10 +1,10 @@
 /**
- * The `fuz_forge_repo_list` `since` grammar, and its parity with the Rust twin.
+ * The `fuz_forge_repo_find` `since` grammar, and its parity with the Rust twin.
  *
  * The accept / reject tables are asserted against
- * `src/test/fixtures/parity/repo_list_since.json`, which the `repo_list_since` test
- * module (`crates/fuz_forge_server/src/handlers/repo_list_since/tests.rs`) reads
- * too. The grammar here is the forge-local `RepoListSince` on the input
+ * `src/test/fixtures/parity/repo_find_since.json`, which the `repo_find_since` test
+ * module (`crates/fuz_forge_server/src/handlers/repo_find_since/tests.rs`) reads
+ * too. The grammar here is the forge-local `RepoFindSince` on the input
  * schema — a datetime regex (seconds optional) under a
  * `max_length` and a year floor `check`; there it is the hand-written `is_iso8601_datetime`
  * behind `require_iso8601_datetime`. Every spelling in the fixture is a shared
@@ -35,8 +35,8 @@
 import { describe, test, assert } from 'vitest';
 import { parse } from '@fuzdev/fuz_schema/schema.ts';
 
-import { FuzForgeRepoListInput } from '#lib/action_specs.ts';
-import { SINCE_MAX_LENGTH } from '#lib/fuz_forge/repo/repo_list_since.ts';
+import { FuzForgeRepoFindInput } from '#lib/action_specs.ts';
+import { SINCE_MAX_LENGTH } from '#lib/fuz_forge/repo/repo_find_since.ts';
 import {
 	load_parity_fixture,
 	parity_bool,
@@ -44,11 +44,11 @@ import {
 	parity_string
 } from '../../fixtures/parity/load.ts';
 
-const fixture = load_parity_fixture('repo_list_since');
+const fixture = load_parity_fixture('repo_find_since');
 
-describe('FuzForgeRepoListInput since', () => {
+describe('FuzForgeRepoFindInput since', () => {
 	test('an absent since is the unfiltered list', () => {
-		const parsed = parse(FuzForgeRepoListInput, {});
+		const parsed = parse(FuzForgeRepoFindInput, {});
 		assert.isTrue(parsed.ok, JSON.stringify(parsed));
 		assert.isUndefined(parsed.ok ? parsed.value.since : undefined);
 	});
@@ -57,7 +57,7 @@ describe('FuzForgeRepoListInput since', () => {
 		const since = parity_string(row, 'input');
 		const accepted = parity_bool(row, 'accepted');
 		test(`${accepted ? 'accepts' : 'rejects'}: ${JSON.stringify(since)}`, () => {
-			const parsed = parse(FuzForgeRepoListInput, { since });
+			const parsed = parse(FuzForgeRepoFindInput, { since });
 			assert.strictEqual(parsed.ok, accepted);
 			if (parsed.ok) {
 				// The schema admits without normalizing, so the handler filters on
@@ -92,13 +92,13 @@ describe('FuzForgeRepoListInput since', () => {
 		const at_cap = `2020-01-01T00:00:00.${'1'.repeat(SINCE_MAX_LENGTH - 21)}Z`;
 		assert.strictEqual(at_cap.length, SINCE_MAX_LENGTH);
 		assert.isTrue(
-			parse(FuzForgeRepoListInput, { since: at_cap }).ok,
+			parse(FuzForgeRepoFindInput, { since: at_cap }).ok,
 			'a value exactly at the cap is admitted'
 		);
 		const over_cap = `2020-01-01T00:00:00.${'1'.repeat(SINCE_MAX_LENGTH - 20)}Z`;
 		assert.strictEqual(over_cap.length, SINCE_MAX_LENGTH + 1);
 		assert.isFalse(
-			parse(FuzForgeRepoListInput, { since: over_cap }).ok,
+			parse(FuzForgeRepoFindInput, { since: over_cap }).ok,
 			'one character past the cap is refused'
 		);
 	});

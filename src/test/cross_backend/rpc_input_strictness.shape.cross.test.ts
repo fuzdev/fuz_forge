@@ -148,7 +148,7 @@ describe('rpc input strictness (cross-process, both backends)', () => {
 		const templates: Array<Record<string, unknown>> = [
 			{ kind: 'admin', filenames: ['a.txt'] },
 			{ kind: 'admin', unknown_key: 'x' },
-			{ kind: 'rpc_subset', methods: ['fuz_forge_repo_list'], unknown_key: 'x' },
+			{ kind: 'rpc_subset', methods: ['fuz_forge_repo_find'], unknown_key: 'x' },
 			{ kind: 'files_read', filenames: '*', unknown_key: 'x' }
 		];
 		for (const template of templates) {
@@ -235,8 +235,8 @@ describe('rpc input strictness (cross-process, both backends)', () => {
 			['fuz_forge_repo_log', { id: ABSENT_ID, ref: null }],
 			['fuz_forge_repo_log', { id: ABSENT_ID, limit: null }],
 			['fuz_forge_repo_get', { id: null, slug: 'ttt/absent' }],
-			['fuz_forge_repo_list', { acting: null }],
-			['fuz_forge_repo_list', { slug_prefix: null }],
+			['fuz_forge_repo_find', { acting: null }],
+			['fuz_forge_repo_find', { slug_prefix: null }],
 			['fuz_forge_repo_create', { slug: 'ttt/nullprobe', seed_from: null }]
 		];
 		for (const [method, params] of cases) {
@@ -359,7 +359,7 @@ describe('rpc input strictness (cross-process, both backends)', () => {
 		const before = await rpc_call({
 			app: fixture.transport,
 			path: SPINE_RPC_PATH,
-			method: 'fuz_forge_repo_list',
+			method: 'fuz_forge_repo_find',
 			params: {},
 			headers: fixture.create_session_headers()
 		});
@@ -367,7 +367,7 @@ describe('rpc input strictness (cross-process, both backends)', () => {
 		const before_count = (before.result as { repos: Array<unknown> }).repos.length;
 
 		for (const [method, params] of [
-			['fuz_forge_repo_list', { acting: HYPHENLESS_UUID }],
+			['fuz_forge_repo_find', { acting: HYPHENLESS_UUID }],
 			['fuz_forge_repo_create', { slug: 'acting/grammar', acting: HYPHENLESS_UUID }]
 		] as Array<[string, Record<string, unknown>]>) {
 			const res = await rpc_call({
@@ -388,7 +388,7 @@ describe('rpc input strictness (cross-process, both backends)', () => {
 		const after = await rpc_call({
 			app: fixture.transport,
 			path: SPINE_RPC_PATH,
-			method: 'fuz_forge_repo_list',
+			method: 'fuz_forge_repo_find',
 			params: {},
 			headers: fixture.create_session_headers()
 		});
@@ -409,7 +409,7 @@ describe('rpc input strictness (cross-process, both backends)', () => {
 		const res = await rpc_call({
 			app: fixture.transport,
 			path: SPINE_RPC_PATH,
-			method: 'fuz_forge_repo_list',
+			method: 'fuz_forge_repo_find',
 			params: { acting: FOREIGN_ACTOR_UUID },
 			headers: fixture.create_session_headers()
 		});
@@ -440,7 +440,7 @@ describe('rpc input strictness (cross-process, both backends)', () => {
 		const with_bad_acting = await rpc_call({
 			app: fixture.transport,
 			path: SPINE_RPC_PATH,
-			method: 'fuz_forge_repo_list',
+			method: 'fuz_forge_repo_find',
 			params: { acting: HYPHENLESS_UUID },
 			headers: account.create_session_headers()
 		});
@@ -463,7 +463,7 @@ describe('rpc input strictness (cross-process, both backends)', () => {
 		const clean = await rpc_call({
 			app: fixture.transport,
 			path: SPINE_RPC_PATH,
-			method: 'fuz_forge_repo_list',
+			method: 'fuz_forge_repo_find',
 			params: {},
 			headers: account.create_session_headers()
 		});

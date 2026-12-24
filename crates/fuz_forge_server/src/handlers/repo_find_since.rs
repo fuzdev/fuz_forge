@@ -1,4 +1,4 @@
-//! The `since` grammar for `fuz_forge_repo_list`.
+//! The `since` grammar for `fuz_forge_repo_find`.
 //!
 //! A UTC ISO 8601 datetime and nothing else — `YYYY-MM-DDTHH:MM`, an optional
 //! `:SS`, an optional fractional part after that, then a literal `Z`. No
@@ -11,7 +11,7 @@
 //! outside the datetime regex because its shape is *wider* than what
 //! Postgres will parse: [`MIN_ISO8601_YEAR`] and [`SINCE_MAX_LENGTH`].
 //!
-//! Twin of `src/lib/fuz_forge/repo/repo_list_since.ts`, which applies the same
+//! Twin of `src/lib/fuz_forge/repo/repo_find_since.ts`, which applies the same
 //! two bounds under the same names. `fuz_forge_repo_log`'s `since` is
 //! deliberately a *different* grammar — a git approxidate handed to `git log
 //! --since=` verbatim on both backends, identical by construction.
@@ -19,7 +19,7 @@
 use fuz_http::{JsonrpcError, invalid_params};
 
 /// The one rejection message both sides raise for an off-grammar
-/// `fuz_forge_repo_list` `since`.
+/// `fuz_forge_repo_find` `since`.
 ///
 /// The TS twin raises it from the input schema, where the dispatcher flattens
 /// it to a bare `invalid params` (with a DEV-only `data.issues` carrying the
@@ -33,19 +33,19 @@ pub(super) const SINCE_DATETIME_MESSAGE: &str =
 /// the only 4-digit year its `timestamptz` parser refuses (`date/time field
 /// value out of range`) — so this is the whole calendar gap between the TS regex's
 /// `\d{4}` and what this backend can store. Twin of `MIN_ISO8601_YEAR` in
-/// `src/lib/fuz_forge/repo/repo_list_since.ts`.
+/// `src/lib/fuz_forge/repo/repo_find_since.ts`.
 const MIN_ISO8601_YEAR: u16 = 1;
 
-/// Cap on the whole `fuz_forge_repo_list` `since` value, applied through
+/// Cap on the whole `fuz_forge_repo_find` `since` value, applied through
 /// [`super::input_bounds::require_opt_len`] *before* the grammar. Bounds the
 /// otherwise-unbounded fractional part below the 129 digits at which Postgres
 /// stops parsing (`invalid input syntax`); 64 characters leaves 43 fractional
 /// digits, far past any real caller. Twin of `SINCE_MAX_LENGTH` in
-/// `src/lib/fuz_forge/repo/repo_list_since.ts`, where it is a `.max()` on the
+/// `src/lib/fuz_forge/repo/repo_find_since.ts`, where it is a `.max()` on the
 /// same field.
 pub(super) const SINCE_MAX_LENGTH: usize = 64;
 
-/// Hold `fuz_forge_repo_list`'s `since` to the one datetime grammar both
+/// Hold `fuz_forge_repo_find`'s `since` to the one datetime grammar both
 /// backends share, and hand back the value.
 ///
 /// **Why a grammar at all.** The filter is resolved by each backend's own
@@ -57,8 +57,8 @@ pub(super) const SINCE_MAX_LENGTH: usize = 64;
 /// zero rows here and every row there. Putting one grammar in front of both
 /// stores makes the divergence unreachable instead of documenting it.
 ///
-/// **The grammar** is the forge-local `RepoListSince` that
-/// `FuzForgeRepoListInput.since` declares: a string capped at
+/// **The grammar** is the forge-local `RepoFindSince` that
+/// `FuzForgeRepoFindInput.since` declares: a string capped at
 /// `SINCE_MAX_LENGTH` that matches one datetime regex (seconds optional),
 /// with a year floor. UTC only:
 /// `YYYY-MM-DDTHH:MM`, an optional `:SS`, an optional fractional part after
@@ -96,12 +96,12 @@ pub(super) fn require_iso8601_datetime(
     ))
 }
 
-/// Whether `value` is a UTC ISO 8601 datetime in `RepoListSince`'s grammar:
+/// Whether `value` is a UTC ISO 8601 datetime in `RepoFindSince`'s grammar:
 /// the TS datetime regex (seconds optional), plus the
-/// [`MIN_ISO8601_YEAR`] floor its `check` adds. Twin of `RepoListSince` in
-/// `src/lib/fuz_forge/repo/repo_list_since.ts`; the shared case table is
-/// `src/test/fixtures/parity/repo_list_since.json`, asserted by this module's
-/// tests and by `src/test/fuz_forge/repo/repo_list_since.test.ts`.
+/// [`MIN_ISO8601_YEAR`] floor its `check` adds. Twin of `RepoFindSince` in
+/// `src/lib/fuz_forge/repo/repo_find_since.ts`; the shared case table is
+/// `src/test/fixtures/parity/repo_find_since.json`, asserted by this module's
+/// tests and by `src/test/fuz_forge/repo/repo_find_since.test.ts`.
 fn is_iso8601_datetime(value: &str) -> bool {
     let bytes = value.as_bytes();
     // `YYYY-MM-DDT` then at least `HH:MM` then `Z` — 17 bytes minimum.

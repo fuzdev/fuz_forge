@@ -106,11 +106,11 @@ const count_repos = async (fixture: Awaited<ReturnType<typeof setup_test>>): Pro
 	const listed = await rpc_call({
 		app: fixture.transport,
 		path: SPINE_RPC_PATH,
-		method: 'fuz_forge_repo_list',
+		method: 'fuz_forge_repo_find',
 		params: { slug_prefix: `${ORG}/` },
 		headers: fixture.create_session_headers()
 	});
-	assert.isTrue(listed.ok, `repo_list failed: ${JSON.stringify(listed)}`);
+	assert.isTrue(listed.ok, `repo_find failed: ${JSON.stringify(listed)}`);
 	return (listed.result as { repos: Array<unknown> }).repos.length;
 };
 

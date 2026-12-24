@@ -5,7 +5,7 @@ use crate::handlers::input_bounds::require_opt_len;
 use crate::parity::{field, flag, parity_rows};
 
 const SINCE_FIXTURE: &str =
-    include_str!("../../../../../src/test/fixtures/parity/repo_list_since.json");
+    include_str!("../../../../../src/test/fixtures/parity/repo_find_since.json");
 
 /// Every bound failure in this module is the `-32602` a TS dispatch-schema
 /// failure produces, never a 404 or a `validation_error`.
@@ -13,10 +13,10 @@ fn assert_invalid_params(err: &JsonrpcError) {
     assert_eq!(err.code, JsonrpcErrorCode::InvalidParams);
 }
 
-/// Both `since` bounds in the order `fuz_forge_repo_list` applies them —
+/// Both `since` bounds in the order `fuz_forge_repo_find` applies them —
 /// the length cap, then the grammar. The fixture's rows are the *field's*
 /// contract, not one function's, so they have to run the same pair; the TS
-/// twin gets both from one `RepoListSince` schema.
+/// twin gets both from one `RepoFindSince` schema.
 fn check_since(value: &str) -> Result<Option<String>, JsonrpcError> {
     require_opt_len("since", Some(value), 0, SINCE_MAX_LENGTH)?;
     require_iso8601_datetime(Some(value))
