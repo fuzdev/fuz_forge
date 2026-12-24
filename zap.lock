@@ -1,7 +1,7 @@
 {
   "version": 4,
   "toolchain": {
-    "gro_blake3": "1eeb8b60036447cf3b79f82cd6dc8e7660e2f4268faa50e9214dd5ee983d9474"
+    "gro_blake3": "1738d9d9f4dee1bdf1afec0129e30af5c0c7697a59a1b3652da4cebf6aeaee3a"
   },
   "entries": {}
 }
