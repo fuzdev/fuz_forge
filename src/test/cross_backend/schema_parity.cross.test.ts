@@ -13,7 +13,12 @@
  * The snapshot leaves out the `schema_version` tracker, so a second case
  * compares each backend's rows over `_testing_migration_tracker`: a table one
  * side creates outside its migrations, or in a migration of another name,
- * passes the schema case and fails there.
+ * passes the schema case and fails there. The order the namespaces run in leaves
+ * no trace in those rows and isn't compared.
+ *
+ * The snapshot skips NOT NULL constraints (`contype = 'n'`): an engine may or
+ * may not catalog a named `pg_constraint` row for each, and a column's
+ * nullability is compared as the column's own.
  *
  * There are no excluded domain tables: the two backends are converged on the
  * same schema (auth + cell + fact substrate incl. `memo` + the token policies),

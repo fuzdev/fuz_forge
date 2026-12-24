@@ -28,6 +28,9 @@
  * response behind, and the probe doubles as proof the socket survived the
  * malformed frame rather than being torn down by it.
  *
+ * The `parse_error` arm needs a raw socket write, so it is unit-pinned per
+ * backend and not driven here.
+ *
  * Gated on `capabilities.ws`.
  *
  * @module

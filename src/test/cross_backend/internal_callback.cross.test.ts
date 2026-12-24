@@ -34,8 +34,9 @@
  * backend's own unit tests. Every negative below is a header/secret-driven
  * branch that IS reachable past the loopback gate.
  *
- * Requires no git/python3 — the callback is hit directly by `fetch`, never via
- * a hook subprocess. `fuz_forge_repo_create` (to get a real `repo_id` whose
+ * Requires `git` on the host, since `fuz_forge_repo_create` inits a bare repo,
+ * but not `python3`: the callback is hit directly by `fetch`, never via a hook
+ * subprocess. `fuz_forge_repo_create` (to get a real `repo_id` whose
  * secret is unknown to this process) is the only backend machinery touched.
  *
  * **The body-strictness case needs a known secret.** Body validation runs

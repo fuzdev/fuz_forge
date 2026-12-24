@@ -16,15 +16,22 @@
  *   than one home on that side (`git_read_bounds` splits its byte caps and its
  *   log page limits across two Rust modules). Both censuses assert the paths
  *   resolve on disk.
- * - `counts` — `<table> -> row count`, asserted by both loaders. A row added on
- *   one side and not the other fails the count on both.
- * - `tables` — `<table> -> rows`. Row shapes by kind: predicate
- *   `{input, accepted, note?}`; multi-predicate `{stderr, ref_miss, path_miss,
- *   bad_pattern, note?}`; transform `{input, expected}` (plus `key` where the
- *   call takes one); json-document `{document, accepted}` (plus `filename` where the
- *   document is read for a named file); argument-list
- *   `{args, accepted}`; constants `{name, value}` (or a name-only `{name}`);
- *   generated `{unit, repeat, accepted}`; stream `{stream, expected}`.
+ * - `counts` — `<table> -> row count`, asserted by both loaders. A row added or
+ *   dropped without changing its count fails on both sides.
+ * - `tables` — `<table> -> rows`. Any row may carry a `note`. The usual row shapes
+ *   by kind: predicate `{input, accepted}`, plus `canonical` where the grammar
+ *   rewrites what it accepts; parse predicate `{input, parses}`; multi-predicate
+ *   `{stderr, ref_miss, path_miss, bad_pattern}`; transform `{input, expected}` (plus `key` where the
+ *   call takes one), or `{input, refused}` for an input it refuses; json-document
+ *   `{document, accepted}` (plus `filename` where the document is read for a named
+ *   file); matrix `{policy, scope, accepted}`, the surface-authority rule's two axes;
+ *   argument-list `{args, accepted}`; constants `{name, value}` (or a name-only
+ *   `{name}`); generated `{unit, repeat, accepted}` (plus `prefix`); stream
+ *   `{stream, expected}`. A table that fits none has keys of its own, such as
+ *   `seed_clone`'s `{url, dest, expected}` and `git_log_cursor`'s `{input, offset}`.
+ *
+ * Control bytes in a row are plain JSON escapes (`\u0000`, `\u001e`), which both loaders
+ * read. `gro format` leaves these files alone.
  *
  * A row a side cannot express carries `rust_only: true` / `ts_only: true` and
  * that side's loader skips it; the marker is always accompanied by a `note`

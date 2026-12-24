@@ -5,8 +5,8 @@
  * the two backends' live database schemas, this diffs their live RPC
  * registries. It spawns both (via the dual-spawn `dual_spawn_global_setup`),
  * captures each backend's `_testing_action_manifest` dump — one entry per
- * mounted method carrying `{side_effects, rate_limit, account, actor, roles,
- * credential_types}` — and asserts full equality via
+ * mounted method carrying `{input, side_effects, rate_limit, id_access, account,
+ * actor, roles, credential_types}` — and asserts full equality via
  * `assert_action_manifests_equal`, failing loud with the specific drift.
  *
  * This is the *mechanical* tie the hand-written spec metadata lacks. The Rust
@@ -19,7 +19,7 @@
  *
  * Both manifests exclude protocol actions (`heartbeat` / `peer/ping`) by
  * construction: the two impls organize them differently (the TS forge's HTTP
- * mount never carries them; the Rust registry serves both transports from one
+ * mount carries only `peer/ping`; the Rust registry serves both transports from one
  * list), so including them would be a spurious diff. See the upstream
  * `action_manifest.ts` §Scope.
  *

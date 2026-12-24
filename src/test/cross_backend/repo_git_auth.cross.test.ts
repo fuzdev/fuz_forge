@@ -37,9 +37,10 @@
  * inspected directly; `info/refs?service=git-receive-pack` is the push
  * advertisement, which exercises the `forge.push` gate.
  *
- * Requires no git/python3 — the probes never reach the subprocess (they're
- * rejected at the auth gate). Only `fuz_forge_repo_create` (to get a real slug)
- * touches the backend's repo machinery.
+ * Requires `git` on the host: `fuz_forge_repo_create` (to get a real slug)
+ * inits a bare repo, and the admitted requests (the deleted-admin case's live
+ * control and the scoped token's own repo) run `git http-backend`. Every other
+ * probe is refused before the subprocess.
  *
  * @module
  */

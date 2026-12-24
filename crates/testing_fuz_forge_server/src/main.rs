@@ -7,10 +7,12 @@
 //! The binary wires [`fuz_testing::TestingArgon2idHasher`] in place of
 //! [`fuz_auth::Argon2idHasher`] so cross-process integration tests hash
 //! with a fast test hasher instead of the production argon2 cost, and
-//! registers the **whole** `fuz_testing` seam bundle so the upstream
+//! registers every `fuz_testing` seam a consumer's test binary may mount, so the upstream
 //! cross-backend suites reach the same method set on both forge backends:
 //! `_testing_reset` (auth-table wipe + fresh-keeper re-seed),
-//! `_testing_drain_effects` (audit barrier), `_testing_flood_notifications`
+//! `_testing_drain_effects` (audit barrier), `_testing_db_invariants` (the
+//! rows breaking a database invariant), `_testing_credential_read` (the
+//! credentials a list of header lines carries), `_testing_flood_notifications`
 //! (a burst onto the caller's own socket), `_testing_mint_session`
 //! (expired-by-construction session), `_testing_put_fact` (fact-row
 //! seeder), `_testing_schema_snapshot`, `_testing_migration_tracker`,

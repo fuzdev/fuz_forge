@@ -497,10 +497,9 @@ describe_db('repo internal callback routes', (get_db) => {
 		test('cell missing a required field rejected with 401 (no invented default_branch)', async () => {
 			// `narrow_repo_cell_data` requires slug + name + default_branch +
 			// hook_secret_hash; a cell missing any of them behaves like a missing
-			// cell. Pinned here rather than cross-process because the cross
-			// harness has no way to write a corrupt cell. The Rust twin narrows
-			// through `RepoCellData` in `verify_repo_secret` and is unit-covered
-			// by `internal_routes::tests::cell_without_default_branch_does_not_narrow`.
+			// cell. The Rust twin narrows through `RepoCellData` in
+			// `verify_repo_secret` and is unit-covered by
+			// `internal_routes::tests::cell_without_default_branch_does_not_narrow`.
 			const { test_app, broadcast } = await build_test_app(get_db);
 			for (const dropped of ['slug', 'name', 'default_branch', 'hook_secret_hash'] as const) {
 				const { cell_id } = await seed_partial_repo_cell(get_db(), dropped);
