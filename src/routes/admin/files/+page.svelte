@@ -26,10 +26,10 @@
 	<h1>files</h1>
 	<p class="text_50">Server file store. Upload with <code>fuzf file put</code>.</p>
 
-	{#if files_state.list.loading}
+	{#if files_state.load.loading}
 		<p class="text_50">Loading files...</p>
-	{:else if files_state.list.error}
-		<p class="negative_60">{format_request_error(files_state.list.error, texts)}</p>
+	{:else if files_state.load.error}
+		<p class="negative_60">{format_request_error(files_state.load.error, texts)}</p>
 	{:else if files_state.files.length === 0}
 		<p class="text_50">
 			No files in the store. Upload with <code>fuzf file put &lt;path&gt;</code>.

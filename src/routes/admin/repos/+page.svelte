@@ -35,16 +35,16 @@
 		<h1 class="flex:1" style:margin="0">Repos</h1>
 		<button type="button" class="plain" onclick={() => repos_state.fetch()} title="refresh">
 			refresh
-			{#if repos_state.list.loading}<PendingAnimation />{/if}
+			{#if repos_state.load.loading}<PendingAnimation />{/if}
 		</button>
 	</div>
 	<p class="text_50 mb_md">
 		Forge-hosted git repositories. Push over HTTPS with an API token; the admin sees every push live
 		via the <code>fuz_forge_repo_updated</code> broadcast.
 	</p>
-	{#if repos_state.list.error}
-		<p class="negative_60">{format_request_error(repos_state.list.error, texts)}</p>
-	{:else if repos_state.list.data}
+	{#if repos_state.load.error}
+		<p class="negative_60">{format_request_error(repos_state.load.error, texts)}</p>
+	{:else if repos_state.load.data}
 		<RepoList repos={repos_state.repos} {clone_url_origin} />
 	{/if}
 </div>

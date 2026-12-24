@@ -29,10 +29,10 @@
 			</MenuLink>
 			<button type="button" class="plain" onclick={() => tables_state.fetch()} title="refresh">
 				refresh
-				{#if tables_state.list.loading}<PendingAnimation />{/if}
+				{#if tables_state.load.loading}<PendingAnimation />{/if}
 			</button>
-			{#if tables_state.list.error}
-				<p class="negative_60">{format_request_error(tables_state.list.error, texts)}</p>
+			{#if tables_state.load.error}
+				<p class="negative_60">{format_request_error(tables_state.load.error, texts)}</p>
 			{:else if tables_state.tables.length === 0}
 				<p class="text_50">No tables found.</p>
 			{:else}

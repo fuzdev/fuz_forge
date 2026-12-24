@@ -106,11 +106,11 @@
 		<input type="text" bind:value={token_name} placeholder="token name" />
 		<AccountTokenTemplate
 			bind:template
-			disabled={tokens_state.list.loading || tokens_state.create.loading}
+			disabled={tokens_state.load.loading || tokens_state.create.loading}
 		/>
 		<button
 			type="submit"
-			disabled={tokens_state.list.loading ||
+			disabled={tokens_state.load.loading ||
 				tokens_state.create.loading ||
 				!token_name.trim() ||
 				template_invalid}
@@ -123,10 +123,10 @@
 		<p class="negative_60">{format_request_error(tokens_state.create.error, texts)}</p>
 	{/if}
 
-	{#if tokens_state.list.loading}
+	{#if tokens_state.load.loading}
 		<p class="text_50">loading tokens...</p>
-	{:else if tokens_state.list.error}
-		<p class="negative_60">{format_request_error(tokens_state.list.error, texts)}</p>
+	{:else if tokens_state.load.error}
+		<p class="negative_60">{format_request_error(tokens_state.load.error, texts)}</p>
 	{:else if tokens_state.tokens.length === 0}
 		<p class="text_50">no API tokens</p>
 	{:else}

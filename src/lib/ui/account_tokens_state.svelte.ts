@@ -20,7 +20,7 @@ export interface AccountTokensStateOptions {
 export class AccountTokensState {
 	#api: ThrowingApi<FrontendActionsApi>;
 
-	readonly list = new AsyncSlot<{
+	readonly load = new AsyncSlot<{
 		tokens: Array<ClientApiTokenJson>;
 		templates: Record<string, string>;
 	}>();
@@ -57,7 +57,7 @@ export class AccountTokensState {
 	}
 
 	async fetch(): Promise<void> {
-		const result = await this.list.run(async () => {
+		const result = await this.load.run(async () => {
 			const [tokens_result, policies_result] = await Promise.all([
 				this.#api.account_token_list(),
 				this.#api.fuz_forge_token_policy_find({})
