@@ -16,6 +16,7 @@ mod repo_receive_callback_past_commit;
 mod repo_rpc;
 mod request_reads_census;
 mod schema_description;
+mod schema_ready;
 mod signed_tool_install;
 mod token_surface_census;
 mod upkeep;

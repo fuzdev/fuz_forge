@@ -42,7 +42,7 @@
 //! `fuz_cell::CELL_MIGRATIONS`, `fuz_fact::FACT_MIGRATIONS`, then fuz_forge's
 //! own — handed to `fuz_db::run_migrations`. The fuz_forge namespace owns only
 //! `fuz_forge_api_token_policy`; the cell substrate
-//! (`cell`/`cell_grant`/`cell_field`/`cell_member`) belongs to
+//! (`cell`/`cell_grant`/`cell_field`/`cell_item`) belongs to
 //! `fuz_cell` and the fact substrate (`fact`/`fact_ref`/`memo`/`fact_holder`) to
 //! `fuz_fact`.
 
@@ -93,7 +93,7 @@ pub const FUZ_FORGE_BROWSABLE_TABLES: &[&str] = &[
     "cell",
     "cell_grant",
     "cell_field",
-    "cell_member",
+    "cell_item",
     // fact substrate
     "fact",
     "fact_ref",

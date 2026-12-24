@@ -10,7 +10,7 @@ table bootstrap_lock kind=r persistence=p row_security=f force_row_security=f op
 table cell kind=r persistence=p row_security=f force_row_security=f options= replica_identity=d parents= partition_key= bound=
 table cell_field kind=r persistence=p row_security=f force_row_security=f options= replica_identity=d parents= partition_key= bound=
 table cell_grant kind=r persistence=p row_security=f force_row_security=f options= replica_identity=d parents= partition_key= bound=
-table cell_member kind=r persistence=p row_security=f force_row_security=f options= replica_identity=d parents= partition_key= bound=
+table cell_item kind=r persistence=p row_security=f force_row_security=f options= replica_identity=d parents= partition_key= bound=
 table fact kind=r persistence=p row_security=f force_row_security=f options= replica_identity=d parents= partition_key= bound=
 table fact_holder kind=r persistence=p row_security=f force_row_security=f options= replica_identity=d parents= partition_key= bound=
 table fact_ref kind=r persistence=p row_security=f force_row_security=f options= replica_identity=d parents= partition_key= bound=
@@ -95,10 +95,10 @@ column cell_grant.id type=uuid not_null=t default=gen_random_uuid() collation= i
 column cell_grant.level type=text not_null=t default= collation=default identity= generated=
 column cell_grant.role type=text not_null=f default= collation=default identity= generated=
 column cell_grant.scope_id type=uuid not_null=f default= collation= identity= generated=
-column cell_member.created_at type=timestamp with time zone not_null=t default=now() collation= identity= generated=
-column cell_member.list_id type=uuid not_null=t default= collation= identity= generated=
-column cell_member.member_id type=uuid not_null=t default= collation= identity= generated=
-column cell_member.position type=text not_null=t default= collation=C identity= generated=
+column cell_item.created_at type=timestamp with time zone not_null=t default=now() collation= identity= generated=
+column cell_item.item_id type=uuid not_null=t default= collation= identity= generated=
+column cell_item.list_id type=uuid not_null=t default= collation= identity= generated=
+column cell_item.position type=text not_null=t default= collation=C identity= generated=
 column fact.bytes type=bytea not_null=f default= collation= identity= generated=
 column fact.content_type type=text not_null=f default= collation=default identity= generated=
 column fact.created_at type=timestamp with time zone not_null=t default=now() collation= identity= generated=
@@ -188,9 +188,9 @@ constraint cell_grant.cell_grant_cell_id_fkey type=f validated=t deferrable=f de
 constraint cell_grant.cell_grant_check type=c validated=t deferrable=f deferred=f CHECK ((((actor_id IS NOT NULL) AND (role IS NULL) AND (scope_id IS NULL)) OR ((actor_id IS NULL) AND (role IS NOT NULL))))
 constraint cell_grant.cell_grant_level_check type=c validated=t deferrable=f deferred=f CHECK ((level = ANY (ARRAY['viewer'::text, 'editor'::text])))
 constraint cell_grant.cell_grant_pkey type=p validated=t deferrable=f deferred=f PRIMARY KEY (id)
-constraint cell_member.cell_member_list_id_fkey type=f validated=t deferrable=f deferred=f FOREIGN KEY (list_id) REFERENCES cell(id) ON DELETE CASCADE
-constraint cell_member.cell_member_member_id_fkey type=f validated=t deferrable=f deferred=f FOREIGN KEY (member_id) REFERENCES cell(id) ON DELETE CASCADE
-constraint cell_member.cell_member_pkey type=p validated=t deferrable=f deferred=f PRIMARY KEY (list_id, "position")
+constraint cell_item.cell_item_item_id_fkey type=f validated=t deferrable=f deferred=f FOREIGN KEY (item_id) REFERENCES cell(id) ON DELETE CASCADE
+constraint cell_item.cell_item_list_id_fkey type=f validated=t deferrable=f deferred=f FOREIGN KEY (list_id) REFERENCES cell(id) ON DELETE CASCADE
+constraint cell_item.cell_item_pkey type=p validated=t deferrable=f deferred=f PRIMARY KEY (list_id, "position")
 constraint fact.fact_pkey type=p validated=t deferrable=f deferred=f PRIMARY KEY (hash)
 constraint fact.fact_storage_present type=c validated=t deferrable=f deferred=f CHECK (((bytes IS NOT NULL) OR (external_url IS NOT NULL)))
 constraint fact_holder.fact_holder_actor_id_fkey type=f validated=t deferrable=f deferred=f FOREIGN KEY (actor_id) REFERENCES actor(id) ON DELETE CASCADE
@@ -261,10 +261,10 @@ not_null cell_grant.cell_id validated=t inherit=t
 not_null cell_grant.created_at validated=t inherit=t
 not_null cell_grant.id validated=t inherit=t
 not_null cell_grant.level validated=t inherit=t
-not_null cell_member.created_at validated=t inherit=t
-not_null cell_member.list_id validated=t inherit=t
-not_null cell_member.member_id validated=t inherit=t
-not_null cell_member.position validated=t inherit=t
+not_null cell_item.created_at validated=t inherit=t
+not_null cell_item.item_id validated=t inherit=t
+not_null cell_item.list_id validated=t inherit=t
+not_null cell_item.position validated=t inherit=t
 not_null fact.created_at validated=t inherit=t
 not_null fact.hash validated=t inherit=t
 not_null fact.size validated=t inherit=t
@@ -337,8 +337,8 @@ index cell_grant.idx_cell_grant_cell valid=t ready=t CREATE INDEX idx_cell_grant
 index cell_grant.idx_cell_grant_role_scope valid=t ready=t CREATE INDEX idx_cell_grant_role_scope ON public.cell_grant USING btree (role, scope_id) WHERE (role IS NOT NULL)
 index cell_grant.idx_cell_grant_unique_actor valid=t ready=t CREATE UNIQUE INDEX idx_cell_grant_unique_actor ON public.cell_grant USING btree (cell_id, actor_id) WHERE (actor_id IS NOT NULL)
 index cell_grant.idx_cell_grant_unique_role_scope valid=t ready=t CREATE UNIQUE INDEX idx_cell_grant_unique_role_scope ON public.cell_grant USING btree (cell_id, role, scope_id) NULLS NOT DISTINCT WHERE (role IS NOT NULL)
-index cell_member.cell_member_pkey valid=t ready=t CREATE UNIQUE INDEX cell_member_pkey ON public.cell_member USING btree (list_id, "position")
-index cell_member.idx_cell_member_member valid=t ready=t CREATE INDEX idx_cell_member_member ON public.cell_member USING btree (member_id)
+index cell_item.cell_item_pkey valid=t ready=t CREATE UNIQUE INDEX cell_item_pkey ON public.cell_item USING btree (list_id, "position")
+index cell_item.idx_cell_item_item valid=t ready=t CREATE INDEX idx_cell_item_item ON public.cell_item USING btree (item_id)
 index fact.fact_pkey valid=t ready=t CREATE UNIQUE INDEX fact_pkey ON public.fact USING btree (hash)
 index fact_holder.fact_holder_pkey valid=t ready=t CREATE UNIQUE INDEX fact_holder_pkey ON public.fact_holder USING btree (actor_id, hash)
 index fact_holder.idx_fact_holder_hash valid=t ready=t CREATE INDEX idx_fact_holder_hash ON public.fact_holder USING btree (hash)
