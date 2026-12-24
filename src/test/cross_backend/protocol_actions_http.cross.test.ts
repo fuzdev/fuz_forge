@@ -288,7 +288,7 @@ describe('GET /api/rpc transport contract (cross-process, both backends)', () =>
 		// the `{}` its GET path maps `null` to.
 		const fixture = await setup_test();
 		for (const params of ['null', '{}', undefined]) {
-			const res = await get_rpc(fixture, { method: 'account_session_list', params });
+			const res = await get_rpc(fixture, { method: 'account_session_find', params });
 			assert.isUndefined(
 				res.body.error,
 				`?params=${params ?? '<absent>'} on a void method must be the call, got ${JSON.stringify(res.body)}`
@@ -299,16 +299,16 @@ describe('GET /api/rpc transport contract (cross-process, both backends)', () =>
 
 	test('a non-void method reads ?params=null as the empty object', async () => {
 		// The other half of the same mapping: TS's `raw_params ?? {}` makes
-		// `null` and absent identical for every non-void input, so `cell_list`
+		// `null` and absent identical for every non-void input, so `cell_find`
 		// — all-optional, `with_default_fn` — must answer the unfiltered page to
 		// both. A mapping that refused `null` outright would close the void
 		// gap by breaking this one.
 		const fixture = await setup_test();
 		for (const params of ['null', undefined]) {
-			const res = await get_rpc(fixture, { method: 'cell_list', params });
+			const res = await get_rpc(fixture, { method: 'cell_find', params });
 			assert.isUndefined(
 				res.body.error,
-				`cell_list ?params=${params ?? '<absent>'} must reach the query, got ${JSON.stringify(res.body)}`
+				`cell_find ?params=${params ?? '<absent>'} must reach the query, got ${JSON.stringify(res.body)}`
 			);
 			assert.strictEqual(res.status, 200, `?params=${params ?? '<absent>'} must answer HTTP 200`);
 		}
@@ -329,7 +329,7 @@ describe('GET /api/rpc transport contract (cross-process, both backends)', () =>
 		const { status, body } = await post_rpc_session(fixture, {
 			jsonrpc: JSONRPC_VERSION,
 			id: 'test',
-			method: 'account_session_list'
+			method: 'account_session_find'
 		});
 		assert.strictEqual(status, 200, 'the caller session must survive the refused GET');
 		assert.isArray(
@@ -347,10 +347,10 @@ describe('GET /api/rpc transport contract (cross-process, both backends)', () =>
 		const fixture = await setup_test();
 		const cases: Array<[string, string]> = [
 			['id=1', 'missing method query parameter'],
-			['method=account_session_list', 'missing id query parameter'],
+			['method=account_session_find', 'missing id query parameter'],
 			// An empty value is the absent key on both backends.
 			['method=&id=1', 'missing method query parameter'],
-			['method=account_session_list&id=', 'missing id query parameter']
+			['method=account_session_find&id=', 'missing id query parameter']
 		];
 		for (const [query, reason] of cases) {
 			const response = await fixture.transport(`${SPINE_RPC_PATH}?${query}`, {

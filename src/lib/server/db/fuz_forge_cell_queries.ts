@@ -12,7 +12,7 @@ import { cell_row_projection, type CellRow } from '@fuzdev/fuz_app/db/cell_queri
  * visibility check and no page cap.
  *
  * A repo or a stored file is addressed by its path, so a pathless cell of either kind is
- * no entry. The spine's `query_cell_list_by_kind` would return it. The Rust twin has one
+ * no entry. The spine's `query_cell_find_by_kind` would return it. The Rust twin has one
  * SQL site per caller: the repo list (`handlers/repo_read.rs`) and the file-store list
  * (`files/handlers.rs`).
  */

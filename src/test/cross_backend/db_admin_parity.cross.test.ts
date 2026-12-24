@@ -52,7 +52,7 @@ const EXPECTED_TABLES = [
 	'cell',
 	'cell_field',
 	'cell_grant',
-	'cell_member',
+	'cell_item',
 	'fact',
 	'fact_holder',
 	'fact_ref',

@@ -31,7 +31,7 @@
  *     its ceiling, `seed_from`'s ceiling as a clone failure (below)
  *   - the spine's hand-decoded numeric bounds
  *     (`role_grant_offer_history.limit` / `.offset`,
- *     `audit_log_list.since_seq`) → `-32602` rather than a clamped or
+ *     `audit_log_find.since_seq`) → `-32602` rather than a clamped or
  *     unbounded page, with the inclusive edges reaching the query
  *
  * A rejection is worth only what its accepting neighbor proves: without one, a
@@ -405,10 +405,10 @@ describe('spine hand-decoded input bounds (cross-process, both backends)', () =>
 			// out-of-range page is refused rather than clamped into one.
 			['role_grant_offer_history', { limit: 9999 }],
 			['role_grant_offer_history', { offset: -1 }],
-			// `audit_log_list.since_seq` is an integer with a floor of 0, so a
+			// `audit_log_find.since_seq` is an integer with a floor of 0, so a
 			// negative cursor is `-32602` where an unbounded read hands the
 			// query a predicate every row satisfies — a full page.
-			['audit_log_list', { since_seq: -1 }]
+			['audit_log_find', { since_seq: -1 }]
 		];
 		for (const [method, params] of cases) {
 			const label = `${method} ${JSON.stringify(params)}`;
@@ -432,7 +432,7 @@ describe('spine hand-decoded input bounds (cross-process, both backends)', () =>
 		for (const [method, params] of [
 			['role_grant_offer_history', { limit: 1, offset: 0 }],
 			['role_grant_offer_history', { limit: 500 }],
-			['audit_log_list', { since_seq: 0 }]
+			['audit_log_find', { since_seq: 0 }]
 		] as Array<[string, Record<string, unknown>]>) {
 			const res = await rpc_call({
 				app: fixture.transport,

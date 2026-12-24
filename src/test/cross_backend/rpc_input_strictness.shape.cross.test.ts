@@ -11,7 +11,7 @@
  * `rpc_input_strictness.bounds.cross.test.ts`; the envelope's own `params`
  * contract and the `GET /api/rpc` transport contract are in
  * `protocol_actions_http.cross.test.ts`; and the serde-typed spine UUID
- * *fields* (`cell_get.id`, `cell_list.ids[]`) sit with the forge's own id
+ * *fields* (`cell_get.id`, `cell_find.ids[]`) sit with the forge's own id
  * grammar in `repo_id_grammar.cross.test.ts`.
  *
  * Every forge action input is a strict `object` (`src/lib/action_specs.ts`),
@@ -55,7 +55,7 @@
  *   - a `null` on a spine optional key — the same `optional`-refuses-null
  *     divergence the forge's own inputs carry, closed for both by
  *     `fuz_http::parse_strict_params`
- *   - a **`void`-input** method (`account_session_list`) refusing a
+ *   - a **`void`-input** method (`account_session_find`) refusing a
  *     declared key, while an absent `params` and a `{}` are both the call
  *   - `peer/ping` refusing an **undeclared `acting` key**: the dispatcher's
  *     `acting` gate judges the value, so only the input's own strictness
@@ -64,14 +64,14 @@
  *     refuses an `acting` it doesn't declare, and a `null` is admitted on a key
  *     whose twin is `optional(nullable(...))` and refused on the one mounted
  *     key whose twin is `optional(...)`
- *   - the spine's three **`acting`-only admin reads** (`admin_session_list` and
+ *   - the spine's three **`acting`-only admin reads** (`admin_session_find` and
  *     its two siblings) — a strict `{acting}` `object` under `with_default_fn` on the twin,
  *     so an unknown key and a `null` selector are `-32602` while `{}` and an
  *     absent `params` are the call
  *   - the one **flat-REST** row, `POST /api/account/password` with an unknown
  *     body key → `400 invalid_request_body`: the same strict-object contract
  *     one transport over, mirroring fuz_app's own signup row
- *   - the spine's **fact-hash grammar** on `cell_list.ref` (`FactHashSchema`,
+ *   - the spine's **fact-hash grammar** on `cell_find.ref` (`FactHashSchema`,
  *     `^blake3:[0-9a-f]{64}$`) → `-32602`, with a grammar-valid address
  *     reaching the query as an empty page. A read, so the divergence is
  *     quieter than the mutations above — an ungated backend runs the filter
@@ -564,7 +564,7 @@ describe('spine branded wire grammars (cross-process, both backends)', () => {
 		assert.deepStrictEqual(control.result, { ok: true, revoked: false });
 	});
 
-	test('cell_list ref takes only the FactHashSchema grammar', async () => {
+	test('cell_find ref takes only the FactHashSchema grammar', async () => {
 		const fixture = await setup_test();
 		const refused = [
 			'', // empty
@@ -580,7 +580,7 @@ describe('spine branded wire grammars (cross-process, both backends)', () => {
 			const res = await rpc_call({
 				app: fixture.transport,
 				path: SPINE_RPC_PATH,
-				method: 'cell_list',
+				method: 'cell_find',
 				params: { ref },
 				headers: fixture.create_session_headers()
 			});
@@ -598,12 +598,12 @@ describe('spine branded wire grammars (cross-process, both backends)', () => {
 		const control = await rpc_call({
 			app: fixture.transport,
 			path: SPINE_RPC_PATH,
-			method: 'cell_list',
+			method: 'cell_find',
 			params: { ref: ABSENT_FACT_HASH },
 			headers: fixture.create_session_headers()
 		});
 		assert.ok(control.ok, `a grammar-valid ref must reach the query: ${JSON.stringify(control)}`);
-		assert.deepStrictEqual(control.result, { items: [], next_cursor: null });
+		assert.deepStrictEqual(control.result, { rows: [], next_cursor: null });
 	});
 });
 
@@ -631,15 +631,15 @@ describe('spine input strictness (cross-process, both backends)', () => {
 			const res = await rpc_call({
 				app: fixture.transport,
 				path: SPINE_RPC_PATH,
-				method: 'cell_list',
+				method: 'cell_find',
 				params,
 				headers: fixture.create_session_headers()
 			});
-			assert.isFalse(res.ok, `cell_list ${JSON.stringify(params)} must be refused`);
+			assert.isFalse(res.ok, `cell_find ${JSON.stringify(params)} must be refused`);
 			assert.strictEqual(
 				res.error.code,
 				INVALID_PARAMS,
-				`cell_list ${JSON.stringify(params)} must be invalid params, got ${res.error.code} (${res.error.message})`
+				`cell_find ${JSON.stringify(params)} must be invalid params, got ${res.error.code} (${res.error.message})`
 			);
 		}
 
@@ -647,7 +647,7 @@ describe('spine input strictness (cross-process, both backends)', () => {
 		const control = await rpc_call({
 			app: fixture.transport,
 			path: SPINE_RPC_PATH,
-			method: 'cell_list',
+			method: 'cell_find',
 			params: {},
 			headers: fixture.create_session_headers()
 		});
@@ -655,7 +655,7 @@ describe('spine input strictness (cross-process, both backends)', () => {
 	});
 
 	test('a void-input method reads absent and {} params as the call and refuses a declared key', async () => {
-		// `account_session_list`'s input is `void`. An absent `params` and
+		// `account_session_find`'s input is `void`. An absent `params` and
 		// a `{}` both carry no parameters — JSON-RPC 2.0 lets `params` be
 		// omitted, and fuz_app's socket client sends `{}` for a parameterless
 		// request — so both spines read either as the no-arg call. Rust's
@@ -667,7 +667,7 @@ describe('spine input strictness (cross-process, both backends)', () => {
 		const refused = await post_rpc_session(fixture, {
 			jsonrpc: JSONRPC_VERSION,
 			id: 'test',
-			method: 'account_session_list',
+			method: 'account_session_find',
 			params: { nope: 1 }
 		});
 		assert.isUndefined(
@@ -686,7 +686,7 @@ describe('spine input strictness (cross-process, both backends)', () => {
 			const { status, body } = await post_rpc_session(fixture, {
 				jsonrpc: JSONRPC_VERSION,
 				id: 'test',
-				method: 'account_session_list',
+				method: 'account_session_find',
 				...(params && { params })
 			});
 			assert.isUndefined(
@@ -794,14 +794,14 @@ describe('spine hand-decoded input strictness (cross-process, both backends)', (
 	});
 
 	test('a null on a hand-decoded key the twin declares nullable is admitted', async () => {
-		// `audit_log_list.since_seq` is `optional(nullable(...))`, so a `null`
+		// `audit_log_find.since_seq` is `optional(nullable(...))`, so a `null`
 		// reads as no filter — the accepting half of the case below, which a
 		// backend refusing every `null` would fail.
 		const fixture = await setup_test();
 		const res = await rpc_call({
 			app: fixture.transport,
 			path: SPINE_RPC_PATH,
-			method: 'audit_log_list',
+			method: 'audit_log_find',
 			params: { since_seq: null },
 			headers: fixture.create_session_headers()
 		});
@@ -847,7 +847,7 @@ describe('spine hand-decoded input strictness (cross-process, both backends)', (
 });
 
 describe('spine admin list inputs (cross-process, both backends)', () => {
-	// `admin_session_list` is `with_default_fn(object({acting, limit, cursor}),
+	// `admin_session_find` is `with_default_fn(object({acting, limit, cursor}),
 	// () => ({}))` on the twin, a keyset page whose every key is optional. The
 	// Rust handler checks its keys itself, so an unknown key and a null `acting`
 	// must still be refused, and `{}` or an absent params must read the first page.
@@ -858,15 +858,15 @@ describe('spine admin list inputs (cross-process, both backends)', () => {
 			const res = await rpc_call({
 				app: fixture.transport,
 				path: SPINE_RPC_PATH,
-				method: 'admin_session_list',
+				method: 'admin_session_find',
 				params,
 				headers: fixture.create_session_headers()
 			});
-			assert.isFalse(res.ok, `admin_session_list ${JSON.stringify(params)} must be refused`);
+			assert.isFalse(res.ok, `admin_session_find ${JSON.stringify(params)} must be refused`);
 			assert.strictEqual(
 				res.error.code,
 				INVALID_PARAMS,
-				`admin_session_list ${JSON.stringify(params)} must be invalid params, got ${res.error.code} (${res.error.message})`
+				`admin_session_find ${JSON.stringify(params)} must be invalid params, got ${res.error.code} (${res.error.message})`
 			);
 		}
 	});
@@ -877,7 +877,7 @@ describe('spine admin list inputs (cross-process, both backends)', () => {
 		const empty = await post_rpc_session(fixture, {
 			jsonrpc: JSONRPC_VERSION,
 			id: 'test',
-			method: 'admin_session_list',
+			method: 'admin_session_find',
 			params: {}
 		});
 		assert.isUndefined(
@@ -889,7 +889,7 @@ describe('spine admin list inputs (cross-process, both backends)', () => {
 		const absent = await post_rpc_session(fixture, {
 			jsonrpc: JSONRPC_VERSION,
 			id: 'test',
-			method: 'admin_session_list'
+			method: 'admin_session_find'
 		});
 		assert.isUndefined(
 			absent.body.error,

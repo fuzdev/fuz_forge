@@ -23,7 +23,7 @@ import { FUZ_FORGE_API_TOKEN_POLICY_SCHEMA } from './fuz_forge_api_token_policy_
 export const fuz_forge_domain_truncate_tables = [
 	// cells
 	'cell_field',
-	'cell_member',
+	'cell_item',
 	'cell_grant',
 	'cell',
 	// facts

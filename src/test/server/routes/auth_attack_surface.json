@@ -52,7 +52,7 @@
 			"level": "info",
 			"category": "schema",
 			"message": "Part of the schema has no JSON Schema form and is left out or written as {} there: cannot express `check` at #/properties/accounts/items/properties/account/properties/email/anyOf/0: it holds a function",
-			"source": "/api/rpc admin_account_list output"
+			"source": "/api/rpc admin_account_find output"
 		},
 		{
 			"level": "info",
@@ -69,8 +69,8 @@
 		{
 			"level": "info",
 			"category": "schema",
-			"message": "Part of the schema has no JSON Schema form and is left out or written as {} there: cannot express `check` at #/properties/items/items/properties/email/anyOf/0: it holds a function",
-			"source": "/api/rpc invite_list output"
+			"message": "Part of the schema has no JSON Schema form and is left out or written as {} there: cannot express `check` at #/properties/rows/items/properties/email/anyOf/0: it holds a function",
+			"source": "/api/rpc invite_find output"
 		},
 		{
 			"level": "info",
@@ -124,7 +124,7 @@
 			"level": "info",
 			"category": "schema",
 			"message": "Part of the schema has no JSON Schema form and is left out or written as {} there: cannot express `check` at #/properties/accounts/items/properties/account/properties/email/anyOf/0: it holds a function",
-			"source": "/api/ws admin_account_list output"
+			"source": "/api/ws admin_account_find output"
 		},
 		{
 			"level": "info",
@@ -141,8 +141,8 @@
 		{
 			"level": "info",
 			"category": "schema",
-			"message": "Part of the schema has no JSON Schema form and is left out or written as {} there: cannot express `check` at #/properties/items/items/properties/email/anyOf/0: it holds a function",
-			"source": "/api/ws invite_list output"
+			"message": "Part of the schema has no JSON Schema form and is left out or written as {} there: cannot express `check` at #/properties/rows/items/properties/email/anyOf/0: it holds a function",
+			"source": "/api/ws invite_find output"
 		},
 		{
 			"level": "info",
@@ -814,6 +814,9 @@
 					],
 					"additionalProperties": {}
 				}
+			},
+			"response_headers": {
+				"Cache-Control": "no-store"
 			}
 		},
 		{
@@ -4741,6 +4744,9 @@
 					],
 					"additionalProperties": {}
 				}
+			},
+			"response_headers": {
+				"Cache-Control": "no-store"
 			}
 		},
 		{
@@ -5057,6 +5063,9 @@
 					],
 					"additionalProperties": {}
 				}
+			},
+			"response_headers": {
+				"Cache-Control": "no-store"
 			}
 		},
 		{
@@ -5498,6 +5507,9 @@
 					],
 					"additionalProperties": {}
 				}
+			},
+			"response_headers": {
+				"Cache-Control": "no-store"
 			}
 		},
 		{
@@ -7835,7 +7847,7 @@
 					"rate_limit_key": "account"
 				},
 				{
-					"name": "admin_account_list",
+					"name": "admin_account_find",
 					"auth": {
 						"account": "required",
 						"actor": "required",
@@ -8389,7 +8401,7 @@
 					"rate_limit_key": "account"
 				},
 				{
-					"name": "admin_session_list",
+					"name": "admin_session_find",
 					"auth": {
 						"account": "required",
 						"actor": "required",
@@ -8440,7 +8452,7 @@
 					"output_schema": {
 						"type": "object",
 						"properties": {
-							"items": {
+							"rows": {
 								"type": "array",
 								"items": {
 									"type": "object",
@@ -8492,7 +8504,7 @@
 							}
 						},
 						"required": [
-							"items",
+							"rows",
 							"next_cursor"
 						],
 						"additionalProperties": false
@@ -8606,7 +8618,7 @@
 					"rate_limit_key": "account"
 				},
 				{
-					"name": "audit_log_list",
+					"name": "audit_log_find",
 					"auth": {
 						"account": "required",
 						"actor": "required",
@@ -9200,7 +9212,7 @@
 					"rate_limit_key": "account"
 				},
 				{
-					"name": "invite_list",
+					"name": "invite_find",
 					"auth": {
 						"account": "required",
 						"actor": "required",
@@ -9251,7 +9263,7 @@
 					"output_schema": {
 						"type": "object",
 						"properties": {
-							"items": {
+							"rows": {
 								"type": "array",
 								"items": {
 									"type": "object",
@@ -9368,7 +9380,7 @@
 							}
 						},
 						"required": [
-							"items",
+							"rows",
 							"next_cursor"
 						],
 						"additionalProperties": false
@@ -10590,7 +10602,7 @@
 					"rate_limit_key": "account"
 				},
 				{
-					"name": "role_grant_offer_list",
+					"name": "role_grant_offer_find",
 					"auth": {
 						"account": "required",
 						"actor": "required"
@@ -11315,7 +11327,7 @@
 					"rate_limit_key": null
 				},
 				{
-					"name": "account_session_list",
+					"name": "account_session_find",
 					"auth": {
 						"account": "required",
 						"actor": "none"
@@ -11596,7 +11608,7 @@
 					"rate_limit_key": "account"
 				},
 				{
-					"name": "account_token_list",
+					"name": "account_token_find",
 					"auth": {
 						"account": "required",
 						"actor": "none"
@@ -11907,7 +11919,7 @@
 										"type": "integer",
 										"minimum": 0,
 										"maximum": 2147483647,
-										"description": "Content version — `0` at birth, `+ 1` on every applied content write (a `data` or `path` update, a field write on the cell, a member write under it); visibility and grant writes leave it."
+										"description": "Content version — `0` at birth, `+ 1` on every applied content write (a `data` or `path` update, a field write on the cell, an item write under it); visibility and grant writes leave it."
 									},
 									"created_by": {
 										"anyOf": [
@@ -12134,7 +12146,7 @@
 										"type": "integer",
 										"minimum": 0,
 										"maximum": 2147483647,
-										"description": "Content version — `0` at birth, `+ 1` on every applied content write (a `data` or `path` update, a field write on the cell, a member write under it); visibility and grant writes leave it."
+										"description": "Content version — `0` at birth, `+ 1` on every applied content write (a `data` or `path` update, a field write on the cell, an item write under it); visibility and grant writes leave it."
 									},
 									"created_by": {
 										"anyOf": [
@@ -12260,7 +12272,7 @@
 							"fields_truncated": {
 								"type": "boolean"
 							},
-							"members": {
+							"items": {
 								"type": "array",
 								"items": {
 									"type": "object",
@@ -12276,7 +12288,7 @@
 											"maxLength": 200,
 											"pattern": "^[0-9A-Za-z]+$"
 										},
-										"member_id": {
+										"item_id": {
 											"type": "string",
 											"format": "uuid",
 											"pattern": "^(?:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|[fF]{8}-[fF]{4}-[fF]{4}-[fF]{4}-[fF]{12})$"
@@ -12290,13 +12302,13 @@
 									"required": [
 										"list_id",
 										"position",
-										"member_id",
+										"item_id",
 										"created_at"
 									],
 									"additionalProperties": false
 								}
 							},
-							"members_truncated": {
+							"items_truncated": {
 								"type": "boolean"
 							},
 							"can_edit": {
@@ -12310,15 +12322,15 @@
 							"cell",
 							"fields",
 							"fields_truncated",
-							"members",
-							"members_truncated",
+							"items",
+							"items_truncated",
 							"can_edit",
 							"can_grant"
 						],
 						"additionalProperties": false
 					},
 					"side_effects": false,
-					"description": "Fetch a cell by id or path. Per-row view check; unauthed callers get only `cell.visibility === \"public\"` cells. 404 on miss or unauthorized — no existence leak. Bundled relations are filtered to viewable targets. Per-IP rate-limited as the defense-in-depth complement to `cell_list`: an id-walker that learns ids from a side channel can pivot from the enumeration entry point to per-row reads.",
+					"description": "Fetch a cell by id or path. Per-row view check; unauthed callers get only `cell.visibility === \"public\"` cells. 404 on miss or unauthorized — no existence leak. Bundled relations are filtered to viewable targets. Per-IP rate-limited as the defense-in-depth complement to `cell_find`: an id-walker that learns ids from a side channel can pivot from the enumeration entry point to per-row reads.",
 					"rate_limit_key": "ip"
 				},
 				{
@@ -12480,7 +12492,7 @@
 										"type": "integer",
 										"minimum": 0,
 										"maximum": 2147483647,
-										"description": "Content version — `0` at birth, `+ 1` on every applied content write (a `data` or `path` update, a field write on the cell, a member write under it); visibility and grant writes leave it."
+										"description": "Content version — `0` at birth, `+ 1` on every applied content write (a `data` or `path` update, a field write on the cell, an item write under it); visibility and grant writes leave it."
 									},
 									"created_by": {
 										"anyOf": [
@@ -12628,7 +12640,7 @@
 					"rate_limit_key": "mutation"
 				},
 				{
-					"name": "cell_list",
+					"name": "cell_find",
 					"auth": {
 						"account": "optional",
 						"actor": "optional"
@@ -12738,7 +12750,7 @@
 					"output_schema": {
 						"type": "object",
 						"properties": {
-							"items": {
+							"rows": {
 								"type": "array",
 								"items": {
 									"type": "object",
@@ -12836,7 +12848,7 @@
 											"type": "integer",
 											"minimum": 0,
 											"maximum": 2147483647,
-											"description": "Content version — `0` at birth, `+ 1` on every applied content write (a `data` or `path` update, a field write on the cell, a member write under it); visibility and grant writes leave it."
+											"description": "Content version — `0` at birth, `+ 1` on every applied content write (a `data` or `path` update, a field write on the cell, an item write under it); visibility and grant writes leave it."
 										},
 										"created_by": {
 											"anyOf": [
@@ -13035,7 +13047,7 @@
 							}
 						},
 						"required": [
-							"items",
+							"rows",
 							"next_cursor"
 						],
 						"additionalProperties": false
@@ -13053,7 +13065,7 @@
 					"input_schema": {
 						"type": "object",
 						"properties": {
-							"source_id": {
+							"original_id": {
 								"type": "string",
 								"format": "uuid",
 								"pattern": "^(?:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|[fF]{8}-[fF]{4}-[fF]{4}-[fF]{4}-[fF]{12})$",
@@ -13061,7 +13073,7 @@
 							},
 							"deep": {
 								"type": "boolean",
-								"description": "Recurse into `members[]` (depth=1 — clones direct members only). Default false."
+								"description": "Recurse into `items[]` (depth=1 — clones direct items only). Default false."
 							},
 							"with_data_patch": {
 								"type": "object",
@@ -13084,7 +13096,7 @@
 							}
 						},
 						"required": [
-							"source_id"
+							"original_id"
 						],
 						"additionalProperties": false
 					},
@@ -13187,7 +13199,7 @@
 										"type": "integer",
 										"minimum": 0,
 										"maximum": 2147483647,
-										"description": "Content version — `0` at birth, `+ 1` on every applied content write (a `data` or `path` update, a field write on the cell, a member write under it); visibility and grant writes leave it."
+										"description": "Content version — `0` at birth, `+ 1` on every applied content write (a `data` or `path` update, a field write on the cell, an item write under it); visibility and grant writes leave it."
 									},
 									"created_by": {
 										"anyOf": [
@@ -13527,7 +13539,7 @@
 					"rate_limit_key": "mutation"
 				},
 				{
-					"name": "cell_grant_list",
+					"name": "cell_grant_find",
 					"auth": {
 						"account": "required",
 						"actor": "required"
@@ -13576,7 +13588,7 @@
 					"output_schema": {
 						"type": "object",
 						"properties": {
-							"items": {
+							"rows": {
 								"type": "array",
 								"items": {
 									"type": "object",
@@ -13679,7 +13691,7 @@
 							}
 						},
 						"required": [
-							"items",
+							"rows",
 							"next_cursor"
 						],
 						"additionalProperties": false
@@ -13827,7 +13839,7 @@
 					"rate_limit_key": "mutation"
 				},
 				{
-					"name": "cell_field_list",
+					"name": "cell_field_find",
 					"auth": {
 						"account": "optional",
 						"actor": "optional"
@@ -13855,7 +13867,7 @@
 							},
 							"with_cells": {
 								"type": "boolean",
-								"description": "Also answer `cells`: each distinct far end of the page's edges once, as the caller may see it; `limit` is then at most `cell_list`'s cap. Default false."
+								"description": "Also answer `cells`: each distinct far end of the page's edges once, as the caller may see it; `limit` is then at most `cell_find`'s cap. Default false."
 							},
 							"acting": {
 								"type": "string",
@@ -13884,7 +13896,7 @@
 					"output_schema": {
 						"type": "object",
 						"properties": {
-							"items": {
+							"rows": {
 								"type": "array",
 								"items": {
 									"type": "object",
@@ -14028,7 +14040,7 @@
 											"type": "integer",
 											"minimum": 0,
 											"maximum": 2147483647,
-											"description": "Content version — `0` at birth, `+ 1` on every applied content write (a `data` or `path` update, a field write on the cell, a member write under it); visibility and grant writes leave it."
+											"description": "Content version — `0` at birth, `+ 1` on every applied content write (a `data` or `path` update, a field write on the cell, an item write under it); visibility and grant writes leave it."
 										},
 										"created_by": {
 											"anyOf": [
@@ -14120,7 +14132,7 @@
 							}
 						},
 						"required": [
-							"items",
+							"rows",
 							"next_cursor"
 						],
 						"additionalProperties": false
@@ -14130,7 +14142,7 @@
 					"rate_limit_key": "ip"
 				},
 				{
-					"name": "cell_member_insert",
+					"name": "cell_item_insert",
 					"auth": {
 						"account": "required",
 						"actor": "required"
@@ -14144,11 +14156,11 @@
 								"pattern": "^(?:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|[fF]{8}-[fF]{4}-[fF]{4}-[fF]{4}-[fF]{12})$",
 								"description": "The list to insert into."
 							},
-							"member_id": {
+							"item_id": {
 								"type": "string",
 								"format": "uuid",
 								"pattern": "^(?:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|[fF]{8}-[fF]{4}-[fF]{4}-[fF]{4}-[fF]{12})$",
-								"description": "The cell to insert as a member."
+								"description": "The cell to insert as an item."
 							},
 							"position": {
 								"type": "string",
@@ -14166,7 +14178,7 @@
 						},
 						"required": [
 							"list_id",
-							"member_id",
+							"item_id",
 							"position"
 						],
 						"additionalProperties": false
@@ -14174,7 +14186,7 @@
 					"output_schema": {
 						"type": "object",
 						"properties": {
-							"member": {
+							"item": {
 								"type": "object",
 								"properties": {
 									"list_id": {
@@ -14188,7 +14200,7 @@
 										"maxLength": 200,
 										"pattern": "^[0-9A-Za-z]+$"
 									},
-									"member_id": {
+									"item_id": {
 										"type": "string",
 										"format": "uuid",
 										"pattern": "^(?:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|[fF]{8}-[fF]{4}-[fF]{4}-[fF]{4}-[fF]{12})$"
@@ -14202,23 +14214,23 @@
 								"required": [
 									"list_id",
 									"position",
-									"member_id",
+									"item_id",
 									"created_at"
 								],
 								"additionalProperties": false
 							}
 						},
 						"required": [
-							"member"
+							"item"
 						],
 						"additionalProperties": false
 					},
 					"side_effects": true,
-					"description": "Insert a cell as a member of a list at `position`. The caller must be able to edit the list and view the cell. Returns `cell_member_position_taken` when `(list_id, position)` is taken; the client refreshes its bracket and retries.",
+					"description": "Insert a cell as an item of a list at `position`. The caller must be able to edit the list and view the cell. Returns `cell_item_position_taken` when `(list_id, position)` is taken; the client refreshes its bracket and retries.",
 					"rate_limit_key": "mutation"
 				},
 				{
-					"name": "cell_member_move",
+					"name": "cell_item_move",
 					"auth": {
 						"account": "required",
 						"actor": "required"
@@ -14237,7 +14249,7 @@
 								"minLength": 1,
 								"maxLength": 200,
 								"pattern": "^[0-9A-Za-z]+$",
-								"description": "Current position of the member to move."
+								"description": "Current position of the item to move."
 							},
 							"new_position": {
 								"type": "string",
@@ -14263,7 +14275,7 @@
 					"output_schema": {
 						"type": "object",
 						"properties": {
-							"member": {
+							"item": {
 								"type": "object",
 								"properties": {
 									"list_id": {
@@ -14277,7 +14289,7 @@
 										"maxLength": 200,
 										"pattern": "^[0-9A-Za-z]+$"
 									},
-									"member_id": {
+									"item_id": {
 										"type": "string",
 										"format": "uuid",
 										"pattern": "^(?:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|[fF]{8}-[fF]{4}-[fF]{4}-[fF]{4}-[fF]{12})$"
@@ -14291,23 +14303,23 @@
 								"required": [
 									"list_id",
 									"position",
-									"member_id",
+									"item_id",
 									"created_at"
 								],
 								"additionalProperties": false
 							}
 						},
 						"required": [
-							"member"
+							"item"
 						],
 						"additionalProperties": false
 					},
 					"side_effects": true,
-					"description": "Move a member to a new position in its list. The caller must be able to edit the list. Returns `cell_member_position_taken` when the new position is taken.",
+					"description": "Move an item to a new position in its list. The caller must be able to edit the list. Returns `cell_item_position_taken` when the new position is taken.",
 					"rate_limit_key": "mutation"
 				},
 				{
-					"name": "cell_member_remove",
+					"name": "cell_item_remove",
 					"auth": {
 						"account": "required",
 						"actor": "required"
@@ -14326,7 +14338,7 @@
 								"minLength": 1,
 								"maxLength": 200,
 								"pattern": "^[0-9A-Za-z]+$",
-								"description": "Position of the member to remove."
+								"description": "Position of the item to remove."
 							},
 							"acting": {
 								"type": "string",
@@ -14359,11 +14371,11 @@
 						"additionalProperties": false
 					},
 					"side_effects": true,
-					"description": "Remove the member at `(list_id, position)` from its list; the member cell is untouched. Idempotent: `removed: false` when no row matched. The caller must be able to edit the list.",
+					"description": "Remove the item at `(list_id, position)` from its list; the item cell is untouched. Idempotent: `removed: false` when no row matched. The caller must be able to edit the list.",
 					"rate_limit_key": "mutation"
 				},
 				{
-					"name": "cell_member_list",
+					"name": "cell_item_find",
 					"auth": {
 						"account": "optional",
 						"actor": "optional"
@@ -14375,9 +14387,9 @@
 								"type": "string",
 								"format": "uuid",
 								"pattern": "^(?:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|[fF]{8}-[fF]{4}-[fF]{4}-[fF]{4}-[fF]{12})$",
-								"description": "List the members of this cell."
+								"description": "List the items of this cell."
 							},
-							"member_id": {
+							"item_id": {
 								"type": "string",
 								"format": "uuid",
 								"pattern": "^(?:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|[fF]{8}-[fF]{4}-[fF]{4}-[fF]{4}-[fF]{12})$",
@@ -14391,7 +14403,7 @@
 							},
 							"with_cells": {
 								"type": "boolean",
-								"description": "Also answer `cells`: each distinct far end of the page's edges once, as the caller may see it; `limit` is then at most `cell_list`'s cap. Default false."
+								"description": "Also answer `cells`: each distinct far end of the page's edges once, as the caller may see it; `limit` is then at most `cell_find`'s cap. Default false."
 							},
 							"acting": {
 								"type": "string",
@@ -14403,8 +14415,8 @@
 								"anyOf": [
 									{
 										"type": "string",
-										"maxLength": 269,
-										"pattern": "^v1\\.(member_pa)\\.([0-9A-Za-z]{1,200})$|^v1\\.(member_ca)\\.((?:0|[1-9][0-9]{0,16}|1[0-9]{17}|2[0-4][0-9]{16}|25[0-2][0-9]{15}|253[0-3][0-9]{14}|25340[0-1][0-9]{12}|253402[0-2][0-9]{11}|253402300[0-6][0-9]{8}|2534023007[0-9]{8}))\\.([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\\.([0-9A-Za-z]{1,200})$"
+										"maxLength": 267,
+										"pattern": "^v1\\.(item_pa)\\.([0-9A-Za-z]{1,200})$|^v1\\.(item_ca)\\.((?:0|[1-9][0-9]{0,16}|1[0-9]{17}|2[0-4][0-9]{16}|25[0-2][0-9]{15}|253[0-3][0-9]{14}|25340[0-1][0-9]{12}|253402[0-2][0-9]{11}|253402300[0-6][0-9]{8}|2534023007[0-9]{8}))\\.([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\\.([0-9A-Za-z]{1,200})$"
 									},
 									{
 										"type": "null"
@@ -14420,7 +14432,7 @@
 					"output_schema": {
 						"type": "object",
 						"properties": {
-							"items": {
+							"rows": {
 								"type": "array",
 								"items": {
 									"type": "object",
@@ -14436,7 +14448,7 @@
 											"maxLength": 200,
 											"pattern": "^[0-9A-Za-z]+$"
 										},
-										"member_id": {
+										"item_id": {
 											"type": "string",
 											"format": "uuid",
 											"pattern": "^(?:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|[fF]{8}-[fF]{4}-[fF]{4}-[fF]{4}-[fF]{12})$"
@@ -14450,7 +14462,7 @@
 									"required": [
 										"list_id",
 										"position",
-										"member_id",
+										"item_id",
 										"created_at"
 									],
 									"additionalProperties": false
@@ -14460,8 +14472,8 @@
 								"anyOf": [
 									{
 										"type": "string",
-										"maxLength": 269,
-										"pattern": "^v1\\.(member_pa)\\.([0-9A-Za-z]{1,200})$|^v1\\.(member_ca)\\.((?:0|[1-9][0-9]{0,16}|1[0-9]{17}|2[0-4][0-9]{16}|25[0-2][0-9]{15}|253[0-3][0-9]{14}|25340[0-1][0-9]{12}|253402[0-2][0-9]{11}|253402300[0-6][0-9]{8}|2534023007[0-9]{8}))\\.([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\\.([0-9A-Za-z]{1,200})$"
+										"maxLength": 267,
+										"pattern": "^v1\\.(item_pa)\\.([0-9A-Za-z]{1,200})$|^v1\\.(item_ca)\\.((?:0|[1-9][0-9]{0,16}|1[0-9]{17}|2[0-4][0-9]{16}|25[0-2][0-9]{15}|253[0-3][0-9]{14}|25340[0-1][0-9]{12}|253402[0-2][0-9]{11}|253402300[0-6][0-9]{8}|2534023007[0-9]{8}))\\.([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\\.([0-9A-Za-z]{1,200})$"
 									},
 									{
 										"type": "null"
@@ -14566,7 +14578,7 @@
 											"type": "integer",
 											"minimum": 0,
 											"maximum": 2147483647,
-											"description": "Content version — `0` at birth, `+ 1` on every applied content write (a `data` or `path` update, a field write on the cell, a member write under it); visibility and grant writes leave it."
+											"description": "Content version — `0` at birth, `+ 1` on every applied content write (a `data` or `path` update, a field write on the cell, an item write under it); visibility and grant writes leave it."
 										},
 										"created_by": {
 											"anyOf": [
@@ -14658,17 +14670,17 @@
 							}
 						},
 						"required": [
-							"items",
+							"rows",
 							"next_cursor"
 						],
 						"additionalProperties": false
 					},
 					"side_effects": false,
-					"description": "List a list's members (pass `list_id`) or the lists holding a cell (pass `member_id`), a keyset page (`cursor`, `next_cursor`); `with_cells` adds each far end's cell once. Forward listing filters members to those the caller may view (strict target-visibility). Reverse listing has 2-layer authz: gate on view of the member cell first (404 otherwise), then filter rows by view of each list. Per-IP rate-limited — symmetric with `cell_get` to bound public-surface id-walking.",
+					"description": "List a list's items (pass `list_id`) or the lists holding a cell (pass `item_id`), a keyset page (`cursor`, `next_cursor`); `with_cells` adds each far end's cell once. Forward listing filters items to those the caller may view (strict target-visibility). Reverse listing has 2-layer authz: gate on view of the item cell first (404 otherwise), then filter rows by view of each list. Per-IP rate-limited — symmetric with `cell_get` to bound public-surface id-walking.",
 					"rate_limit_key": "ip"
 				},
 				{
-					"name": "cell_audit_list",
+					"name": "cell_audit_find",
 					"auth": {
 						"account": "required",
 						"actor": "required"
@@ -14772,7 +14784,7 @@
 						"additionalProperties": false
 					},
 					"side_effects": false,
-					"description": "List a page of the audit events referencing the cell on any of `cell_id`, `source_id`, `list_id`, `member_id`, `target_id`, or `new_id` metadata keys, newest first; `seq_before` pages back. Global admin only — the timeline reveals who touched the cell, so everyone else, the owner of the cell included, gets the 404 a missing id gets. An admin gets that 404 for a missing or deleted cell.",
+					"description": "List a page of the audit events referencing the cell on any of `cell_id`, `source_id`, `original_id`, `list_id`, `item_id`, `target_id`, or `new_id` metadata keys, newest first; `seq_before` pages back. Global admin only — the timeline reveals who touched the cell, so everyone else, the owner of the cell included, gets the 404 a missing id gets. An admin gets that 404 for a missing or deleted cell.",
 					"rate_limit_key": "account"
 				},
 				{
@@ -16319,7 +16331,7 @@
 					"rate_limit_key": "account"
 				},
 				{
-					"name": "admin_account_list",
+					"name": "admin_account_find",
 					"kind": "request_response",
 					"auth": {
 						"account": "required",
@@ -16878,7 +16890,7 @@
 					"rate_limit_key": "account"
 				},
 				{
-					"name": "admin_session_list",
+					"name": "admin_session_find",
 					"kind": "request_response",
 					"auth": {
 						"account": "required",
@@ -16930,7 +16942,7 @@
 					"output_schema": {
 						"type": "object",
 						"properties": {
-							"items": {
+							"rows": {
 								"type": "array",
 								"items": {
 									"type": "object",
@@ -16982,7 +16994,7 @@
 							}
 						},
 						"required": [
-							"items",
+							"rows",
 							"next_cursor"
 						],
 						"additionalProperties": false
@@ -17098,7 +17110,7 @@
 					"rate_limit_key": "account"
 				},
 				{
-					"name": "audit_log_list",
+					"name": "audit_log_find",
 					"kind": "request_response",
 					"auth": {
 						"account": "required",
@@ -17695,7 +17707,7 @@
 					"rate_limit_key": "account"
 				},
 				{
-					"name": "invite_list",
+					"name": "invite_find",
 					"kind": "request_response",
 					"auth": {
 						"account": "required",
@@ -17747,7 +17759,7 @@
 					"output_schema": {
 						"type": "object",
 						"properties": {
-							"items": {
+							"rows": {
 								"type": "array",
 								"items": {
 									"type": "object",
@@ -17864,7 +17876,7 @@
 							}
 						},
 						"required": [
-							"items",
+							"rows",
 							"next_cursor"
 						],
 						"additionalProperties": false
@@ -19093,7 +19105,7 @@
 					"rate_limit_key": "account"
 				},
 				{
-					"name": "role_grant_offer_list",
+					"name": "role_grant_offer_find",
 					"kind": "request_response",
 					"auth": {
 						"account": "required",
@@ -19823,7 +19835,7 @@
 					"rate_limit_key": null
 				},
 				{
-					"name": "account_session_list",
+					"name": "account_session_find",
 					"kind": "request_response",
 					"auth": {
 						"account": "required",
@@ -20108,7 +20120,7 @@
 					"rate_limit_key": "account"
 				},
 				{
-					"name": "account_token_list",
+					"name": "account_token_find",
 					"kind": "request_response",
 					"auth": {
 						"account": "required",
@@ -20422,7 +20434,7 @@
 										"type": "integer",
 										"minimum": 0,
 										"maximum": 2147483647,
-										"description": "Content version — `0` at birth, `+ 1` on every applied content write (a `data` or `path` update, a field write on the cell, a member write under it); visibility and grant writes leave it."
+										"description": "Content version — `0` at birth, `+ 1` on every applied content write (a `data` or `path` update, a field write on the cell, an item write under it); visibility and grant writes leave it."
 									},
 									"created_by": {
 										"anyOf": [
@@ -20650,7 +20662,7 @@
 										"type": "integer",
 										"minimum": 0,
 										"maximum": 2147483647,
-										"description": "Content version — `0` at birth, `+ 1` on every applied content write (a `data` or `path` update, a field write on the cell, a member write under it); visibility and grant writes leave it."
+										"description": "Content version — `0` at birth, `+ 1` on every applied content write (a `data` or `path` update, a field write on the cell, an item write under it); visibility and grant writes leave it."
 									},
 									"created_by": {
 										"anyOf": [
@@ -20776,7 +20788,7 @@
 							"fields_truncated": {
 								"type": "boolean"
 							},
-							"members": {
+							"items": {
 								"type": "array",
 								"items": {
 									"type": "object",
@@ -20792,7 +20804,7 @@
 											"maxLength": 200,
 											"pattern": "^[0-9A-Za-z]+$"
 										},
-										"member_id": {
+										"item_id": {
 											"type": "string",
 											"format": "uuid",
 											"pattern": "^(?:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|[fF]{8}-[fF]{4}-[fF]{4}-[fF]{4}-[fF]{12})$"
@@ -20806,13 +20818,13 @@
 									"required": [
 										"list_id",
 										"position",
-										"member_id",
+										"item_id",
 										"created_at"
 									],
 									"additionalProperties": false
 								}
 							},
-							"members_truncated": {
+							"items_truncated": {
 								"type": "boolean"
 							},
 							"can_edit": {
@@ -20826,14 +20838,14 @@
 							"cell",
 							"fields",
 							"fields_truncated",
-							"members",
-							"members_truncated",
+							"items",
+							"items_truncated",
 							"can_edit",
 							"can_grant"
 						],
 						"additionalProperties": false
 					},
-					"description": "Fetch a cell by id or path. Per-row view check; unauthed callers get only `cell.visibility === \"public\"` cells. 404 on miss or unauthorized — no existence leak. Bundled relations are filtered to viewable targets. Per-IP rate-limited as the defense-in-depth complement to `cell_list`: an id-walker that learns ids from a side channel can pivot from the enumeration entry point to per-row reads.",
+					"description": "Fetch a cell by id or path. Per-row view check; unauthed callers get only `cell.visibility === \"public\"` cells. 404 on miss or unauthorized — no existence leak. Bundled relations are filtered to viewable targets. Per-IP rate-limited as the defense-in-depth complement to `cell_find`: an id-walker that learns ids from a side channel can pivot from the enumeration entry point to per-row reads.",
 					"side_effects": false,
 					"rate_limit_key": "ip"
 				},
@@ -20997,7 +21009,7 @@
 										"type": "integer",
 										"minimum": 0,
 										"maximum": 2147483647,
-										"description": "Content version — `0` at birth, `+ 1` on every applied content write (a `data` or `path` update, a field write on the cell, a member write under it); visibility and grant writes leave it."
+										"description": "Content version — `0` at birth, `+ 1` on every applied content write (a `data` or `path` update, a field write on the cell, an item write under it); visibility and grant writes leave it."
 									},
 									"created_by": {
 										"anyOf": [
@@ -21146,7 +21158,7 @@
 					"rate_limit_key": "mutation"
 				},
 				{
-					"name": "cell_list",
+					"name": "cell_find",
 					"kind": "request_response",
 					"auth": {
 						"account": "optional",
@@ -21257,7 +21269,7 @@
 					"output_schema": {
 						"type": "object",
 						"properties": {
-							"items": {
+							"rows": {
 								"type": "array",
 								"items": {
 									"type": "object",
@@ -21355,7 +21367,7 @@
 											"type": "integer",
 											"minimum": 0,
 											"maximum": 2147483647,
-											"description": "Content version — `0` at birth, `+ 1` on every applied content write (a `data` or `path` update, a field write on the cell, a member write under it); visibility and grant writes leave it."
+											"description": "Content version — `0` at birth, `+ 1` on every applied content write (a `data` or `path` update, a field write on the cell, an item write under it); visibility and grant writes leave it."
 										},
 										"created_by": {
 											"anyOf": [
@@ -21554,7 +21566,7 @@
 							}
 						},
 						"required": [
-							"items",
+							"rows",
 							"next_cursor"
 						],
 						"additionalProperties": false
@@ -21573,7 +21585,7 @@
 					"input_schema": {
 						"type": "object",
 						"properties": {
-							"source_id": {
+							"original_id": {
 								"type": "string",
 								"format": "uuid",
 								"pattern": "^(?:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|[fF]{8}-[fF]{4}-[fF]{4}-[fF]{4}-[fF]{12})$",
@@ -21581,7 +21593,7 @@
 							},
 							"deep": {
 								"type": "boolean",
-								"description": "Recurse into `members[]` (depth=1 — clones direct members only). Default false."
+								"description": "Recurse into `items[]` (depth=1 — clones direct items only). Default false."
 							},
 							"with_data_patch": {
 								"type": "object",
@@ -21604,7 +21616,7 @@
 							}
 						},
 						"required": [
-							"source_id"
+							"original_id"
 						],
 						"additionalProperties": false
 					},
@@ -21707,7 +21719,7 @@
 										"type": "integer",
 										"minimum": 0,
 										"maximum": 2147483647,
-										"description": "Content version — `0` at birth, `+ 1` on every applied content write (a `data` or `path` update, a field write on the cell, a member write under it); visibility and grant writes leave it."
+										"description": "Content version — `0` at birth, `+ 1` on every applied content write (a `data` or `path` update, a field write on the cell, an item write under it); visibility and grant writes leave it."
 									},
 									"created_by": {
 										"anyOf": [
@@ -22049,7 +22061,7 @@
 					"rate_limit_key": "mutation"
 				},
 				{
-					"name": "cell_grant_list",
+					"name": "cell_grant_find",
 					"kind": "request_response",
 					"auth": {
 						"account": "required",
@@ -22099,7 +22111,7 @@
 					"output_schema": {
 						"type": "object",
 						"properties": {
-							"items": {
+							"rows": {
 								"type": "array",
 								"items": {
 									"type": "object",
@@ -22202,7 +22214,7 @@
 							}
 						},
 						"required": [
-							"items",
+							"rows",
 							"next_cursor"
 						],
 						"additionalProperties": false
@@ -22352,7 +22364,7 @@
 					"rate_limit_key": "mutation"
 				},
 				{
-					"name": "cell_field_list",
+					"name": "cell_field_find",
 					"kind": "request_response",
 					"auth": {
 						"account": "optional",
@@ -22381,7 +22393,7 @@
 							},
 							"with_cells": {
 								"type": "boolean",
-								"description": "Also answer `cells`: each distinct far end of the page's edges once, as the caller may see it; `limit` is then at most `cell_list`'s cap. Default false."
+								"description": "Also answer `cells`: each distinct far end of the page's edges once, as the caller may see it; `limit` is then at most `cell_find`'s cap. Default false."
 							},
 							"acting": {
 								"type": "string",
@@ -22410,7 +22422,7 @@
 					"output_schema": {
 						"type": "object",
 						"properties": {
-							"items": {
+							"rows": {
 								"type": "array",
 								"items": {
 									"type": "object",
@@ -22554,7 +22566,7 @@
 											"type": "integer",
 											"minimum": 0,
 											"maximum": 2147483647,
-											"description": "Content version — `0` at birth, `+ 1` on every applied content write (a `data` or `path` update, a field write on the cell, a member write under it); visibility and grant writes leave it."
+											"description": "Content version — `0` at birth, `+ 1` on every applied content write (a `data` or `path` update, a field write on the cell, an item write under it); visibility and grant writes leave it."
 										},
 										"created_by": {
 											"anyOf": [
@@ -22646,7 +22658,7 @@
 							}
 						},
 						"required": [
-							"items",
+							"rows",
 							"next_cursor"
 						],
 						"additionalProperties": false
@@ -22656,7 +22668,7 @@
 					"rate_limit_key": "ip"
 				},
 				{
-					"name": "cell_member_insert",
+					"name": "cell_item_insert",
 					"kind": "request_response",
 					"auth": {
 						"account": "required",
@@ -22671,11 +22683,11 @@
 								"pattern": "^(?:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|[fF]{8}-[fF]{4}-[fF]{4}-[fF]{4}-[fF]{12})$",
 								"description": "The list to insert into."
 							},
-							"member_id": {
+							"item_id": {
 								"type": "string",
 								"format": "uuid",
 								"pattern": "^(?:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|[fF]{8}-[fF]{4}-[fF]{4}-[fF]{4}-[fF]{12})$",
-								"description": "The cell to insert as a member."
+								"description": "The cell to insert as an item."
 							},
 							"position": {
 								"type": "string",
@@ -22693,7 +22705,7 @@
 						},
 						"required": [
 							"list_id",
-							"member_id",
+							"item_id",
 							"position"
 						],
 						"additionalProperties": false
@@ -22701,7 +22713,7 @@
 					"output_schema": {
 						"type": "object",
 						"properties": {
-							"member": {
+							"item": {
 								"type": "object",
 								"properties": {
 									"list_id": {
@@ -22715,7 +22727,7 @@
 										"maxLength": 200,
 										"pattern": "^[0-9A-Za-z]+$"
 									},
-									"member_id": {
+									"item_id": {
 										"type": "string",
 										"format": "uuid",
 										"pattern": "^(?:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|[fF]{8}-[fF]{4}-[fF]{4}-[fF]{4}-[fF]{12})$"
@@ -22729,23 +22741,23 @@
 								"required": [
 									"list_id",
 									"position",
-									"member_id",
+									"item_id",
 									"created_at"
 								],
 								"additionalProperties": false
 							}
 						},
 						"required": [
-							"member"
+							"item"
 						],
 						"additionalProperties": false
 					},
-					"description": "Insert a cell as a member of a list at `position`. The caller must be able to edit the list and view the cell. Returns `cell_member_position_taken` when `(list_id, position)` is taken; the client refreshes its bracket and retries.",
+					"description": "Insert a cell as an item of a list at `position`. The caller must be able to edit the list and view the cell. Returns `cell_item_position_taken` when `(list_id, position)` is taken; the client refreshes its bracket and retries.",
 					"side_effects": true,
 					"rate_limit_key": "mutation"
 				},
 				{
-					"name": "cell_member_move",
+					"name": "cell_item_move",
 					"kind": "request_response",
 					"auth": {
 						"account": "required",
@@ -22765,7 +22777,7 @@
 								"minLength": 1,
 								"maxLength": 200,
 								"pattern": "^[0-9A-Za-z]+$",
-								"description": "Current position of the member to move."
+								"description": "Current position of the item to move."
 							},
 							"new_position": {
 								"type": "string",
@@ -22791,7 +22803,7 @@
 					"output_schema": {
 						"type": "object",
 						"properties": {
-							"member": {
+							"item": {
 								"type": "object",
 								"properties": {
 									"list_id": {
@@ -22805,7 +22817,7 @@
 										"maxLength": 200,
 										"pattern": "^[0-9A-Za-z]+$"
 									},
-									"member_id": {
+									"item_id": {
 										"type": "string",
 										"format": "uuid",
 										"pattern": "^(?:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|[fF]{8}-[fF]{4}-[fF]{4}-[fF]{4}-[fF]{12})$"
@@ -22819,23 +22831,23 @@
 								"required": [
 									"list_id",
 									"position",
-									"member_id",
+									"item_id",
 									"created_at"
 								],
 								"additionalProperties": false
 							}
 						},
 						"required": [
-							"member"
+							"item"
 						],
 						"additionalProperties": false
 					},
-					"description": "Move a member to a new position in its list. The caller must be able to edit the list. Returns `cell_member_position_taken` when the new position is taken.",
+					"description": "Move an item to a new position in its list. The caller must be able to edit the list. Returns `cell_item_position_taken` when the new position is taken.",
 					"side_effects": true,
 					"rate_limit_key": "mutation"
 				},
 				{
-					"name": "cell_member_remove",
+					"name": "cell_item_remove",
 					"kind": "request_response",
 					"auth": {
 						"account": "required",
@@ -22855,7 +22867,7 @@
 								"minLength": 1,
 								"maxLength": 200,
 								"pattern": "^[0-9A-Za-z]+$",
-								"description": "Position of the member to remove."
+								"description": "Position of the item to remove."
 							},
 							"acting": {
 								"type": "string",
@@ -22887,12 +22899,12 @@
 						],
 						"additionalProperties": false
 					},
-					"description": "Remove the member at `(list_id, position)` from its list; the member cell is untouched. Idempotent: `removed: false` when no row matched. The caller must be able to edit the list.",
+					"description": "Remove the item at `(list_id, position)` from its list; the item cell is untouched. Idempotent: `removed: false` when no row matched. The caller must be able to edit the list.",
 					"side_effects": true,
 					"rate_limit_key": "mutation"
 				},
 				{
-					"name": "cell_member_list",
+					"name": "cell_item_find",
 					"kind": "request_response",
 					"auth": {
 						"account": "optional",
@@ -22905,9 +22917,9 @@
 								"type": "string",
 								"format": "uuid",
 								"pattern": "^(?:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|[fF]{8}-[fF]{4}-[fF]{4}-[fF]{4}-[fF]{12})$",
-								"description": "List the members of this cell."
+								"description": "List the items of this cell."
 							},
-							"member_id": {
+							"item_id": {
 								"type": "string",
 								"format": "uuid",
 								"pattern": "^(?:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|[fF]{8}-[fF]{4}-[fF]{4}-[fF]{4}-[fF]{12})$",
@@ -22921,7 +22933,7 @@
 							},
 							"with_cells": {
 								"type": "boolean",
-								"description": "Also answer `cells`: each distinct far end of the page's edges once, as the caller may see it; `limit` is then at most `cell_list`'s cap. Default false."
+								"description": "Also answer `cells`: each distinct far end of the page's edges once, as the caller may see it; `limit` is then at most `cell_find`'s cap. Default false."
 							},
 							"acting": {
 								"type": "string",
@@ -22933,8 +22945,8 @@
 								"anyOf": [
 									{
 										"type": "string",
-										"maxLength": 269,
-										"pattern": "^v1\\.(member_pa)\\.([0-9A-Za-z]{1,200})$|^v1\\.(member_ca)\\.((?:0|[1-9][0-9]{0,16}|1[0-9]{17}|2[0-4][0-9]{16}|25[0-2][0-9]{15}|253[0-3][0-9]{14}|25340[0-1][0-9]{12}|253402[0-2][0-9]{11}|253402300[0-6][0-9]{8}|2534023007[0-9]{8}))\\.([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\\.([0-9A-Za-z]{1,200})$"
+										"maxLength": 267,
+										"pattern": "^v1\\.(item_pa)\\.([0-9A-Za-z]{1,200})$|^v1\\.(item_ca)\\.((?:0|[1-9][0-9]{0,16}|1[0-9]{17}|2[0-4][0-9]{16}|25[0-2][0-9]{15}|253[0-3][0-9]{14}|25340[0-1][0-9]{12}|253402[0-2][0-9]{11}|253402300[0-6][0-9]{8}|2534023007[0-9]{8}))\\.([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\\.([0-9A-Za-z]{1,200})$"
 									},
 									{
 										"type": "null"
@@ -22950,7 +22962,7 @@
 					"output_schema": {
 						"type": "object",
 						"properties": {
-							"items": {
+							"rows": {
 								"type": "array",
 								"items": {
 									"type": "object",
@@ -22966,7 +22978,7 @@
 											"maxLength": 200,
 											"pattern": "^[0-9A-Za-z]+$"
 										},
-										"member_id": {
+										"item_id": {
 											"type": "string",
 											"format": "uuid",
 											"pattern": "^(?:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|[fF]{8}-[fF]{4}-[fF]{4}-[fF]{4}-[fF]{12})$"
@@ -22980,7 +22992,7 @@
 									"required": [
 										"list_id",
 										"position",
-										"member_id",
+										"item_id",
 										"created_at"
 									],
 									"additionalProperties": false
@@ -22990,8 +23002,8 @@
 								"anyOf": [
 									{
 										"type": "string",
-										"maxLength": 269,
-										"pattern": "^v1\\.(member_pa)\\.([0-9A-Za-z]{1,200})$|^v1\\.(member_ca)\\.((?:0|[1-9][0-9]{0,16}|1[0-9]{17}|2[0-4][0-9]{16}|25[0-2][0-9]{15}|253[0-3][0-9]{14}|25340[0-1][0-9]{12}|253402[0-2][0-9]{11}|253402300[0-6][0-9]{8}|2534023007[0-9]{8}))\\.([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\\.([0-9A-Za-z]{1,200})$"
+										"maxLength": 267,
+										"pattern": "^v1\\.(item_pa)\\.([0-9A-Za-z]{1,200})$|^v1\\.(item_ca)\\.((?:0|[1-9][0-9]{0,16}|1[0-9]{17}|2[0-4][0-9]{16}|25[0-2][0-9]{15}|253[0-3][0-9]{14}|25340[0-1][0-9]{12}|253402[0-2][0-9]{11}|253402300[0-6][0-9]{8}|2534023007[0-9]{8}))\\.([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\\.([0-9A-Za-z]{1,200})$"
 									},
 									{
 										"type": "null"
@@ -23096,7 +23108,7 @@
 											"type": "integer",
 											"minimum": 0,
 											"maximum": 2147483647,
-											"description": "Content version — `0` at birth, `+ 1` on every applied content write (a `data` or `path` update, a field write on the cell, a member write under it); visibility and grant writes leave it."
+											"description": "Content version — `0` at birth, `+ 1` on every applied content write (a `data` or `path` update, a field write on the cell, an item write under it); visibility and grant writes leave it."
 										},
 										"created_by": {
 											"anyOf": [
@@ -23188,17 +23200,17 @@
 							}
 						},
 						"required": [
-							"items",
+							"rows",
 							"next_cursor"
 						],
 						"additionalProperties": false
 					},
-					"description": "List a list's members (pass `list_id`) or the lists holding a cell (pass `member_id`), a keyset page (`cursor`, `next_cursor`); `with_cells` adds each far end's cell once. Forward listing filters members to those the caller may view (strict target-visibility). Reverse listing has 2-layer authz: gate on view of the member cell first (404 otherwise), then filter rows by view of each list. Per-IP rate-limited — symmetric with `cell_get` to bound public-surface id-walking.",
+					"description": "List a list's items (pass `list_id`) or the lists holding a cell (pass `item_id`), a keyset page (`cursor`, `next_cursor`); `with_cells` adds each far end's cell once. Forward listing filters items to those the caller may view (strict target-visibility). Reverse listing has 2-layer authz: gate on view of the item cell first (404 otherwise), then filter rows by view of each list. Per-IP rate-limited — symmetric with `cell_get` to bound public-surface id-walking.",
 					"side_effects": false,
 					"rate_limit_key": "ip"
 				},
 				{
-					"name": "cell_audit_list",
+					"name": "cell_audit_find",
 					"kind": "request_response",
 					"auth": {
 						"account": "required",
@@ -23302,7 +23314,7 @@
 						],
 						"additionalProperties": false
 					},
-					"description": "List a page of the audit events referencing the cell on any of `cell_id`, `source_id`, `list_id`, `member_id`, `target_id`, or `new_id` metadata keys, newest first; `seq_before` pages back. Global admin only — the timeline reveals who touched the cell, so everyone else, the owner of the cell included, gets the 404 a missing id gets. An admin gets that 404 for a missing or deleted cell.",
+					"description": "List a page of the audit events referencing the cell on any of `cell_id`, `source_id`, `original_id`, `list_id`, `item_id`, `target_id`, or `new_id` metadata keys, newest first; `seq_before` pages back. Global admin only — the timeline reveals who touched the cell, so everyone else, the owner of the cell included, gets the 404 a missing id gets. An admin gets that 404 for a missing or deleted cell.",
 					"side_effects": false,
 					"rate_limit_key": "account"
 				},

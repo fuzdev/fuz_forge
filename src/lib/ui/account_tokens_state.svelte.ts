@@ -59,7 +59,7 @@ export class AccountTokensState {
 	async fetch(): Promise<void> {
 		const result = await this.load.run(async () => {
 			const [tokens_result, policies_result] = await Promise.all([
-				this.#api.account_token_list(),
+				this.#api.account_token_find(),
 				this.#api.fuz_forge_token_policy_find({})
 			]);
 			const templates: Record<string, string> = {};

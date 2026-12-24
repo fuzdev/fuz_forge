@@ -147,7 +147,7 @@ cannot mint a repo-shaped cell carrying a digest of its own choosing.
 
 The repo RPCs never return `hook_secret_hash` either — their DTOs have no such
 field. That is a shape decision, not access control: whoever may read the cell
-can read it through `cell_get` / `cell_list` — its owning actor, any holder of a
+can read it through `cell_get` / `cell_find` — its owning actor, any holder of a
 cell grant on it, admins, and anyone if the cell's visibility is `public`.
 `fuz_forge_repo_rotate_secret` (session-only, `admin`) replaces a leaked secret.
 

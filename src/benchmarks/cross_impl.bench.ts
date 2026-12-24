@@ -6,7 +6,7 @@
  * (`@fuzdev/fuz_app/testing/cross_backend/bench`).
  *
  * fuz_app's own `cross_impl.bench` measures the shared spine surface
- * (`account_verify`, `account_session_list`, `audit_log_list`) via the
+ * (`account_verify`, `account_session_find`, `audit_log_find`) via the
  * domain-free `testing_spine_stub`. This bench is the missing **real-app**
  * measurement: it seeds a repo + a file-store artifact on each backend, then
  * times the forge-domain read paths a deployment actually serves — repo

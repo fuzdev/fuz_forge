@@ -184,7 +184,7 @@ describe('rpc_subset scoped-token method gate (cross-process, both backends)', (
 		// Both backends parse `lifetime` in the forge handler, not the spine's
 		// `account_token_create`, so the spine's own lifetime cases can't prove
 		// the forge mint threads `expires_at`. Mint with a ttl, then read the
-		// row back over the spine's `account_token_list` — a backend that
+		// row back over the spine's `account_token_find` — a backend that
 		// dropped the lifetime reports `expires_at: null` and fails here.
 		const fixture = await setup_test();
 
@@ -202,17 +202,17 @@ describe('rpc_subset scoped-token method gate (cross-process, both backends)', (
 		assert.isTrue(mint_res.ok, `ttl mint failed: ${JSON.stringify(mint_res)}`);
 		const minted = mint_res.result as { id: string };
 
-		const list_res = await rpc_call({
+		const find_res = await rpc_call({
 			app: fixture.transport,
 			path: SPINE_RPC_PATH,
-			method: 'account_token_list',
+			method: 'account_token_find',
 			headers: fixture.create_session_headers()
 		});
-		assert.isTrue(list_res.ok, `token list failed: ${JSON.stringify(list_res)}`);
-		const tokens = (list_res.result as { tokens: Array<{ id: string; expires_at: string | null }> })
+		assert.isTrue(find_res.ok, `token list failed: ${JSON.stringify(find_res)}`);
+		const tokens = (find_res.result as { tokens: Array<{ id: string; expires_at: string | null }> })
 			.tokens;
 		const row = tokens.find((t) => t.id === minted.id);
-		assert.ok(row, 'the ttl-minted token must appear in account_token_list');
+		assert.ok(row, 'the ttl-minted token must appear in account_token_find');
 		assert.ok(
 			row.expires_at !== null,
 			'the mint must store the ttl expiry — null means the lifetime was dropped'
@@ -240,14 +240,14 @@ describe('rpc_subset scoped-token method gate (cross-process, both backends)', (
 			minted.push((res.result as { id: string }).id);
 		}
 
-		const list_res = await rpc_call({
+		const find_res = await rpc_call({
 			app: fixture.transport,
 			path: SPINE_RPC_PATH,
-			method: 'account_token_list',
+			method: 'account_token_find',
 			headers: fixture.create_session_headers()
 		});
-		assert.isTrue(list_res.ok, `token list failed: ${JSON.stringify(list_res)}`);
-		const ids = (list_res.result as { tokens: Array<{ id: string }> }).tokens.map((t) => t.id);
+		assert.isTrue(find_res.ok, `token list failed: ${JSON.stringify(find_res)}`);
+		const ids = (find_res.result as { tokens: Array<{ id: string }> }).tokens.map((t) => t.id);
 		assert.strictEqual(ids.length, DEFAULT_MAX_TOKENS, 'the account sits at the cap');
 		assert.include(ids, minted.at(-1), 'the newest survives');
 		assert.notInclude(ids, minted[0], 'the oldest was evicted');
@@ -255,7 +255,7 @@ describe('rpc_subset scoped-token method gate (cross-process, both backends)', (
 		const audit_res = await rpc_call({
 			app: fixture.transport,
 			path: SPINE_RPC_PATH,
-			method: 'audit_log_list',
+			method: 'audit_log_find',
 			params: { event_type: 'token_create' },
 			headers: fixture.create_session_headers()
 		});

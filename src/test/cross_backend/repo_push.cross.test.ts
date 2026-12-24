@@ -666,7 +666,7 @@ describe('repo push (cross-process, both backends)', () => {
 		// names. Those are the spine's admin-gated RAW cell surfaces and this
 		// caller is the bootstrap keeper, so the `hook_secret_hash` they return is a
 		// fixture affordance, not a leak: the forge's own repo read DTO
-		// (`fuz_forge_repo_get` / `_list`) deliberately withholds it.
+		// (`fuz_forge_repo_get` / `_find`) deliberately withholds it.
 		const read_cell_data = async (): Promise<Record<string, unknown>> => {
 			const got = await rpc_call({
 				app: fixture.transport,

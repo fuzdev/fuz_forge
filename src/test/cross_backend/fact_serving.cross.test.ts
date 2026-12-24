@@ -27,7 +27,7 @@ import { cross_put_fact } from '@fuzdev/fuz_app/testing/cross_backend/fact_servi
 import { FACT_EMBEDDED_THRESHOLD_DEFAULT } from '@fuzdev/fuz_app/db/fact_store.ts';
 import {
 	cell_create_action_spec,
-	cell_list_action_spec
+	cell_find_action_spec
 } from '@fuzdev/fuz_app/auth/cell_action_specs.ts';
 import { JSONRPC_VERSION } from '@fuzdev/fuz_app/http/jsonrpc.ts';
 
@@ -85,11 +85,11 @@ describe('external facts under facts_dir (cross-process, both backends)', () => 
 		const listed = await post_rpc_session(fixture, {
 			jsonrpc: JSONRPC_VERSION,
 			id: 1,
-			method: cell_list_action_spec.method,
+			method: cell_find_action_spec.method,
 			params: { ref: hash }
 		});
 		assert.strictEqual(listed.status, 200, JSON.stringify(listed.body));
-		const cells = (listed.body.result as { items: Array<{ id: string; kind: string }> }).items;
+		const cells = (listed.body.result as { rows: Array<{ id: string; kind: string }> }).rows;
 		assert.strictEqual(cells.length, 1, `expected one cell referencing ${hash}`);
 		const cell = cells[0];
 		assert.ok(cell);

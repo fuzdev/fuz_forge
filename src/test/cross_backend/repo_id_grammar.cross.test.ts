@@ -27,7 +27,7 @@
  *
  * The second describe holds the **spine's** serde-typed UUID fields to the
  * same UUID grammar — `cell_get.id` and every element of
- * `cell_list.ids` — which is the identical class one layer down: a Rust input
+ * `cell_find.ids` — which is the identical class one layer down: a Rust input
  * struct declaring a `uuid::Uuid` decodes through the permissive
  * `Uuid::parse_str` unless the field says otherwise, so an off-grammar id
  * reaches the lookup and answers `-32003` on an ungated backend where the
@@ -337,7 +337,7 @@ describe('spine UUID id fields (cross-process, both backends)', () => {
 	});
 
 	test('every element of a spine UUID list is held to the same grammar', async () => {
-		// `cell_list.ids` is `array(Uuid)` — the list shape, where a single
+		// `cell_find.ids` is `array(Uuid)` — the list shape, where a single
 		// off-grammar element among valid ones is the interesting case: the
 		// twin refuses the whole call, and a per-element-permissive backend
 		// would answer an honest-looking page for the rest.
@@ -346,22 +346,22 @@ describe('spine UUID id fields (cross-process, both backends)', () => {
 			const res = await rpc_call({
 				app: fixture.transport,
 				path: SPINE_RPC_PATH,
-				method: 'cell_list',
+				method: 'cell_find',
 				params: { ids },
 				headers: fixture.create_session_headers()
 			});
-			assert.isFalse(res.ok, `cell_list ids ${JSON.stringify(ids)} must be refused`);
+			assert.isFalse(res.ok, `cell_find ids ${JSON.stringify(ids)} must be refused`);
 			assert.strictEqual(
 				res.error.code,
 				INVALID_PARAMS,
-				`cell_list ids ${JSON.stringify(ids)} must be invalid params, got ${res.error.code} (${res.error.message})`
+				`cell_find ids ${JSON.stringify(ids)} must be invalid params, got ${res.error.code} (${res.error.message})`
 			);
 		}
 
 		const control = await rpc_call({
 			app: fixture.transport,
 			path: SPINE_RPC_PATH,
-			method: 'cell_list',
+			method: 'cell_find',
 			params: { ids: [ABSENT_ID] },
 			headers: fixture.create_session_headers()
 		});
@@ -369,6 +369,6 @@ describe('spine UUID id fields (cross-process, both backends)', () => {
 			control.ok,
 			`a grammar-valid id list must reach the query: ${JSON.stringify(control)}`
 		);
-		assert.deepStrictEqual(control.result, { items: [], next_cursor: null });
+		assert.deepStrictEqual(control.result, { rows: [], next_cursor: null });
 	});
 });

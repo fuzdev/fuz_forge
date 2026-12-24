@@ -38,7 +38,7 @@ import { fact_hash_bytes } from '@fuzdev/fuz_util/fact_hash.ts';
 import { fact_disk_path } from '@fuzdev/fuz_app/db/file_fact_url.ts';
 import {
 	query_cell_get_by_path,
-	query_cell_list_by_kind
+	query_cell_find_by_kind
 } from '@fuzdev/fuz_app/db/cell_queries.ts';
 
 import { describe_db } from '../../db_fixture.ts';
@@ -522,7 +522,7 @@ describe_db('files routes (cell-primary)', (get_db) => {
 			const admin = await test_app.create_account({ roles: [ROLE_ADMIN] });
 
 			// Pre-condition: no file cells yet.
-			assert.deepStrictEqual(await query_cell_list_by_kind({ db: get_db() }, 'file'), []);
+			assert.deepStrictEqual(await query_cell_find_by_kind({ db: get_db() }, 'file'), []);
 
 			await upload_file(test_app, admin, 'first.txt', new TextEncoder().encode('first'));
 			const first_cell = await query_cell_get_by_path(
@@ -542,7 +542,7 @@ describe_db('files routes (cell-primary)', (get_db) => {
 			assert.notStrictEqual(first_cell.id, second_cell.id);
 
 			// Both file cells are listable by the top-level `cell.kind`.
-			const cells = await query_cell_list_by_kind({ db: get_db() }, 'file');
+			const cells = await query_cell_find_by_kind({ db: get_db() }, 'file');
 			assert.strictEqual(cells.length, 2);
 		});
 	});

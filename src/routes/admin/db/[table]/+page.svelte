@@ -71,10 +71,10 @@
 
 <h1>{params.table}</h1>
 
-{#if table_state.list.loading}
+{#if table_state.load.loading}
 	<p class="text_50">Loading...</p>
-{:else if table_state.list.error}
-	<p class="negative_60">{format_request_error(table_state.list.error, texts)}</p>
+{:else if table_state.load.error}
+	<p class="negative_60">{format_request_error(table_state.load.error, texts)}</p>
 {:else}
 	<section class="mb_lg">
 		<h2>Schema ({table_state.columns.length} columns)</h2>

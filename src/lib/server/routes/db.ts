@@ -43,7 +43,7 @@ export const FUZ_FORGE_BROWSABLE_TABLES: ReadonlyArray<string> = [
 	'cell',
 	'cell_grant',
 	'cell_field',
-	'cell_member',
+	'cell_item',
 	// fact substrate
 	'fact',
 	'fact_ref',

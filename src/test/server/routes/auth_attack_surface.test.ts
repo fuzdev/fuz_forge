@@ -136,8 +136,8 @@ describe_standard_attack_surface_tests({
 // --- RPC attack surface tests (auth enforcement, adversarial envelopes, adversarial params) ---
 
 /**
- * The unified-cell read actions (`cell_get`, `cell_list`, `cell_field_list`,
- * `cell_member_list`) are declared `account: 'optional'` by the package — they
+ * The unified-cell read actions (`cell_get`, `cell_find`, `cell_field_find`,
+ * `cell_item_find`) are declared `account: 'optional'` by the package — they
  * admit an unauthenticated caller and filter rows by the SQL-side visibility
  * predicate. The RPC attack-surface harness treats every non-public method
  * as auth-required (unauthenticated → 401), which is inconsistent with that
@@ -153,9 +153,9 @@ describe_standard_attack_surface_tests({
  */
 const EXEMPT_OPTIONAL_CELL_READS: ReadonlySet<string> = new Set([
 	'cell_get',
-	'cell_list',
-	'cell_field_list',
-	'cell_member_list'
+	'cell_find',
+	'cell_field_find',
+	'cell_item_find'
 ]);
 
 const build_rpc_surface_without_exempt_methods = (): AppSurfaceSpec => {

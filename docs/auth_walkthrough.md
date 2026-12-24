@@ -26,12 +26,12 @@ Expected behavior when testing the auth system end-to-end.
 
 ## Session management
 
-- [ ] `account_session_list` (RPC) lists all sessions with `created_at` and `expires_at` (no activity signal — the session lifetime is a hard cap set at mint)
+- [ ] `account_session_find` (RPC) lists all sessions with `created_at` and `expires_at` (no activity signal — the session lifetime is a hard cap set at mint)
 - [ ] Revoking a session deletes it — that cookie stops working
 - [ ] Revoke-all invalidates all sessions including the current one (UI shows login)
 - [ ] Expired sessions (lifetime `AUTH_SESSION_LIFETIME_MS` / `SESSION_AGE_MAX`, `expires_at` fixed at mint) stop authenticating — the session lookup gates on `expires_at > NOW()`
 - [ ] Both backends sweep expired sessions at startup and then once per interval: Rust `fuz_auth::AuthCleanup` on the router's serve duties (`AuthCleanupSchedule::DEFAULT`: `DEFAULT_AUTH_CLEANUP_INTERVAL`, `DEFAULT_AUDIT_RETENTION`), TS `create_app_server`'s `auth_cleanup` (fuz_app's `start_auth_cleanup`, `{every_ms: DEFAULT_AUTH_CLEANUP_INTERVAL_MS, audit_retention: default_audit_retention}`)
-- [ ] A sweep deletes expired session rows, closes the sockets and audit streams they opened, and audits each expired role-grant offer once — so an expired session drops out of `account_session_list` (which doesn't filter on expiry) and its live connections end within an interval; then it deletes audit rows past their outcome's retention (`default_audit_retention` / `DEFAULT_AUDIT_RETENTION`)
+- [ ] A sweep deletes expired session rows, closes the sockets and audit streams they opened, and audits each expired role-grant offer once — so an expired session drops out of `account_session_find` (which doesn't filter on expiry) and its live connections end within an interval; then it deletes audit rows past their outcome's retention (`default_audit_retention` / `DEFAULT_AUDIT_RETENTION`)
 - [ ] An expired API token's row is not swept; its connections close at its `expires_at`
 - [ ] Login while at session cap (`DEFAULT_MAX_SESSIONS` on both spines) evicts the oldest session and closes the connections it opened
 - [ ] Bearer/api_token call to `account_session_revoke` or `account_session_revoke_all` returns 403 `credential_type_required` with `required_credential_types: ['session']` (credential-channel gate)
@@ -55,7 +55,7 @@ fuz_forge operations dispatch through `/api/rpc` (HTTP) and `/api/ws` (WebSocket
 - [ ] Authenticated user without `admin` gets 403 / `-32002` on the repo RPCs (`fuz_forge_repo_find`, `fuz_forge_repo_get`, `fuz_forge_repo_create`, `fuz_forge_repo_resync`, `fuz_forge_repo_log`, `fuz_forge_repo_commit`, `fuz_forge_repo_refs`, `fuz_forge_repo_tree`, `fuz_forge_repo_blob`) and the management RPCs (`fuz_forge_repo_rotate_secret`, `fuz_forge_token_create_scoped`, `fuz_forge_token_policy_find`)
 - [ ] The `admin` role grants all of the above
 - [ ] Session-only RPCs (`fuz_forge_repo_rotate_secret`, `fuz_forge_token_create_scoped`, `fuz_forge_token_policy_find`) reject bearer/api-token callers with 403 `credential_type_required` + `required_credential_types: ['session']`, even when the account has `admin`
-- [ ] Unauthenticated requests get 401 on protected `/api/*` routes (public endpoints: `/health`, `/ready`, `/api/account/status`, `/api/account/login`, `/api/account/signup`, `/api/account/bootstrap`, `/api/cells/:cell_id/facts/:hash` (a fact a public cell references, else 404); on `/api/rpc`, the generic cell bundle's reads (`cell_get`, `cell_list`, …) and `peer/ping` also answer anonymous callers)
+- [ ] Unauthenticated requests get 401 on protected `/api/*` routes (public endpoints: `/health`, `/ready`, `/api/account/status`, `/api/account/login`, `/api/account/signup`, `/api/account/bootstrap`, `/api/cells/:cell_id/facts/:hash` (a fact a public cell references, else 404); on `/api/rpc`, the generic cell bundle's reads (`cell_get`, `cell_find`, …) and `peer/ping` also answer anonymous callers)
 - [ ] A non-admin `cell_create` or `cell_clone` of a `repo` or `file` cell gets 403 `cell_create_forbidden` — those kinds are the forge's own (repos and file-store entries); every other kind stays open to any account
 - [ ] `/api/ws` WebSocket upgrade requires authentication (cookie session or bearer token) and the `admin` role; per-action `admin` is still enforced on each dispatched message
 
@@ -65,7 +65,7 @@ fuz_forge operations dispatch through `/api/rpc` (HTTP) and `/api/ws` (WebSocket
 - [ ] `curl -H "Authorization: Bearer <token>" -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"fuz_forge_repo_find","params":{}}' /api/rpc` works
 - [ ] A token sent with `Referer`, or with an allowed `Origin`, is discarded (no token-specific 403), so a protected route answers 401; a foreign `Origin` gets the origin check's 403 first
 - [ ] Revoked token returns 401
-- [ ] `account_token_list` (RPC) lists tokens without hashes (shows `tok_`-prefixed public ID)
+- [ ] `account_token_find` (RPC) lists tokens without hashes (shows `tok_`-prefixed public ID)
 - [ ] API token **cannot** exercise session-only operations (`fuz_forge_token_create_scoped`, `fuz_forge_repo_rotate_secret`, `fuz_forge_token_policy_find` return 403 `credential_type_required` even when the account has `admin`)
 - [ ] Creating tokens while at cap (default 10) evicts the oldest token and closes the connections it opened
 - [ ] Bearer/api_token call to `account_token_create` or `account_token_revoke` returns 403 `credential_type_required` with `required_credential_types: ['session']` (credential-channel gate — self-service token mgmt is session-only; admin scripting uses `admin_token_revoke_all`)
@@ -99,7 +99,7 @@ writes no forge policy row.
       insert — the token is intentionally unscoped
 - [ ] `fuz_forge_token_policy_find` returns one row per token of the calling
       account that has a policy row, suitable for joining against
-      `account_token_list` in the UI. A token without one is absent, one that
+      `account_token_find` in the UI. A token without one is absent, one that
       `account_token_create` narrowed included
 - [ ] Token list UI surfaces the template name for a token with a policy row
       (`forge_push`, `forge_pull`, `files_read`, `files_write`,

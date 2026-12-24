@@ -21,7 +21,7 @@ const create_fake = (
 	let current = tokens;
 	return new AccountTokensState({
 		api: {
-			account_token_list: async () => ({ tokens: current }),
+			account_token_find: async () => ({ tokens: current }),
 			fuz_forge_token_policy_find: async () => ({ policies }),
 			account_token_revoke: async ({ token_id }: { token_id: string }) => {
 				if (fail_revoke) throw new Error('refused');
@@ -80,7 +80,7 @@ test('an older response that lands last is dropped, its templates too', async ()
 	let fetches = 0;
 	const state = new AccountTokensState({
 		api: {
-			account_token_list: () => {
+			account_token_find: () => {
 				const deferred = Promise.withResolvers<{ tokens: Array<FakeToken> }>();
 				calls.push(deferred);
 				return deferred.promise;
