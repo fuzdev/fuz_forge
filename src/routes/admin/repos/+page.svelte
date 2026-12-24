@@ -44,7 +44,7 @@
 	</p>
 	{#if repos_state.list.error}
 		<p class="negative_60">{format_request_error(repos_state.list.error, texts)}</p>
-	{:else}
+	{:else if repos_state.list.data}
 		<RepoList repos={repos_state.repos} {clone_url_origin} />
 	{/if}
 </div>

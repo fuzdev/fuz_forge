@@ -35,7 +35,11 @@
 
 	$effect(() => {
 		const target_id = id;
-		untrack(() => void fetch_refs(target_id));
+		untrack(() => {
+			// a run keeps the last `data`, which here is another repo's
+			refs_slot.reset();
+			void fetch_refs(target_id);
+		});
 	});
 
 	$effect(() => subscribe_to_repo_updates(fuz_forge_app, id, () => void fetch_refs(id)));
