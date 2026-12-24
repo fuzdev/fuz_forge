@@ -183,8 +183,8 @@ const make_ts_forge_backend_config = (opts: {
 			// No free-space headroom beyond the upload itself. The fact store sits
 			// under the temp dir, and the default 1 GiB margin answers uploads
 			// `507 storage_full` on a host whose temp volume has less than that
-			// free. The 507 path is pinned in-process on both backends (see
-			// `files_disk_budget.cross.test.ts`).
+			// free. The 507 is pinned on the login-security spawns
+			// (`files_free_space.cross.test.ts`).
 			FUZ_FORGE_FILE_STORE_FREE_SPACE_MARGIN_BYTES: '0',
 			// Two suites seed from a loopback upstream, which the default host
 			// policy refuses: `repo_create_seed_from.cross.test.ts` (its
@@ -398,11 +398,14 @@ const make_rust_forge_backend_config = (opts: {
 export const LOGIN_SECURITY_ACTION_RATE_LIMIT_MAX_ATTEMPTS = 6;
 
 /**
- * The limiter env both login-security spawns carry: the login gate, and the
- * action gate with its cap (fuz_app's `action_rate_limit_env`, the same
- * option pair fuz_app's own security spawns take).
+ * The env both login-security spawns add: the login gate, the action gate with
+ * its cap (fuz_app's `action_rate_limit_env`, the same option pair fuz_app's
+ * own security spawns take), and a free-space margin no volume can keep, which
+ * refuses every upload that declares its length
+ * (`files_free_space.cross.test.ts`).
  */
-const LOGIN_SECURITY_LIMITER_ENV: Record<string, string> = {
+const LOGIN_SECURITY_ENV: Record<string, string> = {
+	FUZ_FORGE_FILE_STORE_FREE_SPACE_MARGIN_BYTES: String(Number.MAX_SAFE_INTEGER),
 	[LOGIN_RATE_LIMIT_ENABLED_ENV]: 'true',
 	...action_rate_limit_env({
 		enable_action_rate_limit: true,
@@ -430,7 +433,7 @@ export const node_login_security_backend_config = (): BackendConfig =>
 		port: 14051,
 		start_command: NODE_START_COMMAND,
 		ws_refusal_body: false,
-		extra_env: LOGIN_SECURITY_LIMITER_ENV
+		extra_env: LOGIN_SECURITY_ENV
 	});
 
 /**
@@ -446,5 +449,5 @@ export const rust_login_security_backend_config = (database_url: string): Backen
 		database_url,
 		name: 'login_security_rust',
 		port: 14151,
-		extra_env: LOGIN_SECURITY_LIMITER_ENV
+		extra_env: LOGIN_SECURITY_ENV
 	});

@@ -68,12 +68,14 @@ const DUAL_SPAWN_TESTS = [
 // the dual-spawn parity project. Login security, the action rate limit over WS
 // and the forge's throttle-order pin share it: each case runs on its own fresh
 // keeper or dedicated account, and the login and action limiters keep separate
-// buckets.
+// buckets. The upload's free-space refusal shares the pair too: it needs a
+// margin no volume can keep, and no other file here uploads.
 const LOGIN_SECURITY_GLOBAL_SETUP = './src/test/cross_backend/login_security_global_setup.ts';
 const LOGIN_SECURITY_TESTS = [
 	'src/test/cross_backend/login_security.cross.test.ts',
 	'src/test/cross_backend/ws_action_rate_limit.cross.test.ts',
-	'src/test/cross_backend/action_throttle_order.cross.test.ts'
+	'src/test/cross_backend/action_throttle_order.cross.test.ts',
+	'src/test/cross_backend/files_free_space.cross.test.ts'
 ];
 const NON_STANDARD_CROSS_TESTS = [...DUAL_SPAWN_TESTS, ...LOGIN_SECURITY_TESTS];
 const cross_backend_projects = cross_backend_enabled()

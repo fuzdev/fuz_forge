@@ -268,7 +268,8 @@ other half of a parity contract have their own sections below.
 | `db_admin_parity` | the browsable-table allowlist, the paging-400 spellings, and the query gate's phase order across anon / roleless / admin | the mount and its ordering are the spine's |
 | `db_admin_session_only` | every bearer, narrowed or full, refused at the credential channel before scope and role gates | |
 | `files` | the store's CRUD contract — upload status matrix, `?meta` projection (presence, not value), delete, content-type table, unbounded list, `acting` phase order, the file cell's fact address (a foreign `file:` row is a missing file) | the large list seed is the slow case |
-| `files_disk_budget` | the streaming edges — Content-Length 413, empty-body 400, multi-KB round-trip + dedup | the 507 `storage_full` path is unit-covered per backend (no shared `extra_env` knob makes it deterministic) |
+| `files_disk_budget` | the streaming edges — Content-Length 413, empty-body 400, multi-KB round-trip + dedup | both spawns run with no free-space margin; the 507 is `files_free_space`'s |
+| `files_free_space` | the free-space preflight's 507 `storage_full` on a fresh instance's first upload | login-security spawn pair, whose margin no volume can keep; nothing else there uploads |
 | `files_scoped_token` | the per-file policy gates, the `acting` selector's 400s, `uploaded_at`'s wire shape | |
 | `internal_callback` | the loopback-gated `/internal/*` 401-negatives, body strictness, the over-cap 413 before the secret compare, and that only a served repo cell names a secret (the reserved-kind create refusal, the lookup's kind + path fence) | |
 | `origin_scope` | *where* the origin check mounts on the forge's own routes — git smart-HTTP, the file store and `/api/server/status` refuse a disallowed `Origin`; `/internal/*`, the one carve-out, answers its own 401; the file store and git refuse it ahead of an over-cap body | companion to the shared suites, which pin *what* the check does and its mount on the probes and the 404 fallback |
@@ -402,9 +403,11 @@ binaries disable. The pair reads fuz_app's env contract through each side's
 auth limiters on, and `FUZ_ACTION_RATE_LIMIT_ENABLED` with
 `FUZ_ACTION_RATE_LIMIT_MAX_ATTEMPTS` (fuz_app's `action_rate_limit_env`) the
 action pair, capped at `LOGIN_SECURITY_ACTION_RATE_LIMIT_MAX_ATTEMPTS` so a
-case reaches the throttle in a few calls. Only the test binaries read the
-three (TS `create_testing_wiring`, Rust `testing_fuz_forge_server` into
-`RunAppOptions`); production keeps the spine defaults, pinned in-process by
+case reaches the throttle in a few calls. The pair also sets
+`FUZ_FORGE_FILE_STORE_FREE_SPACE_MARGIN_BYTES` to a margin no volume can keep,
+for `files_free_space`, so no other suite on it can upload. Only the test
+binaries read the three limiter variables (TS `create_testing_wiring`, Rust
+`testing_fuz_forge_server` into `RunAppOptions`); production keeps the spine defaults, pinned in-process by
 `server/action_rate_limit_bounds.test.ts`. The pair spawns on ports 14051 /
 14151 via `login_security_global_setup.ts`, its Rust backend over a database
 of its own; its files are excluded from the standard projects' glob, like the

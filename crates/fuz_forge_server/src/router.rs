@@ -199,14 +199,19 @@ pub enum BuiltRouter {
 /// credential walk is unreachable. No rotation task: the initial token stays
 /// valid until process exit, and the cross-process harness reads it once.
 ///
+/// Creates the fact store's disk root ([`FuzForgeEnv::fact_store_root`]) and
+/// its parents when they aren't there, so that a root that can't be fails the
+/// boot and the upload's free-space check has a volume to probe from the first
+/// upload. A root that exists but isn't writable still boots.
+///
 /// Falls back to a minimal "boot mode" router (`/health` and `/`) when
 /// `DATABASE_URL` is absent — operators can still smoke-test the binary
-/// without a live PG.
+/// without a live PG. It creates no root.
 ///
 /// # Errors
 ///
-/// [`StartupError`] when the spine core can't boot or the action registry
-/// refuses its specs.
+/// [`StartupError`] when the spine core can't boot, the fact store's root
+/// can't be created, or the action registry refuses its specs.
 pub async fn build_router(
     env: &FuzForgeEnv,
     options: BuildRouterOptions,
@@ -232,6 +237,7 @@ pub async fn build_router(
         create_app_backend(&env.base, &FUZ_FORGE_BACKEND_SPEC, backend).await?;
     // the spec embeds a fixture, so the boot built `/ready`
     let ready = ready.unwrap_or_default();
+    create_fact_store_root(&env.fact_store_root()).await?;
     let app = FuzForgeApp::new(backend, env);
 
     // The router takes its own handle on the app (every field is an `Arc` or
@@ -246,6 +252,14 @@ pub async fn build_router(
         action_rate_limit_max_attempts,
     )?;
     Ok(BuiltRouter::Live { router, app })
+}
+
+/// Create the fact store's disk root as `fuz_fact` creates the directories in
+/// it: parents included, at the process umask, through a link to a directory.
+async fn create_fact_store_root(root: &std::path::Path) -> Result<(), StartupError> {
+    tokio::fs::create_dir_all(root)
+        .await
+        .map_err(|e| StartupError::Internal(format!("the facts directory {}: {e}", root.display())))
 }
 
 #[cfg(test)]

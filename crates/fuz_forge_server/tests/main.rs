@@ -5,6 +5,7 @@
 
 mod columns;
 mod common;
+mod fact_store_root;
 mod files_concurrency;
 mod files_role_snapshot;
 mod fuzfd_args;

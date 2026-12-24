@@ -25,22 +25,11 @@
  * **The `507 storage_full` path is not asserted here.** Triggering it
  * deterministically needs a real disk-full (the mid-stream `ENOSPC` backstop)
  * or a free-space margin larger than the host's free disk (the preflight) — the
- * latter would reject *every* upload in the other file cross-suites, so it
- * can't be a shared `extra_env` knob. Both spawns run with a zero margin
- * instead (`fuz_forge_backend_config.ts`), so no upload here depends on how
- * much the host's temp volume has free, and the path is covered in-process on
- * each backend: on TS the shared `has_sufficient_free_space` predicate rows
- * and the fail-open probe (`server/free_space.test.ts`) plus the route's 507
- * under an unsatisfiable margin (`server/routes/files.db.test.ts`); on Rust
- * the same predicate rows and `check_disk_budget`'s 507 and fail-open cases in
- * `crates/fuz_forge_server/src/files/disk_budget.rs`.
- *
- * TODO: pin the preflight's 507 over the wire. The Rust server does not create
- * the fact-store root at boot (the TS server does), so its probe fails open
- * until the first external fact is written and the two backends answer a fresh
- * instance's first uploads differently under a margin the volume can't meet.
- * Once the Rust server creates the root, a spawn pair that uploads nothing
- * else can run with an unsatisfiable margin and assert the 507 on both.
+ * latter would reject *every* upload in the other file cross-suites. These
+ * spawns run with a zero margin instead (`fuz_forge_backend_config.ts`), so no
+ * upload here depends on how much the host's temp volume has free. The
+ * preflight's 507 is `files_free_space.cross.test.ts`'s, on the login-security
+ * spawns.
  *
  * Uploads use the keeper's bearer with NO `Origin`/`Referer` (bearer
  * credentials are discarded by the auth middleware when a browser-context

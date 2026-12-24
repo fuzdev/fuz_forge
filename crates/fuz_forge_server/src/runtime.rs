@@ -112,8 +112,8 @@ pub fn extra_upkeep(fact_store_root: std::path::PathBuf) -> Vec<UpkeepTask> {
 /// # Errors
 ///
 /// [`StartupError`] for env or config failures, database connectivity or
-/// migration failures, a database not at READ COMMITTED, and bind or serve
-/// failures.
+/// migration failures, a database not at READ COMMITTED, a fact store root
+/// that can't be created, and bind or serve failures.
 pub async fn run_app(options: RunAppOptions) -> Result<(), StartupError> {
     let RunAppOptions {
         spine:

@@ -320,7 +320,8 @@ export default (zap: ZapBuilder): void => {
 
 	// The fact store (`~/.fuz_forge/facts`) and bare-repo store
 	// (`~/.fuz_forge/repos`) both nest under the config dir above and are
-	// created by the daemon on first write — no separate directory resources.
+	// created by the daemon, the fact store at boot and the repo store on first
+	// write — no separate directory resources.
 	// The file store is cell-primary (bytes land in the fact store), so there
 	// is no distinct on-disk file directory either. `FUZ_FORGE_HOME` would
 	// relocate all three at once; production leaves it unset and uses
@@ -410,7 +411,7 @@ export default (zap: ZapBuilder): void => {
 		restart_on: ['systemd-service', 'env-production'],
 		// `fuz_forge-config-dir` (`~/.fuz_forge`) must exist before start: it's
 		// in the unit's ReadWritePaths and is the parent of the fact + repo
-		// stores the daemon creates on first write.
+		// stores the daemon creates.
 		depends_on: ['systemd-service', 'fuz_forge-config-dir']
 	});
 

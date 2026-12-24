@@ -28,7 +28,8 @@
  * (`FUZ_ACTION_RATE_LIMIT_ENABLED` + `FUZ_ACTION_RATE_LIMIT_MAX_ATTEMPTS`), for
  * `ws_action_rate_limit.cross.test.ts` and `action_throttle_order.cross.test.ts`;
  * the login and action limiters keep separate buckets, so this suite's cases
- * spend nothing those read.
+ * spend nothing those read. They also carry a free-space margin no volume can
+ * keep, for `files_free_space.cross.test.ts`; this suite uploads nothing.
  *
  * @module
  */
