@@ -3,6 +3,7 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
+	import { DB_TABLE_ROWS_DEFAULT_LIMIT } from '@fuzdev/fuz_app/http/db_routes.ts';
 	import { format_value } from '@fuzdev/fuz_app/ui/ui_format.ts';
 	import { TableState } from '@fuzdev/fuz_app/ui/table_state.svelte.ts';
 	import ConfirmButton from '@fuzdev/fuz_ui/ConfirmButton.svelte';
@@ -25,7 +26,9 @@
 			const url_offset = page.url.searchParams.get('offset');
 			const url_limit = page.url.searchParams.get('limit');
 			const offset = url_offset ? parseInt(url_offset, 10) || 0 : 0;
-			const limit = url_limit ? Math.min(1000, parseInt(url_limit, 10) || 100) : 100;
+			const limit = url_limit
+				? parseInt(url_limit, 10) || DB_TABLE_ROWS_DEFAULT_LIMIT
+				: DB_TABLE_ROWS_DEFAULT_LIMIT;
 			void table_state.fetch(table_name, offset, limit);
 		});
 	});
