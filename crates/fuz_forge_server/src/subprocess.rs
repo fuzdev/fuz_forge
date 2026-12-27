@@ -375,14 +375,6 @@ mod tests {
         }
     }
 
-    /// A scratch path for a shell to write a pid to, unique to the test run.
-    fn pid_file(label: &str) -> PathBuf {
-        std::env::temp_dir().join(format!(
-            "fuz_forge_subprocess_{label}_{}",
-            fuz_sys::rand::random_hex_suffix()
-        ))
-    }
-
     /// A shell that forks a long sleeper holding the pipes, records the
     /// sleeper's pid, and waits on it.
     fn forking_script(pids: &std::path::Path) -> String {
@@ -426,7 +418,8 @@ mod tests {
     /// shell would leave it running.
     #[tokio::test]
     async fn spawn_collect_timeout_kills_the_process_group() {
-        let pids = pid_file("timeout");
+        let dir = fuz_testing::TestDir::new("fuz_forge_subprocess");
+        let pids = dir.path().join("pids");
         let limit = Duration::from_millis(500);
         let started = Instant::now();
         let result = spawn_collect("sh", ["-c", &forking_script(&pids)], &options(limit)).await;
@@ -437,7 +430,6 @@ mod tests {
         );
         assert!(elapsed >= limit, "answered early: {elapsed:?}");
         let sleeper = read_pid(&pids).await;
-        let _ = std::fs::remove_file(&pids);
         assert!(gone(sleeper).await, "the sleeper outlived its group");
     }
 
@@ -464,7 +456,8 @@ mod tests {
     /// Dropping the run (a request whose client went away) kills the group.
     #[tokio::test]
     async fn dropping_spawn_collect_kills_the_process_group() {
-        let pids = pid_file("drop");
+        let dir = fuz_testing::TestDir::new("fuz_forge_subprocess");
+        let pids = dir.path().join("pids");
         let script = forking_script(&pids);
         let options = options(Duration::from_secs(300));
         let args = ["-c", script.as_str()];
@@ -475,7 +468,6 @@ mod tests {
                 pid = read_pid(&pids) => pid,
             }
         };
-        let _ = std::fs::remove_file(&pids);
         assert!(gone(sleeper).await, "the sleeper outlived the dropped run");
     }
 }
