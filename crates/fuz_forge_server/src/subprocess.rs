@@ -291,16 +291,15 @@ mod tests {
 
     /// A cap trip must answer promptly, not hang.
     ///
-    /// Before the `try_join!` fix this deadlocked: the shell loop writes
-    /// unbounded stdout, so the stdout drain returns `Cap` immediately, but
-    /// the child blocks on the full stdout pipe and never exits — so its
-    /// stderr never EOFs, and waiting for BOTH drains before killing meant the
-    /// request hung with the child alive. Reachable in production through
-    /// `repo_commit`'s `git show -p` diff cap, `repo_blob`, and the
-    /// `git clone --bare` in `repo_create` (which holds a transaction open).
+    /// The shell loop writes unbounded stdout, so the stdout drain returns
+    /// `Cap` at once, while the child blocks on the full stdout pipe and never
+    /// exits — so its stderr never reaches EOF. Waiting for BOTH drains before
+    /// the kill would hang with the child alive until the run's own `timeout`.
+    /// Reachable in production through `repo_commit`'s `git show -p` diff cap,
+    /// `repo_blob`, and the `git clone --bare` in `repo_create` (which holds a
+    /// transaction open).
     ///
-    /// The `timeout` is the assertion: without the fix this test never
-    /// returns.
+    /// The outer `timeout`, shorter than the run's, is the assertion.
     #[tokio::test]
     async fn spawn_collect_cap_overflow_returns_instead_of_hanging() {
         let options = SpawnCollectOptions {

@@ -184,6 +184,7 @@ mod tests {
             method: "x".to_string(),
             code,
             message: "y".to_string(),
+            data: None,
         })
     }
 

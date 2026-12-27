@@ -70,10 +70,11 @@ url.workspace = true
 [dev-dependencies]
 # `ServiceExt::oneshot`, for the unit tests that drive one module's bare router.
 tower.workspace = true
-# Re-declare fuz_http (already a normal dep) with the test-only
-# `GatedRouter::into_router_for_testing`, so a unit test can drive the composed
-# router in-process. Enabled from a dev-dependency it stays out of every build
-# that compiles no tests; `cargo xtask check-release` refuses it on a normal edge.
+# Re-declare fuz_http (already a normal dep) with its test-only router access
+# (`GatedRouter::into_router_for_testing`, `GatedRouter::send_for_testing`, and
+# `TEST_PEER`), so a test can drive the composed router in-process. Enabled from
+# a dev-dependency it stays out of every build that compiles no tests;
+# `cargo xtask check-release` refuses it on a normal edge.
 fuz_http = { workspace = true, features = ["test_router_access"] }
 
 # Signed-artifact distribution loop over the HTTP forge backend

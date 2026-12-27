@@ -16,7 +16,8 @@
 //! `MAX_FORGE_LIST_SIZE`, an RPC answer by [`MAX_RPC_RESPONSE_SIZE`], the
 //! small metadata answers by `MAX_METADATA_SIZE`, and an error body by
 //! `fuz_storage::read_error_text`. What the server says in an error — its
-//! body, an RPC error's message — is escaped where [`ClientError`] renders it.
+//! body, an RPC error's message and data — is escaped where [`ClientError`]
+//! renders it.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -54,8 +55,9 @@ static RPC_ID: AtomicU64 = AtomicU64::new(0);
 /// with room for the envelope. A repo listing is far smaller.
 pub const MAX_RPC_RESPONSE_SIZE: u64 = 64 * 1024 * 1024;
 
-/// Most bytes of server text — an error body, an RPC error's message — an
-/// error shows, before escaping. Context, not a transcript.
+/// Most bytes of one piece of server text — an error body, an RPC error's
+/// message, its data — an error shows, before escaping. Context, not a
+/// transcript.
 const MAX_SHOWN_SERVER_TEXT_LEN: usize = 512;
 
 /// Server text for an error message: cut to [`MAX_SHOWN_SERVER_TEXT_LEN`],
@@ -79,13 +81,15 @@ pub enum ClientError {
     #[error("invalid server URL: {0}")]
     Url(String),
 
-    /// JSON-RPC error envelope returned by the server. The message is the
-    /// server's, shown escaped.
-    #[error("RPC {method}: {}", shown(.message))]
+    /// JSON-RPC error envelope returned by the server. The message and the
+    /// data, which has the cause of a refusal whose message is generic
+    /// (`forbidden`), are the server's, shown escaped.
+    #[error("RPC {method}: {}{}", shown(.message), data_suffix(.data.as_ref()))]
     Rpc {
         method: String,
         code: i64,
         message: String,
+        data: Option<serde_json::Value>,
     },
 
     /// JSON-RPC succeeded over HTTP but carried no `result`.
@@ -159,6 +163,12 @@ fn body_suffix(body: &str) -> String {
     } else {
         format!("\n{}", shown(body))
     }
+}
+
+/// Render an RPC error's data as [`body_suffix`] renders a body, or empty when
+/// there is none.
+fn data_suffix(data: Option<&serde_json::Value>) -> String {
+    data.map_or_else(String::new, |data| body_suffix(&data.to_string()))
 }
 
 impl ClientError {
@@ -309,8 +319,10 @@ impl ForgeClient {
     }
 
     /// Call a JSON-RPC method. Auth via `Bearer <token>`. A JSON-RPC `error`
-    /// envelope is a [`ClientError::Rpc`] whatever HTTP status carries it, and
-    /// any other non-2xx answer a [`ClientError::Status`] with a body excerpt.
+    /// envelope is a [`ClientError::Rpc`], at a 2xx or at the 4xx/5xx the forge
+    /// maps its code to. A 3xx is a [`ClientError::Redirected`], and any other
+    /// non-2xx answer, an envelope cut at the error body's bound included, a
+    /// [`ClientError::Status`] with a body excerpt.
     pub async fn rpc<T: DeserializeOwned>(
         &self,
         method: &str,
@@ -551,6 +563,7 @@ impl ForgeClient {
 struct RpcErr {
     code: i64,
     message: String,
+    data: Option<serde_json::Value>,
 }
 
 impl RpcErr {
@@ -559,6 +572,7 @@ impl RpcErr {
             method: method.to_string(),
             code: self.code,
             message: self.message,
+            data: self.data,
         }
     }
 }
@@ -922,19 +936,79 @@ mod tests {
         }
     }
 
-    /// Every code the forge answers at `400` or `403` exits 2, as the bare
-    /// status does.
+    /// The spine's `403`s all say `forbidden` and put the cause in `data`,
+    /// which is shown under the message.
     #[tokio::test]
-    async fn an_rpc_code_exits_as_its_http_status_does() {
-        for (status, code) in [
-            ("400 Bad Request", -32700),
-            ("400 Bad Request", -32600),
-            ("400 Bad Request", -32602),
-            ("403 Forbidden", -32002),
-        ] {
-            let err = rpc_refusal(status, &error_envelope(code, "refused")).await;
-            assert!(matches!(err, ClientError::Rpc { .. }), "{err:?}");
-            assert_eq!(err.exit_code(), 2, "{code}");
+    async fn an_rpc_errors_data_is_shown() {
+        let envelope = serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "error": {
+                "code": -32002,
+                "message": "forbidden",
+                "data": {
+                    "reason": "token_scope_required",
+                    "required_scope": "rpc:fuz_forge_repo_create",
+                },
+            },
+        });
+        let err = rpc_refusal("403 Forbidden", &serde_json::to_vec(&envelope).unwrap()).await;
+        assert!(
+            matches!(err, ClientError::Rpc { code: -32002, .. }),
+            "{err:?}"
+        );
+        assert_eq!(
+            err.to_string(),
+            "RPC fuz_forge_repo_get: forbidden\n\
+             {\"reason\":\"token_scope_required\",\"required_scope\":\"rpc:fuz_forge_repo_create\"}"
+        );
+        assert_eq!(err.exit_code(), 2);
+    }
+
+    /// An RPC error's data is the server's text too, shown escaped and cut.
+    #[tokio::test]
+    async fn an_rpc_errors_data_is_escaped() {
+        let envelope = serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "error": {
+                "code": -32602,
+                "message": "invalid params",
+                // U+202E, which JSON leaves raw in a string
+                "data": {"reason": format!("\u{202e}forged{}", "B".repeat(1_000))},
+            },
+        });
+        let err = rpc_refusal("400 Bad Request", &serde_json::to_vec(&envelope).unwrap()).await;
+        let shown = err.to_string();
+        assert!(
+            shown.starts_with(
+                "RPC fuz_forge_repo_get: invalid params\n{\"reason\":\"\\u{202e}forged"
+            ),
+            "{shown}"
+        );
+        assert!(
+            shown.len() < 2 * MAX_SHOWN_SERVER_TEXT_LEN,
+            "{}",
+            shown.len()
+        );
+    }
+
+    /// Every base JSON-RPC code exits as the HTTP status it maps to does.
+    #[test]
+    fn an_rpc_code_exits_as_its_http_status_does() {
+        for code in fuz_http::BASE_JSONRPC_ERROR_CODES {
+            let rpc = ClientError::Rpc {
+                method: "x".to_string(),
+                code: i64::from(code.as_i32()),
+                message: "y".to_string(),
+                data: None,
+            };
+            let status = ClientError::Status {
+                context: "x".to_string(),
+                status: fuz_http::jsonrpc_error_code_to_http_status(code),
+                body: String::new(),
+            };
+            assert_eq!(rpc.exit_code(), status.exit_code(), "{code:?}");
         }
     }
 

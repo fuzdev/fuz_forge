@@ -520,22 +520,19 @@ mod tests {
     //! CGI-head parse fixtures, twinned with
     //! `src/test/server/routes/repo_git.cgi_head.db.test.ts`.
     //!
-    //! Three head-parse divergences these fixtures pin, each of which put a
-    //! different response on the wire per backend:
+    //! Three head-parse rules these fixtures pin. A backend that broke one
+    //! would put a different response on the wire than the other:
     //!
-    //! - **Lone `\r`.** This side split on `['\n', '\r']`, promoting an
-    //!   attacker-supplied `X-Injected` in a `git http-backend` head into a
-    //!   real response header; the TS `split(/\r?\n/)` never did.
-    //! - **`Status:` code shape.** A bare `parse::<u16>()` here read `Status:
-    //!   99` as a 99 while TS `parseInt` read `404abc` as a 404; a `600` went
-    //!   out as an HTTP 600 here but threw a `RangeError` there (→ 500, plus an
-    //!   unreaped `git http-backend` child), and an `099` was a 500 here
-    //!   (`StatusCode::from_u16(99)` errors) against a 200 there. `200..=599`
-    //!   minus the null-body statuses (204/205/304, which a TS raw answer
-    //!   refuses with a stream body) is the set both runtimes can emit.
-    //! - **Status token split.** `split_whitespace` here vs TS `\s` disagree on
-    //!   U+FEFF, so `Status: 404\u{FEFF}Not Found` was a 404 on TS and a 200
-    //!   here; both now split on space/tab alone.
+    //! - **A lone `\r` is not a line break.** It stays in the value of the
+    //!   header it is in, so the `X-Injected` after one in a `git http-backend`
+    //!   head never becomes a response header.
+    //! - **A `Status:` code is three digits in `200..=599`, null-body statuses
+    //!   excluded** — the set both runtimes can emit ([`parse_cgi_status`]).
+    //!   Anything else (`404abc`, `99`, `099`, `600`, `204`) leaves the status
+    //!   at 200.
+    //! - **The status token ends at a space or tab alone.** Rust's
+    //!   `split_whitespace` and the JS `\s` disagree on U+FEFF, so neither side
+    //!   uses its own: `Status: 404\u{FEFF}Not Found` is a 200 on both.
 
     use super::*;
 

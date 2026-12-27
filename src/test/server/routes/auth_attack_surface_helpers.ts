@@ -47,7 +47,7 @@ export const fuz_forge_event_specs: Array<EventSpec> = [];
 
 /**
  * Bootstrap config for surface generation — production wires bootstrap (live
- * when `BOOTSTRAP_TOKEN_PATH` is set), so the snapshot must include
+ * when `FUZ_BOOTSTRAP_TOKEN_PATH` is set), so the snapshot must include
  * `/api/account/bootstrap`. `surface_only` mounts the route shape without
  * the live-execution `token_path` — the snapshot inspects route shape, not
  * handler behavior.
