@@ -98,9 +98,8 @@ fn a_cell_holding_only_a_plaintext_hook_secret_does_not_narrow() {
 
 /// A malformed repo cell on the read path is **skipped with a warning**,
 /// not dropped silently — the TS twin's posture (`log.warn` + `continue`
-/// on list, `log.warn` + 404 on get). Captures the `tracing` output on
-/// this thread so the log line itself is asserted, since the skip alone is
-/// indistinguishable from the silent drop it replaced.
+/// on list, `log.warn` + 404 on get). The log line itself is asserted, since the
+/// skip alone is indistinguishable from a silent drop.
 ///
 /// Also pins the two ways a cell is unusable — a `data` that fails the
 /// [`RepoCellData`] narrow and a `NULL` `cell.path` — and that the caller
@@ -110,115 +109,81 @@ fn a_cell_holding_only_a_plaintext_hook_secret_does_not_narrow() {
 fn a_malformed_repo_cell_is_skipped_with_a_warning() {
     const WELL_FORMED_DATA: &str =
         r#"{"slug":"org/repo","name":"repo","default_branch":"main","hook_secret_hash":"s"}"#;
+    // no `hook_secret_hash`, which fails the narrow
+    const MALFORMED_DATA: &str = r#"{"slug":"org/repo","name":"repo","default_branch":"main"}"#;
     let id = Uuid::nil();
-    let row = |data_text: &str, path: Option<&str>| RepoCellRow {
-        id,
-        path: path.map(str::to_owned),
-        data_text: data_text.to_owned(),
-        created_at: "2026-01-01T00:00:00Z".to_owned(),
-        updated_at: "2026-01-01T00:00:00Z".to_owned(),
+    let log = fuz_testing::LogCapture::start();
+    let convert = |method: &str, message: &str, data_text: &str, path: Option<&str>| {
+        repo_cell_to_output(
+            method,
+            message,
+            RepoCellRow {
+                id,
+                path: path.map(str::to_owned),
+                data_text: data_text.to_owned(),
+                created_at: "2026-01-01T00:00:00Z".to_owned(),
+                updated_at: "2026-01-01T00:00:00Z".to_owned(),
+            },
+        )
     };
-    let path = Some("repos/org/repo");
 
     // Positive control: a well-formed cell converts, and logs nothing.
-    let (ok, quiet) = capture_warnings(|| {
-        repo_cell_to_output(
-            "fuz_forge_repo_find",
-            REPO_CELL_SKIPPED_MESSAGE,
-            row(WELL_FORMED_DATA, path),
-        )
-    });
+    let ok = convert(
+        "fuz_forge_repo_find",
+        REPO_CELL_SKIPPED_MESSAGE,
+        WELL_FORMED_DATA,
+        Some("repos/org/repo"),
+    );
     assert!(ok.is_some(), "a well-formed cell must convert");
-    assert!(quiet.is_empty(), "the happy path must log nothing: {quiet}");
+    assert_eq!(log.events(), [], "the happy path must log nothing");
 
-    // A cell missing `hook_secret_hash` fails the narrow → skipped + warned,
-    // with the caller's method and the cell id in the line.
-    let (skipped, warned) = capture_warnings(|| {
-        repo_cell_to_output(
+    for (method, message, data_text, path, logged_path) in [
+        // a `data` that fails the narrow
+        (
             "fuz_forge_repo_find",
             REPO_CELL_SKIPPED_MESSAGE,
-            row(
-                r#"{"slug":"org/repo","name":"repo","default_branch":"main"}"#,
-                path,
-            ),
-        )
-    });
-    assert!(skipped.is_none(), "a malformed cell must be skipped");
-    assert!(
-        warned.contains(REPO_CELL_SKIPPED_MESSAGE),
-        "expected the skip warning, got: {warned}"
-    );
-    assert!(
-        warned.contains("fuz_forge_repo_find") && warned.contains(&id.to_string()),
-        "the warning must name the caller + the cell id, got: {warned}"
-    );
-
-    // A `NULL` `cell.path` takes the same exit even with well-formed
-    // `data` — the TS gate is `!data || cell.path === null`, and a repo
-    // cell with no `repos/<slug>` address can't be looked up by slug,
-    // cloned, or resynced.
-    let (no_path, warned_no_path) = capture_warnings(|| {
-        repo_cell_to_output(
+            MALFORMED_DATA,
+            Some("repos/org/repo"),
+            "repos/org/repo",
+        ),
+        // a path that would forge a second line stays in its field
+        (
             "fuz_forge_repo_find",
             REPO_CELL_SKIPPED_MESSAGE,
-            row(WELL_FORMED_DATA, None),
-        )
-    });
-    assert!(
-        no_path.is_none(),
-        "a cell with a NULL path must be skipped even with well-formed data"
-    );
-    assert!(
-        warned_no_path.contains(REPO_CELL_SKIPPED_MESSAGE)
-            && warned_no_path.contains(r#"path="null""#),
-        "the NULL-path skip must warn and say so, got: {warned_no_path}"
-    );
-
-    // The `get` caller's message is its own — it 404s rather than skipping,
-    // so its line must not claim a skip (the TS twin's two distinct
-    // `log.warn` strings).
-    let (_, warned_get) = capture_warnings(|| {
-        repo_cell_to_output(
+            MALFORMED_DATA,
+            Some("repos/org/repo\nWARN forged"),
+            "repos/org/repo\nWARN forged",
+        ),
+        // A `NULL` `cell.path` takes the same exit even with well-formed
+        // `data` — the TS gate is `!data || cell.path === null`, and a repo
+        // cell with no `repos/<slug>` address can't be looked up by slug,
+        // cloned, or resynced.
+        (
+            "fuz_forge_repo_find",
+            REPO_CELL_SKIPPED_MESSAGE,
+            WELL_FORMED_DATA,
+            None,
+            "null",
+        ),
+        // The `get` caller's message is its own — it 404s rather than
+        // skipping, so its line must not claim a skip (the TS twin's two
+        // distinct `log.warn` strings).
+        (
             "fuz_forge_repo_get",
             REPO_CELL_MALFORMED_MESSAGE,
-            row(WELL_FORMED_DATA, None),
-        )
-    });
-    assert!(
-        warned_get.contains(REPO_CELL_MALFORMED_MESSAGE)
-            && !warned_get.contains(REPO_CELL_SKIPPED_MESSAGE),
-        "the get caller must log its own message, got: {warned_get}"
-    );
-}
-
-/// Run `f` with a thread-local `tracing` subscriber capturing WARN-level
-/// output, returning its value alongside the captured text.
-fn capture_warnings<T>(f: impl FnOnce() -> T) -> (T, String) {
-    use std::sync::{Arc, Mutex};
-
-    #[derive(Clone)]
-    struct SharedBuf(Arc<Mutex<Vec<u8>>>);
-    impl std::io::Write for SharedBuf {
-        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-            self.0.lock().expect("buffer lock").extend_from_slice(buf);
-            Ok(buf.len())
-        }
-        fn flush(&mut self) -> std::io::Result<()> {
-            Ok(())
-        }
+            WELL_FORMED_DATA,
+            None,
+            "null",
+        ),
+    ] {
+        let output = convert(method, message, data_text, path);
+        assert!(output.is_none(), "an unusable cell must be skipped");
+        let events = log.take_at(tracing::Level::WARN);
+        assert_eq!(events.len(), 1, "{events:#?}");
+        let event = &events[0];
+        assert_eq!(event.message, message);
+        assert_eq!(event.field("method"), Some(method));
+        assert_eq!(event.field("cell_id"), Some(id.to_string().as_str()));
+        assert_eq!(event.field("path"), Some(logged_path));
     }
-
-    let buf = SharedBuf(Arc::new(Mutex::new(Vec::new())));
-    let subscriber = tracing_subscriber::fmt()
-        .with_writer({
-            let buf = buf.clone();
-            move || buf.clone()
-        })
-        .with_max_level(tracing::Level::WARN)
-        .with_ansi(false)
-        .finish();
-    let value = tracing::subscriber::with_default(subscriber, f);
-    let captured = String::from_utf8(buf.0.lock().expect("buffer lock").clone())
-        .expect("captured log is utf-8");
-    (value, captured)
 }

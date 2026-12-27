@@ -76,11 +76,6 @@ tower.workspace = true
 # that compiles no tests; `cargo xtask check-release` refuses it on a normal edge.
 fuz_http = { workspace = true, features = ["test_router_access"] }
 
-# Thread-local `tracing` capture so a unit test can pin a `warn!` the read path
-# emits (the malformed-repo-cell skip). Already a workspace dependency — the
-# production subscriber init comes from `fuz_sys::logging`.
-tracing-subscriber.workspace = true
-
 # Signed-artifact distribution loop over the HTTP forge backend
 # (tests/signed_tool_install.rs): sign + publish a tool via `fuz_sign`, serve it
 # from an in-process router, install it back over `fuz_storage::ForgeStorage`.
