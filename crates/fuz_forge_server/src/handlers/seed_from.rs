@@ -149,13 +149,14 @@ fn ipv6_is_private(addr: Ipv6Addr) -> bool {
 /// `FUZ_FORGE_SEED_FROM_ALLOW_PRIVATE_HOSTS` and this predicate stops being
 /// consulted.
 ///
-/// Refused: loopback (127/8, `::1`), link-local (169.254/16, fe80::/10),
-/// unspecified (0.0.0.0, `::`), RFC 1918 (10/8, 172.16/12, 192.168/16), CGNAT
-/// (100.64/10), ULA (fc00::/7), IPv4-mapped IPv6 spellings of any of those, and
-/// the RFC 6761 `localhost` name — the bare label and anything under the
-/// reserved `.localhost` TLD, with or without a trailing root dot. The TLD half
-/// matters: a stock Debian resolver answers `evil.localhost` with `::1`, so the
-/// bare-label check alone would admit a loopback dial.
+/// Refused: loopback (`127/8`, `::1`), link-local (`169.254/16`, `fe80::/10`),
+/// unspecified (`0.0.0.0`, `::`), RFC 1918 (`10/8`, `172.16/12`,
+/// `192.168/16`), CGNAT (`100.64/10`), ULA (`fc00::/7`), IPv4-mapped IPv6
+/// spellings of any of those, and the RFC 6761 `localhost` name — the bare
+/// label and anything under the reserved `.localhost` TLD, with or without a
+/// trailing root dot. The TLD half matters: a stock Debian resolver answers
+/// `evil.localhost` with `::1`, so the bare-label check alone would admit a
+/// loopback dial.
 ///
 /// **Only literals and `localhost`.** This is a check on the URL's host text,
 /// not a DNS resolution: a name that resolves into a refused range —

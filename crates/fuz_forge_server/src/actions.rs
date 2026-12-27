@@ -51,7 +51,7 @@
 //! The gate ordering matches across the two backends: both dispatchers run
 //! 401 → authorization → 403 → **429** → 400, so a class declared here is
 //! charged ahead of input validation on either. Throttle-before-validate is
-//! deliberate on both sides (`fuz_actions::perform_action`, fuz_app's
+//! deliberate on both sides (`fuz_actions::perform_action`, `fuz_app`'s
 //! `perform_action`) — a flood of malformed bodies costs the sender its
 //! budget instead of slipping past the limiter on a cheap 400, and a
 //! throttled caller is answered 429 rather than a `-32602` describing the
@@ -188,7 +188,7 @@ pub fn all(app: &FuzForgeApp) -> Vec<ActionSpec> {
     ]
 }
 
-/// Auth spec for the most common shape: session OR api_token, admin role.
+/// Auth spec for the most common shape: session OR `api_token`, admin role.
 ///
 /// [`CredentialGate::Any`] is deliberate, not a default — `fuzf`'s repo
 /// commands drive these methods over `Authorization: Bearer`, so narrowing
@@ -200,7 +200,7 @@ const fn admin_auth() -> AuthSpec {
     AuthSpec::authenticated_gated(CredentialGate::Any, &[ROLE_ADMIN])
 }
 
-/// Session-only admin: rejects api_token / daemon_token credentials.
+/// Session-only admin: rejects `api_token` / `daemon_token` credentials.
 #[must_use]
 const fn session_admin_auth() -> AuthSpec {
     AuthSpec::authenticated_gated(CredentialGate::SESSION_ONLY, &[ROLE_ADMIN])

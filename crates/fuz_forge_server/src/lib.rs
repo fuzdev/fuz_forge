@@ -1,9 +1,4 @@
-#![expect(
-    clippy::doc_markdown,
-    reason = "doc prose writes project names, wire field names, and CIDR ranges like fuz_forge, author_email, and fe80::/10 as plain words"
-)]
-
-//! `fuz_forge_server` — Rust backend for fuz_forge.
+//! `fuz_forge_server` — Rust backend for `fuz_forge`.
 //!
 //! Web/storage/forge facets. Consumes the spine crates (`fuz_db`, `fuz_auth`,
 //! `fuz_http`, `fuz_cell`, `fuz_fact`, and others — see `Cargo.toml`) and
@@ -25,11 +20,11 @@
 //! - **`fuz_forge_token_policy`** ([`token_policy`]) — the scoped-token policy
 //!   grammar plus its hydrate and check for the file store and git. RPC
 //!   methods and the WS upgrade are gated by the spine's `api_token.scope`.
-//! - **fuz_forge RPC action specs** ([`actions`]) — the fuz_forge-specific
+//! - **`fuz_forge` RPC action specs** ([`actions`]) — the fuz_forge-specific
 //!   `request_response` methods (repo reads + git subprocess wrappers +
 //!   scoped-token CRUD) that compose alongside the spine's standard
 //!   actions and the `fuz_cell` cell surface.
-//! - **fuz_forge WS broadcasts** ([`broadcasts`]) — `fuz_forge_repo_updated`.
+//! - **`fuz_forge` WS broadcasts** ([`broadcasts`]) — `fuz_forge_repo_updated`.
 //! - **Subprocess primitives** ([`subprocess`]) —
 //!   [`subprocess::spawn_streaming`] + [`subprocess::spawn_collect`] over
 //!   `tokio::process::Command`.

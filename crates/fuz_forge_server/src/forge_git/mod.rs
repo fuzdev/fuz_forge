@@ -138,7 +138,7 @@ fn service_bad_request() -> Response {
 ///
 /// Deliberately **not** an axum `Query<T>` extractor. An extractor runs before
 /// the handler body, so a duplicate `?service=` key would be rejected with axum's
-/// own `400 Failed to deserialize query string: duplicate field \`service\``
+/// own ``400 Failed to deserialize query string: duplicate field `service` ``
 /// — pre-auth and pre-grammar, contradicting both this module's auth-first
 /// ordering and the off-grammar-404 invariant, and naming an internal field to
 /// anonymous callers. Reading the raw query inside the handler keeps

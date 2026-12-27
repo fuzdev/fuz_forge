@@ -27,7 +27,7 @@ pub const DEFAULT_ADDR: SocketAddr =
 
 /// The forge's concrete instantiation of
 /// [`fuz_actions::ExtraActionSpecsFactory`] over [`FuzForgeApp`] — extra specs
-/// folded in after the standard fuz_forge set.
+/// folded in after the standard `fuz_forge` set.
 ///
 /// Production passes `None`; the `testing_fuz_forge_server` binary passes
 /// `Some(_)` to inject `_testing_reset`, closing over `fuz_testing` types in

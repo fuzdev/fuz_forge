@@ -95,7 +95,7 @@ async fn server_status(
 
 /// The forge's per-account action budget.
 ///
-/// An alias for the spine default rather than a tuned bundle: fuz_app's
+/// An alias for the spine default rather than a tuned bundle: `fuz_app`'s
 /// `default_action_account_rate_limit` carries the same numbers, so accepting
 /// the default *is* the parity position. The alias exists so the wiring below
 /// and `tests::action_rate_limit_bounds_match_the_ts_twin` read one name — a
@@ -109,7 +109,7 @@ const FORGE_ACTION_IP_RATE_LIMIT: fuz_auth::RateLimiterOptions =
     fuz_auth::DEFAULT_ACTION_IP_RATE_LIMIT;
 
 /// The forge's per-account mutation budget — same alias rationale as
-/// [`FORGE_ACTION_ACCOUNT_RATE_LIMIT`], beside fuz_app's
+/// [`FORGE_ACTION_ACCOUNT_RATE_LIMIT`], beside `fuz_app`'s
 /// `default_action_mutation_rate_limit`.
 const FORGE_ACTION_MUTATION_RATE_LIMIT: fuz_auth::RateLimiterOptions =
     fuz_auth::DEFAULT_ACTION_MUTATION_RATE_LIMIT;

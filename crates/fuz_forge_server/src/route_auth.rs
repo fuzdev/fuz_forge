@@ -1,4 +1,4 @@
-//! Shared session/bearer auth gating for fuz_forge's hand-mounted REST
+//! Shared session/bearer auth gating for `fuz_forge`'s hand-mounted REST
 //! routes (the file store and `GET /api/server/status`).
 //!
 //! The spine's `account_router` / RPC dispatch resolve auth internally, and the
@@ -72,7 +72,7 @@ fn auth_required() -> Response {
 /// browser (`/api/db`) gates nowhere in this module: it is the spine's
 /// `fuz_db_admin` router, which enforces the role and credential gate this
 /// crate configures at its mount, as the TS twin's `src/lib/server/routes/db.ts`
-/// mounts fuz_app's db routes.
+/// mounts `fuz_app`'s db routes.
 ///
 /// # Errors
 ///
@@ -119,7 +119,7 @@ pub(crate) async fn require_acting_admin(
 /// Every hand-mounted route family enters here: the
 /// read-only file routes (`account: required, actor: none`), the file
 /// mutation routes (which follow it with [`require_acting_admin`]), and
-/// `GET /api/server/status`, a spine route shape fuz_app ships ungated. The
+/// `GET /api/server/status`, a spine route shape `fuz_app` ships ungated. The
 /// db-admin browser never enters here: it is the spine's `fuz_db_admin` router,
 /// configured at its mount with the role and credential gate the spine enforces.
 ///

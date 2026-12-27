@@ -1,4 +1,4 @@
-//! [`FuzForgeApp`] — composition root for the fuz_forge_server process.
+//! [`FuzForgeApp`] — composition root for the `fuz_forge_server` process.
 //!
 //! `FuzForgeApp` is the wiring root, NOT a god-object handler context: the
 //! spine's `AppBackend` beside the forge's own state.

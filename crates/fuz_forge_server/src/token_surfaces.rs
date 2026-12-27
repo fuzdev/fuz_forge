@@ -1,4 +1,4 @@
-//! fuz_forge's own non-RPC surface names — the consumer half of token
+//! `fuz_forge`'s own non-RPC surface names — the consumer half of token
 //! scoping's RPC-only rule.
 //!
 //! A narrowed api token (`TokenScope::Methods`) may call the RPC methods it

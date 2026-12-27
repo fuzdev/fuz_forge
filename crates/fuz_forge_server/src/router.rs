@@ -1,4 +1,4 @@
-//! Top-level `axum::Router` composition for fuz_forge_server.
+//! Top-level `axum::Router` composition for `fuz_forge_server`.
 //!
 //! Consumers compose their own router over the spine's `fuz_actions::server`
 //! toolkit; this module is the forge's.
@@ -39,8 +39,8 @@
 //!
 //! Single `"fuz_forge"` migration namespace, applied last in the chain
 //! [`fuz_forge_migration_namespaces`] builds — `fuz_auth::AUTH_MIGRATIONS`,
-//! `fuz_cell::CELL_MIGRATIONS`, `fuz_fact::FACT_MIGRATIONS`, then fuz_forge's
-//! own — handed to `fuz_db::run_migrations`. The fuz_forge namespace owns only
+//! `fuz_cell::CELL_MIGRATIONS`, `fuz_fact::FACT_MIGRATIONS`, then `fuz_forge`'s
+//! own — handed to `fuz_db::run_migrations`. The `fuz_forge` namespace owns only
 //! `fuz_forge_api_token_policy`; the cell substrate
 //! (`cell`/`cell_grant`/`cell_field`/`cell_item`) belongs to
 //! `fuz_cell` and the fact substrate (`fact`/`fact_ref`/`memo`/`fact_holder`) to
@@ -103,9 +103,9 @@ pub const FUZ_FORGE_BROWSABLE_TABLES: &[&str] = &[
     "fuz_forge_api_token_policy",
 ];
 
-/// The full migration chain fuz_forge applies, in order.
+/// The full migration chain `fuz_forge` applies, in order.
 ///
-/// The spine (auth → cell → fact) plus fuz_forge's own
+/// The spine (auth → cell → fact) plus `fuz_forge`'s own
 /// namespace. Shared by [`build_router`]'s migration run and the `fuzfd
 /// db-status` subcommand so the two never drift.
 #[must_use]
@@ -190,7 +190,7 @@ pub enum BuiltRouter {
 /// forge's token-policy table), the keeper resolved into the daemon-token
 /// state when the test binary injected one, bootstrap availability, the
 /// audit-row fan-out to the admin audit streams and then the one revocation
-/// guard over every live transport (WebSockets and those streams), and
+/// guard over every live transport (WebSocket connections and those streams), and
 /// `/ready` — then composes the forge over it.
 ///
 /// `options.backend.daemon_token_state` is only ever supplied by the test

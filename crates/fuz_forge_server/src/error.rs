@@ -5,7 +5,7 @@
 //! the binary's exit-code policy.
 
 /// Cross-cutting errors raised from fuz_forge-specific subsystems
-/// (forge_git, subprocess, token_policy).
+/// (`forge_git`, `subprocess`, `token_policy`).
 ///
 /// REST handlers do **not** render this type: every response body is written
 /// at the handler as a `rest_error_response(status, "<literal>")`.

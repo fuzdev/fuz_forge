@@ -16,7 +16,8 @@ use crate::text::utf16_len;
 /// name.
 ///
 /// Field order: `H h s an ae aI P` →
-/// (full_sha, short_sha, subject, author_name, author_email, author_date_iso, parents).
+/// (`full_sha`, `short_sha`, `subject`, `author_name`, `author_email`,
+/// `author_date_iso`, `parents`).
 ///
 /// Byte-identical to `parse.ts:LOG_RECORD_FORMAT` (the TS twin).
 pub const LOG_RECORD_FORMAT: &str = "%H%x00%h%x00%s%x00%an%x00%ae%x00%aI%x00%P";
