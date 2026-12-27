@@ -134,7 +134,7 @@ describe('ServerEnv', () => {
 		}
 	});
 
-	test('the store-path overrides are optional strings', () => {
+	test('the store-path overrides are optional', () => {
 		const absent = parse_env({});
 		assert(absent.ok);
 		assert.strictEqual(absent.value.FUZ_FORGE_FACT_STORE_PATH, undefined);
@@ -142,6 +142,21 @@ describe('ServerEnv', () => {
 		const set = parse_env({ FUZ_FORGE_FACT_STORE_PATH: '~/facts' });
 		assert(set.ok);
 		assert.strictEqual(set.value.FUZ_FORGE_FACT_STORE_PATH, '~/facts');
+	});
+
+	test('a blank store path is refused, naming the var', () => {
+		// read as unset, it would hide a deploy template that rendered it empty; twin of
+		// the Rust `a_blank_store_path_hard_fails_naming_the_var`
+		for (const name of ['FUZ_FORGE_FACT_STORE_PATH', 'FUZ_FORGE_REPO_STORE_PATH'] as const) {
+			for (const blank of ['', ' ', '\t\n']) {
+				const result = parse_env({ [name]: blank });
+				assert(!result.ok, `${name}=${JSON.stringify(blank)}`);
+				assert.deepStrictEqual(
+					result.issues.map((issue) => issue.path),
+					[[name]]
+				);
+			}
+		}
 	});
 
 	test('every forge field has a description', () => {

@@ -87,12 +87,12 @@ pub struct FuzForgeEnv {
     pub git_path: String,
 
     /// Override for the disk-backed fact storage root. `None` when
-    /// `FUZ_FORGE_FACT_STORE_PATH` is unset — read it through
+    /// `FUZ_FORGE_FACT_STORE_PATH` is unset; a blank one is refused. Read it through
     /// [`FuzForgeEnv::fact_store_root`], which defaults to `<home>/facts`.
     pub fact_store_path: Option<PathBuf>,
 
     /// Override for the forge git bare-repo root. `None` when
-    /// `FUZ_FORGE_REPO_STORE_PATH` is unset — read it through
+    /// `FUZ_FORGE_REPO_STORE_PATH` is unset; a blank one is refused. Read it through
     /// [`FuzForgeEnv::repo_store_root`], which defaults to `<home>/repos`.
     pub repo_path: Option<PathBuf>,
 
@@ -207,8 +207,10 @@ impl FuzForgeEnv {
         // unset leaves the value verbatim there, and a relative one expands.
         // Without the expansion a `~/…` store path lands literally (a `./~`
         // directory under the daemon's cwd) where the TS forge expands it.
-        let fact_store_path = get("FUZ_FORGE_FACT_STORE_PATH").map(|s| fuz_sys::expand_tilde(&s));
-        let repo_path = get("FUZ_FORGE_REPO_STORE_PATH").map(|s| fuz_sys::expand_tilde(&s));
+        let fact_store_path =
+            non_blank(get, "FUZ_FORGE_FACT_STORE_PATH")?.map(|s| fuz_sys::expand_tilde(&s));
+        let repo_path =
+            non_blank(get, "FUZ_FORGE_REPO_STORE_PATH")?.map(|s| fuz_sys::expand_tilde(&s));
         // `FUZ_FORGE_HOME` empty-or-unset both fall through to the default,
         // matching the TS `fuz_forge_home(deps)`'s truthiness check on the
         // override — an exported-but-empty var must not relocate the forge to
@@ -268,6 +270,21 @@ impl FuzForgeEnv {
             file_store_max_concurrent_uploads,
             seed_from_allow_private_hosts,
         })
+    }
+}
+
+/// An optional var's value, refusing a blank one: read as a path it would name
+/// the working directory. The spine reads `FUZ_BOOTSTRAP_TOKEN_PATH` by the same
+/// rule, and refuses in the same words.
+fn non_blank(
+    get: &impl Fn(&str) -> Option<String>,
+    key: &str,
+) -> Result<Option<String>, StartupError> {
+    match get(key) {
+        Some(value) if value.trim().is_empty() => Err(StartupError::Config(format!(
+            "{key}: blank: set a value or leave it unset"
+        ))),
+        value => Ok(value),
     }
 }
 
@@ -413,6 +430,30 @@ mod tests {
         ]);
         assert_eq!(env.fact_store_root(), PathBuf::from("/explicit/facts"));
         assert_eq!(env.repo_store_root(), PathBuf::from("/explicit/repos"));
+    }
+
+    /// A blank store path refuses the boot: read as a path it would put the
+    /// store in the working directory, read as unset it would hide a deploy
+    /// template that rendered it empty. The spine refuses a blank
+    /// `FUZ_BOOTSTRAP_TOKEN_PATH` in the same words.
+    #[test]
+    fn a_blank_store_path_hard_fails_naming_the_var() {
+        for var in ["FUZ_FORGE_FACT_STORE_PATH", "FUZ_FORGE_REPO_STORE_PATH"] {
+            for blank in ["", " ", "\t\n"] {
+                let err = FuzForgeEnv::from_vars(&|k| match k {
+                    "FUZ_ALLOWED_ORIGINS" => Some("http://localhost".to_owned()),
+                    "FUZ_TRUSTED_PROXIES" => Some(",".to_owned()),
+                    k if k == var => Some(blank.to_owned()),
+                    _ => None,
+                })
+                .expect_err("a blank store path must refuse the boot");
+                assert_eq!(err.exit_code(), 2);
+                assert_eq!(
+                    err.to_string(),
+                    format!("invalid configuration: {var}: blank: set a value or leave it unset")
+                );
+            }
+        }
     }
 
     /// `FUZ_FORGE_HOME` rides the `from_vars` seam like every other var, so the

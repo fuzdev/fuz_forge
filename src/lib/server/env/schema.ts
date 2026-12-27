@@ -1,7 +1,7 @@
 import { meta } from '@fuzdev/fuz_schema/meta.ts';
-import { object, optional, string, with_default, type Infer } from '@fuzdev/fuz_schema/schema.ts';
+import { object, optional, with_default, type Infer } from '@fuzdev/fuz_schema/schema.ts';
 import { BaseServerEnv } from '@fuzdev/fuz_app/server/env.ts';
-import { env_integer, EnvStringbool } from '@fuzdev/fuz_app/env/env_schemas.ts';
+import { env_integer, EnvNonBlankString, EnvStringbool } from '@fuzdev/fuz_app/env/env_schemas.ts';
 
 /**
  * The TS server's env: fuz_app's `BaseServerEnv` and the forge's own variables. Twin of the
@@ -35,17 +35,17 @@ export const ServerEnv = object({
 		description: 'Ceiling on concurrent streaming uploads to the file store (default 4)'
 	}),
 	/**
-	 * The directory for facts too large to keep in the database, `~` expanded. Unset or empty,
-	 * it is `facts` in the forge home (`fuz_forge_home`).
+	 * The directory for facts too large to keep in the database, `~` expanded. Unset, it
+	 * is `facts` in the forge home (`fuz_forge_home`). A blank one is refused.
 	 */
-	FUZ_FORGE_FACT_STORE_PATH: meta(optional(string), {
+	FUZ_FORGE_FACT_STORE_PATH: meta(optional(EnvNonBlankString), {
 		description: 'Override for the on-disk fact-byte store (default <FUZ_FORGE_HOME>/facts)'
 	}),
 	/**
-	 * The directory for the bare repos the forge hosts, `~` expanded. Unset or empty, it is
-	 * `repos` in the forge home. Read it through `repo_store_root`.
+	 * The directory for the bare repos the forge hosts, `~` expanded. Unset, it is `repos`
+	 * in the forge home. A blank one is refused. Read it through `repo_store_root`.
 	 */
-	FUZ_FORGE_REPO_STORE_PATH: meta(optional(string), {
+	FUZ_FORGE_REPO_STORE_PATH: meta(optional(EnvNonBlankString), {
 		description: 'Override for the bare-git-repo store (default <FUZ_FORGE_HOME>/repos)'
 	}),
 	/**

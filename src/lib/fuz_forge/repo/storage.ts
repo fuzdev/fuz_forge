@@ -33,7 +33,8 @@ import { git_env, shown_git_text } from '../../server/git/read.ts';
 
 /**
  * The directory the repos live under: `FUZ_FORGE_REPO_STORE_PATH`, tilde-expanded, or
- * `<fuz_forge_home>/repos` when that is unset or empty.
+ * `<fuz_forge_home>/repos` when that is unset or empty. It reads the variable without
+ * `ServerEnv`, which refuses a blank one at boot.
  */
 export const repo_store_root = (deps: Pick<EnvDeps, 'env_get'>): string => {
 	const raw = deps.env_get('FUZ_FORGE_REPO_STORE_PATH');
