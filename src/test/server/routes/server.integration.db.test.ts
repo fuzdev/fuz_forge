@@ -126,9 +126,10 @@ const fuz_forge_rpc_endpoints = (ctx: AppServerContext) =>
  * Bootstrap config — production wires bootstrap (live when
  * `BOOTSTRAP_TOKEN_PATH` is set), so suite options must too, keeping the
  * surface spec and live app in sync. `surface_only` mounts the route shape
- * with permanent-403 semantics: this suite doesn't drive the success path,
- * and bootstrap audit-completeness coverage lives in
- * `bootstrap_account.db.test.ts` (see fuz_app's testing CLAUDE.md).
+ * with permanent-403 semantics: this suite doesn't drive the success path.
+ * fuz_app's audit-completeness suite leaves `bootstrap` out, because the
+ * fixture's keeper is already bootstrapped; fuz_app's own tests hold the
+ * success path and its audit row.
  */
 const fuz_forge_bootstrap_config = { mode: 'surface_only' } as const;
 
