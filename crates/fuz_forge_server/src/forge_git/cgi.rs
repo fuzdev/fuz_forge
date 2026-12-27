@@ -34,6 +34,7 @@ use tokio_util::io::{ReaderStream, StreamReader};
 use crate::subprocess::{SpawnStreamingHandle, SpawnStreamingOptions, spawn_streaming};
 
 use super::auth::GitAuthOk;
+use super::read::shown_git_text;
 
 /// Cap on the CGI-head separator search. Matches `CGI_HEAD_MAX_BYTES`
 /// in `git_cgi.ts`.
@@ -225,14 +226,15 @@ async fn read_cgi_head(stdout: &mut ChildStdout, child: &mut Child) -> Result<Ve
 }
 
 /// Spawn a background drain of `stderr` so subprocess complaints surface on the
-/// server log; the response body comes from stdout.
+/// server log, as [`shown_git_text`] has them; the response body comes from
+/// stdout.
 fn drain_stderr(mut stderr: ChildStderr) {
     tokio::spawn(async move {
         let mut buf = Vec::new();
         let _ = stderr.read_to_end(&mut buf).await;
         if !buf.is_empty() {
             tracing::warn!(
-                stderr = %String::from_utf8_lossy(&buf).trim(),
+                stderr = %shown_git_text(&String::from_utf8_lossy(&buf)),
                 "forge: git http-backend stderr",
             );
         }
@@ -529,6 +531,39 @@ mod tests {
     //!   here; both now split on space/tab alone.
 
     use super::*;
+
+    /// What git and the hooks write to stderr holds text the pusher chose, so the
+    /// log line is one line, no control character, and an excerpt.
+    #[tokio::test]
+    async fn the_logged_stderr_is_escaped_and_cut() {
+        let warnings = crate::test_log::CapturedWarnings::start();
+        let script = "printf 'fatal: \\033[2J\\nerror: forged %8000s\\n' x >&2";
+        let handle = spawn_streaming(
+            "sh",
+            ["-c", script],
+            &SpawnStreamingOptions {
+                env: HashMap::from([("PATH".to_owned(), "/usr/bin:/bin".to_owned())]),
+                cwd: None,
+            },
+        )
+        .expect("sh spawns");
+        drain_stderr(handle.stderr);
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(10);
+        let logged = loop {
+            let text = warnings.text();
+            if !text.is_empty() || tokio::time::Instant::now() > deadline {
+                break text;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        };
+        assert!(
+            logged.contains("stderr=fatal: \\u{1b}[2J\\nerror: forged "),
+            "{logged:?}"
+        );
+        let line = logged.strip_suffix('\n').expect("a line");
+        assert!(!line.chars().any(char::is_control), "{line:?}");
+        assert!(line.len() < 8000, "cut: {} bytes", line.len());
+    }
 
     /// A closed `ChildStdout` for [`build_proxy_response`], whose signature
     /// owns a real pipe handle. The body under test is entirely the

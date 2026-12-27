@@ -35,11 +35,12 @@ const SLUG = 'fuzdev/fuz_app';
 
 /**
  * Build a `SpawnStreamingHandle` whose stdout yields `stdout_bytes`
- * (chunked as a single push) then closes. stderr and stdin are inert.
+ * (chunked as a single push) then closes. stderr yields `stderr_text`,
+ * and stdin is inert.
  * Used to drive the CGI-head parser into its error branches without
  * spawning a real subprocess.
  */
-const make_fake_handle = (stdout_bytes: Uint8Array): SpawnStreamingHandle => ({
+const make_fake_handle = (stdout_bytes: Uint8Array, stderr_text = ''): SpawnStreamingHandle => ({
 	stdin: new WritableStream<Uint8Array>({
 		write() {
 			/* swallow */
@@ -56,6 +57,7 @@ const make_fake_handle = (stdout_bytes: Uint8Array): SpawnStreamingHandle => ({
 	}),
 	stderr: new ReadableStream<Uint8Array>({
 		start(controller) {
+			if (stderr_text) controller.enqueue(new TextEncoder().encode(stderr_text));
 			controller.close();
 		}
 	}),
@@ -137,6 +139,24 @@ describe_db('repo_git CGI head error paths', (get_db) => {
 			// the 64 KiB cap and bail out as 502.
 			const oversize = new Uint8Array(128 * 1024).fill(0x41); // 'A'
 			const fake_spawn: SpawnStreaming = () => make_fake_handle(oversize);
+			const test_app = await build_test_app(get_db, fake_spawn);
+			const admin = await test_app.create_account({ roles: [ROLE_ADMIN] });
+			await seed_repo_cell(get_db());
+
+			const res = await advertise(test_app, SLUG, 'git-upload-pack', {
+				Authorization: basic_header(admin.account.username, admin.api_token)
+			});
+			assert.strictEqual(res.status, 502);
+		});
+
+		test("the child's stderr is escaped onto one line of the log", async () => {
+			// it holds text the pusher chose; twin of the Rust
+			// `the_logged_stderr_is_escaped_and_cut`
+			expect_logged_error(
+				'CGI head missing separator before stdout EOF); stderr: "fatal: \\u001b[2J\\u000aerror: forged"'
+			);
+			const fake_spawn: SpawnStreaming = () =>
+				make_fake_handle(new Uint8Array(0), 'fatal: \u001b[2J\nerror: forged\n');
 			const test_app = await build_test_app(get_db, fake_spawn);
 			const admin = await test_app.create_account({ roles: [ROLE_ADMIN] });
 			await seed_repo_cell(get_db());

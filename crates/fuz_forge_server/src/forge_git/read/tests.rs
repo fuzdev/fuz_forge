@@ -245,6 +245,25 @@ fn fail_detail_mirrors_the_ts_rendering() {
     );
 }
 
+/// git echoes the client's ref and path text into the stderr a failed read
+/// logs, so the detail is one line, no control character, and an excerpt.
+#[test]
+fn fail_detail_escapes_and_cuts_stderr() {
+    assert_eq!(
+        fail_detail(&GitFail::Nonzero {
+            stderr: "fatal: \u{1b}[31mred\nerror: forged\n".to_owned(),
+            code: 128,
+        }),
+        "fatal: \\u{1b}[31mred\\nerror: forged"
+    );
+    let long = fail_detail(&GitFail::Nonzero {
+        stderr: "x".repeat(1_000_000),
+        code: 128,
+    });
+    assert!(long.ends_with("..."), "cut");
+    assert!(long.len() < 8000, "cut: {} bytes", long.len());
+}
+
 /// Real subprocess against a real bare repo: an absent ref exits non-zero,
 /// and its stderr is wording [`is_no_such_ref_stderr`] admits — the arm
 /// every caller's `not_found` / empty-page / `None`-tip mapping keys off.

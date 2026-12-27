@@ -383,6 +383,32 @@ describe('init / clone / install_hooks (filesystem)', () => {
 		assert.notInclude(entries, `${id}.git`);
 	});
 
+	test("a failed step's output is escaped and cut in the message", async () => {
+		// The output is text the server did not write, a seed host's included, and the
+		// message is what the route logs. Twin of the Rust suite's
+		// `a_failed_steps_output_is_escaped_and_cut_in_the_message`.
+		const failing_deps = {
+			...make_runtime_with_store(scoped_store),
+			spawn_collect: async () => ({
+				success: false,
+				code: 128,
+				stdout: new Uint8Array(),
+				stderr: new TextEncoder().encode(
+					`remote: \u001b[2J\nerror: forged ${'x'.repeat(100_000)}\n`
+				)
+			})
+		};
+		const error = await assert_rejects(() => init_bare_repo(failing_deps, fresh_id('init-escape')));
+		assert.ok(
+			error.message.startsWith(
+				'git init --bare failed: "remote: \\u001b[2J\\u000aerror: forged xxx'
+			),
+			error.message.slice(0, 200)
+		);
+		assert.ok(error.message.endsWith('..."'), 'cut');
+		assert.isBelow(error.message.length, 8000);
+	});
+
 	test('a stalled seed clone times out and leaves no residue', async () => {
 		// Accepts the connection and never answers. Twin of the Rust suite's
 		// `a_stalled_seed_clone_times_out_and_leaves_no_residue`.

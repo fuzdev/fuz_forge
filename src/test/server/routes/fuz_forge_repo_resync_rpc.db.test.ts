@@ -168,7 +168,7 @@ describe_db('fuz_forge_repo_resync', (get_db) => {
 
 	test('leaves the cell untouched on transient subprocess failure', async () => {
 		expect_logged_error(
-			'[fuz_forge_repo_resync] subprocess failed for repos/fuzdev/fuz_app: fatal: not a git repository'
+			'[fuz_forge_repo_resync] subprocess failed for repos/fuzdev/fuz_app: "fatal: not a git repository'
 		);
 		const id = await seed_repo_cell(get_db(), create_pushed_repo_cell_data({ head_sha: SHA_OLD }));
 		fake_response = () => ({

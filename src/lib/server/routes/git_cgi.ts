@@ -21,6 +21,7 @@ import {
 
 import { repo_path } from '../../fuz_forge/repo/storage.ts';
 import { concat_uint8 } from '../../runtime/bytes.ts';
+import { shown_git_text } from '../git/read.ts';
 import type { SpawnStreaming, SpawnStreamingHandle } from '../subprocess.ts';
 import type { GitAuthOk, GitRequest } from './repo_git_auth.ts';
 
@@ -177,7 +178,7 @@ export const proxy_to_git_http_backend = async (
 		await handle.status.catch(() => undefined);
 		const reason = to_error_message(err);
 		deps.log.error(
-			`repo_git: git http-backend CGI head parse failed (${reason}); stderr: ${read_stderr().trim()}`
+			`repo_git: git http-backend CGI head parse failed (${reason}); stderr: ${shown_git_text(read_stderr())}`
 		);
 		return plain_text_answer(502, 'Forge subprocess error\n');
 	}
@@ -190,7 +191,7 @@ export const proxy_to_git_http_backend = async (
 		void handle.status.then(() => {
 			const stderr_text = read_stderr();
 			if (stderr_text.trim()) {
-				deps.log.warn(`repo_git: git http-backend stderr: ${stderr_text.trim()}`);
+				deps.log.warn(`repo_git: git http-backend stderr: ${shown_git_text(stderr_text)}`);
 			}
 		});
 	}

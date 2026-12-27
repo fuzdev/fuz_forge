@@ -54,6 +54,8 @@ pub mod env;
 pub mod error;
 #[cfg(test)]
 mod parity;
+#[cfg(test)]
+mod test_log;
 mod text;
 
 // === fuz_forge-specific subsystems ===

@@ -18,6 +18,8 @@
  */
 
 import { to_error_message } from '@fuzdev/fuz_util/error.ts';
+import { truncate } from '@fuzdev/fuz_util/string.ts';
+import { quote_ascii } from '@fuzdev/fuz_app/http/origin.ts';
 import type { EnvDeps } from '@fuzdev/fuz_app/runtime/deps.ts';
 
 import {
@@ -186,6 +188,23 @@ export const git_env = (deps: Pick<EnvDeps, 'env_get'>): Record<string, string> 
 });
 
 /**
+ * Most UTF-16 code units of a git subprocess's output that a log line shows, before
+ * escaping. Twin of `MAX_SHOWN_GIT_TEXT` in `forge_git/read.rs`, which counts bytes.
+ */
+const MAX_SHOWN_GIT_TEXT = 4096;
+
+/**
+ * What a git subprocess printed, for the log: trimmed, cut, then quoted in ASCII on one
+ * line.
+ *
+ * The text is not the server's own. A seed clone's stderr carries what the remote host
+ * sends, a read's the client's ref and path, a push's what the pusher named. Twin of
+ * `shown_git_text` in `forge_git/read.rs`, whose escapes differ.
+ */
+export const shown_git_text = (text: string): string =>
+	quote_ascii(truncate(text.trim(), MAX_SHOWN_GIT_TEXT));
+
+/**
  * Runs `git -C <repo_path>` under `git_env`, with an output cap and
  * `GIT_READ_TIMEOUT_MS`. It rejects as a `SpawnCollect` does. Twin of `git_collect` in
  * `forge_git/read.rs`.
@@ -241,9 +260,14 @@ const run_git = async (
 	return { ok: true, stdout: result.stdout };
 };
 
-/** The `detail` of a failed `GitRun`: git's stderr, or `exit code N` when it printed none. */
-const fail_detail = (r: Extract<GitRun, { ok: false }>): string =>
-	r.kind === 'nonzero' ? r.stderr || `exit code ${r.code}` : r.detail;
+/**
+ * The `detail` of a failed `GitRun`: git's stderr as `shown_git_text` has it, or
+ * `exit code N` when it printed none.
+ */
+const fail_detail = (r: Extract<GitRun, { ok: false }>): string => {
+	if (r.kind !== 'nonzero') return r.detail;
+	return r.stderr ? shown_git_text(r.stderr) : `exit code ${r.code}`;
+};
 
 /**
  * Runs a `git log -z` and parses it. A run killed at `MAX_LOG_BYTES` has the commits that were

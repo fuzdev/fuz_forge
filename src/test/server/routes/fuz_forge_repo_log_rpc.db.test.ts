@@ -287,7 +287,7 @@ describe_db('fuz_forge_repo_log', (get_db) => {
 
 	test('throws service_unavailable on unrecognized subprocess failure', async () => {
 		expect_logged_error(
-			'[fuz_forge_repo_log] subprocess failed for repos/fuzdev/fuz_app: fatal: not a git repository'
+			'[fuz_forge_repo_log] subprocess failed for repos/fuzdev/fuz_app: "fatal: not a git repository'
 		);
 		const id = await seed_repo_cell(get_db(), create_pushed_repo_cell_data());
 		fake_response = () => ({

@@ -23,6 +23,7 @@ use fuz_forge_wire::output::{
     BlobBody, CommitDetail, CommitDiff, CommitSummary, RefEntry, RepoBlobOutput, TreeEntry,
 };
 use fuz_http::{JsonrpcError, invalid_params, not_found, service_unavailable};
+use fuz_sys::text::{escape_message, truncate};
 
 use super::parse::{
     BARE_LOG_RECORD_FORMAT, COMMIT_DETAIL_FORMAT, LOG_RECORD_FORMAT, REF_RECORD_FORMAT,
@@ -102,6 +103,21 @@ pub fn git_env(git_path: &str) -> std::collections::HashMap<String, String> {
     env.insert("GIT_CONFIG_NOSYSTEM".into(), "1".into());
     env.insert("GIT_NO_REPLACE_OBJECTS".into(), "1".into());
     env
+}
+
+/// Most bytes of a git subprocess's output a log line shows, before escaping.
+/// Twin of `MAX_SHOWN_GIT_TEXT` in `read.ts`, which counts UTF-16 code units.
+const MAX_SHOWN_GIT_TEXT: usize = 4096;
+
+/// What a git subprocess printed, or a message holding it, for the log: trimmed,
+/// cut to [`MAX_SHOWN_GIT_TEXT`], then escaped onto one line.
+///
+/// The text is not the server's own. A seed clone's stderr carries what the
+/// remote host sends, a read's the client's ref and path, a push's what the
+/// pusher named. Twin of `read.ts:shown_git_text`, which quotes the text and
+/// escapes it to ASCII.
+pub fn shown_git_text(text: &str) -> String {
+    escape_message(&truncate(text.trim(), MAX_SHOWN_GIT_TEXT))
 }
 
 /// Run `git -C <repo_path> <sub_args...>` with the locked-down [`git_env`] and
@@ -189,8 +205,9 @@ async fn git_run_within(
     }
 }
 
-/// Render the log detail for a failed git read: the stderr (or `exit code N`
-/// when stderr is empty) for a non-zero exit, else the failure's own message.
+/// Render the log detail for a failed git read: the stderr as
+/// [`shown_git_text`] has it (or `exit code N` when stderr is empty) for a
+/// non-zero exit, else the failure's own message.
 /// Twin of `read.ts:fail_detail`.
 fn fail_detail(fail: &GitFail) -> String {
     match fail {
@@ -200,7 +217,7 @@ fn fail_detail(fail: &GitFail) -> String {
             if stderr.is_empty() {
                 format!("exit code {code}")
             } else {
-                stderr.clone()
+                shown_git_text(stderr)
             }
         }
     }

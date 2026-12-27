@@ -68,7 +68,7 @@ time.workspace = true
 url.workspace = true
 
 [dev-dependencies]
-# `ServiceExt::oneshot` for the router's `client_ip` posture tests.
+# `ServiceExt::oneshot`, for a unit test that drives one route's bare router.
 tower.workspace = true
 # Re-declare fuz_http (already a normal dep) with the test-only
 # `GatedRouter::into_router_for_testing`, so a unit test can drive the composed

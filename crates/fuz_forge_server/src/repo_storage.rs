@@ -25,7 +25,7 @@ use tokio::time::Instant;
 use uuid::Uuid;
 
 use crate::error::FuzForgeError;
-use crate::forge_git::read::git_env;
+use crate::forge_git::read::{git_env, shown_git_text};
 use crate::subprocess::{SpawnCollectOptions, spawn_collect};
 
 /// Cap on stdout/stderr collected from storage subprocesses (git/chmod).
@@ -47,13 +47,16 @@ pub const HOOK_WRITE_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// A failed storage step. The text is operator-only: callers log it and answer
 /// a fixed message.
+///
+/// A variant holds the step's output as the subprocess wrote it. `Display` shows
+/// it through [`shown_git_text`], so it can't add a line to the log.
 #[derive(Debug, thiserror::Error)]
 pub enum StorageError {
     /// A subprocess outlived the budget and was killed.
-    #[error("{0}")]
+    #[error("{}", shown_git_text(.0))]
     TimedOut(String),
     /// Anything else, naming the failed git or filesystem step.
-    #[error("{0}")]
+    #[error("{}", shown_git_text(.0))]
     Failed(String),
 }
 
@@ -866,6 +869,31 @@ mod tests {
             .map(|entry| entry.expect("store entry").file_name())
             .collect();
         assert!(left.is_empty(), "left in the store: {left:?}");
+    }
+
+    /// A failed step's output is text the program did not write, a seed host's
+    /// included, and the error's `Display` is what the callers log: one line, no
+    /// control character, and no more than an excerpt.
+    #[tokio::test]
+    async fn a_failed_steps_output_is_escaped_and_cut_in_the_message() {
+        let script = "printf 'remote: \\033[2J\\nerror: forged %8000s\\n' x >&2; exit 1";
+        let err = run_ok(
+            &test_git_path(),
+            "sh",
+            vec!["-c".into(), script.into()],
+            "git clone --bare",
+            test_deadline(),
+        )
+        .await
+        .expect_err("the script exits 1");
+        let shown = err.to_string();
+        assert!(!shown.chars().any(char::is_control), "{shown:?}");
+        assert!(
+            shown.starts_with("git clone --bare failed: remote: \\u{1b}[2J\\nerror: forged "),
+            "{shown}"
+        );
+        assert!(shown.ends_with("..."), "{shown}");
+        assert!(shown.len() < 8000, "cut: {} bytes", shown.len());
     }
 
     /// The transport pin holds independently of the `seed_from` grammar: a

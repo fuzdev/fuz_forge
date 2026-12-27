@@ -208,6 +208,42 @@ describe('read_log stderr classification', () => {
 	});
 });
 
+describe('the detail of a failed read', () => {
+	// git echoes the client's ref and path text into the stderr that the routes log.
+	// Twin of the Rust `fail_detail_escapes_and_cuts_stderr`.
+	const failing_with = (stderr: string): GitReadDeps => ({
+		runtime: { env_get: () => undefined },
+		spawn_collect: async () => ({
+			stdout: new Uint8Array(),
+			stderr: new TextEncoder().encode(stderr),
+			code: 128,
+			success: false
+		})
+	});
+	const detail_of = async (stderr: string): Promise<string> => {
+		const result = await read_refs(failing_with(stderr), { repo_path: '/nonexistent.git' });
+		assert(!result.ok);
+		return result.detail;
+	};
+
+	test("git's stderr is escaped onto one line", async () => {
+		assert.strictEqual(
+			await detail_of('fatal: \u001b[31mred\nerror: forged\n'),
+			'"fatal: \\u001b[31mred\\u000aerror: forged"'
+		);
+	});
+
+	test("git's stderr is cut", async () => {
+		const detail = await detail_of('x'.repeat(1_000_000));
+		assert.ok(detail.endsWith('..."'), 'cut');
+		assert.isBelow(detail.length, 8000);
+	});
+
+	test('an empty stderr leaves the exit code', async () => {
+		assert.strictEqual(await detail_of(''), 'exit code 128');
+	});
+});
+
 describe('read timeouts', () => {
 	const runtime = { env_get: () => undefined };
 

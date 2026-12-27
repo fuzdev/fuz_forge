@@ -29,7 +29,7 @@ import { to_error_message } from '@fuzdev/fuz_util/error.ts';
 
 import { fuz_forge_home, resolve_tilde } from '../../runtime/path.ts';
 import { is_spawn_timeout, type SpawnCollect } from '../../server/subprocess.ts';
-import { git_env } from '../../server/git/read.ts';
+import { git_env, shown_git_text } from '../../server/git/read.ts';
 
 /**
  * The directory the repos live under: `FUZ_FORGE_REPO_STORE_PATH`, tilde-expanded, or
@@ -156,7 +156,7 @@ export interface RepoCommandDeps {
 
 /**
  * Runs a storage subprocess under `git_env`, and throws unless it exits 0. The message
- * starts with `label` and carries what the command printed.
+ * starts with `label` and carries what the command printed, as `shown_git_text` has it.
  *
  * The limit here is the longest any budget allows. A caller bounds a sequence of runs
  * by passing in a `spawn_collect` from `spawn_collect_within`.
@@ -188,7 +188,7 @@ const run_ok = async (
 	const decoder = new TextDecoder('utf-8');
 	const stderr = decoder.decode(result.stderr).trim();
 	const detail = stderr.length === 0 ? decoder.decode(result.stdout) : stderr;
-	throw new Error(`${label} failed: ${detail}`);
+	throw new Error(`${label} failed: ${shown_git_text(detail)}`);
 };
 
 /**
