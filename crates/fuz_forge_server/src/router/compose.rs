@@ -176,10 +176,9 @@ pub(super) fn compose_full_router(
     // `peer/ping` declares `RateLimitClass::Ip` on both spines (`rate_limit:
     // 'ip'` on the TS `peer_ping_action_spec`), and the mounted cell bundle
     // adds `cell_get` / `cell_find` / `cell_field_find` / `cell_item_find`,
-    // whose TS twins carry the same class. On this backend `peer/ping`'s class
-    // is what stops an anonymous HTTP caller looping the no-transport refusal
-    // for two pool checkouts apiece; the TS twin's public auth shape skips the
-    // authorization phase, so there it only bounds fan-out.
+    // whose TS twins carry the same class. Neither spine checks out a database
+    // client to dispatch `peer/ping`: its class bounds how many pending
+    // requests and outbound frames one address can make the server hold.
     //
     // Both spines carry the same bounds — `DEFAULT_ACTION_IP_RATE_LIMIT` is
     // 600 / 15 min beside fuz_app's `default_action_ip_rate_limit`, the
