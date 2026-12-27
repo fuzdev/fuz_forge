@@ -3,10 +3,10 @@
 //! Port of `src/lib/server/routes/fuz_forge_token.ts`:
 //! `fuz_forge_token_create_scoped` / `fuz_forge_token_policy_find`. Maps the
 //! wire `template` discriminated union onto the [`FuzForgeTokenTemplate`]
-//! grammar, derives the policy doc via the shared [`policy_from_template`], and
-//! writes the `api_token` + `fuz_forge_api_token_policy` rows in one tx, after
-//! the account lock and session re-read the spine's own mint takes; like that
-//! mint, it enforces the account's token cap and writes a `token_create` row.
+//! grammar and derives the policy doc via the shared [`policy_from_template`].
+//! The spine's [`create_capped_api_token`] mints the token, as it does for
+//! `account_token_create`, and the `fuz_forge_api_token_policy` row is written
+//! after it in the same transaction.
 
 #![expect(
     clippy::empty_enums,
@@ -19,18 +19,12 @@ use std::sync::Arc;
 use futures::future::BoxFuture;
 use fuz_actions::ActionContext;
 use fuz_auth::account_action_specs::DEFAULT_MAX_TOKENS;
-use fuz_auth::account_queries::query_account_lock_live;
-use fuz_auth::api_token::generate_api_token;
-use fuz_auth::api_token_queries::{query_api_token_enforce_limit, query_create_api_token};
-use fuz_auth::audit_emitter::{AuditLogInput, credential_type_value};
-use fuz_auth::audit_event_type::AuditEventType;
-use fuz_auth::connection_closer::ConnectionCloseTarget;
-use fuz_auth::session_queries::query_session_is_live;
+use fuz_auth::api_token_queries::{CreateCappedApiTokenOptions, create_capped_api_token};
 use fuz_auth::token_scope::TokenScopeDocument;
 use fuz_forge_wire::output::{TokenCreateScopedOutput, TokenPolicyEntry, TokenPolicyFindOutput};
 use fuz_http::{
-    JsonrpcError, internal_error, internal_error_with_source, invalid_params, parse_strict_params,
-    parse_strict_params_allowing_null, unauthenticated, validation_error,
+    JsonrpcError, internal_error_with_context, internal_error_with_source, invalid_params,
+    parse_strict_params, parse_strict_params_allowing_null, unauthenticated, validation_error,
 };
 use serde::Deserialize;
 use serde_json::Value;
@@ -48,7 +42,7 @@ use crate::token_policy::{
 //  fuz_forge_token_create_scoped / fuz_forge_token_policy_find
 // =============================================================================
 
-/// The context [`to_value_out`] names on a failed serialize.
+/// The context [`to_value_out`] logs on a failed serialize.
 const SERIALIZE_CONTEXT: &str = "fuz_forge_token: serialize output";
 
 /// The `fuz_forge_token_create_scoped` keys the strict decode's `null` walk
@@ -288,7 +282,7 @@ fn token_scope_for_template(template: &TokenTemplateInput) -> TokenScopeDocument
 ///
 /// `lifetime` is required and parsed off the raw params by the spine's own
 /// parser (`fuz_auth::account_action_specs::parse_token_lifetime_param`), so
-/// this inlined mint can't drift from `account_token_create`'s input shape.
+/// this verb can't drift from `account_token_create`'s input shape.
 /// Every refusal of it — absent, `null`, a non-object, a bad `kind` or `days` —
 /// carries `token_lifetime_invalid`, the reason the twin declares on the field:
 /// the strict decode's `null` walk skips `lifetime` (it would answer a `null`
@@ -353,60 +347,40 @@ pub fn fuz_forge_token_create_scoped(
             }
         }
 
-        // Session-admin auth means ctx.auth is Some.
-        let Some(auth) = ctx.auth.actor() else {
-            return Err(internal_error(
-                "fuz_forge_token_create_scoped: missing auth",
-            ));
-        };
-        let account_id: Uuid = auth.account.id;
+        // the spec admits a session admin alone, so an actor is resolved
+        let auth = ctx.auth.require_actor()?;
 
         // `side_effects: true`, so the dispatcher hands a transaction; the
-        // account lock below means nothing outside one.
+        // account lock the mint takes means nothing outside one.
         let fuz_db::ActionDb::Tx(tx) = ctx.db else {
-            return Err(internal_error(
+            return Err(internal_error_with_context(
                 "fuz_forge_token_create_scoped: no transaction",
             ));
         };
 
-        // The session that authorized this was read before the transaction,
-        // as in the spine's `account_token_create`: a delete or a password
-        // change committed since mints nothing, and one still to commit waits
-        // on the account lock and then revokes the token.
-        if !query_account_lock_live(tx, &account_id)
-            .await
-            .map_err(|e| {
-                internal_error_with_source("fuz_forge_token_create_scoped: account lock", &e)
-            })?
-        {
-            return Err(unauthenticated());
-        }
-        let Some(session_hash) = ctx.session_hash else {
+        let Some(minted) = create_capped_api_token(
+            tx,
+            CreateCappedApiTokenOptions {
+                audit: ctx.audit,
+                post_commit: ctx.post_commit_effects,
+                connection_closer: &app.backend.connection_closer(),
+                account_id: auth.account.id,
+                session_hash: ctx.session_hash,
+                credential_type: ctx.credential_type,
+                client_ip: ctx.client_ip.as_deref(),
+                name: &input.name,
+                scope_json: &token_scope_json,
+                expires_at,
+                max_tokens: Some(DEFAULT_MAX_TOKENS),
+            },
+        )
+        .await?
+        else {
             return Err(unauthenticated());
         };
-        if !query_session_is_live(tx, session_hash, &account_id)
-            .await
-            .map_err(|e| {
-                internal_error_with_source("fuz_forge_token_create_scoped: session read", &e)
-            })?
-        {
-            return Err(unauthenticated());
-        }
 
-        // The api_token row and the policy row commit together.
-        let generated = generate_api_token();
-        query_create_api_token(
-            tx,
-            &generated.id,
-            &account_id,
-            &input.name,
-            &generated.token_hash,
-            &token_scope_json,
-            expires_at,
-        )
-        .await
-        .map_err(|e| internal_error_with_source("fuz_forge_token_create_scoped: api_token", &e))?;
-
+        // The token and its policy row commit together: an error here rolls
+        // the mint back.
         if let Some(policy) = &policy_doc {
             let policy_text = serde_json::to_string(policy).map_err(|e| {
                 internal_error_with_source("fuz_forge_token_create_scoped: policy json", &e)
@@ -423,7 +397,7 @@ pub fn fuz_forge_token_create_scoped(
                        (api_token_id, policy, policy_version, template) \
                      VALUES ($1, $2::text::jsonb, $3, $4)",
                 &[
-                    &generated.id,
+                    &minted.id,
                     &policy_text,
                     &policy.version.number(),
                     &template_kind,
@@ -433,38 +407,11 @@ pub fn fuz_forge_token_create_scoped(
             .map_err(|e| internal_error_with_source("fuz_forge_token_create_scoped: policy", &e))?;
         }
 
-        // The account's tokens count toward one cap, however they were
-        // minted. The evicted rows are deleted here; their connections close
-        // only after the commit, as the spine's mint closes them.
-        let evicted =
-            query_api_token_enforce_limit(tx, &account_id, &generated.id, DEFAULT_MAX_TOKENS)
-                .await
-                .map_err(|e| {
-                    internal_error_with_source("fuz_forge_token_create_scoped: token cap", &e)
-                })?;
-        let closer = app.backend.connection_closer();
-        for token_id in evicted {
-            ctx.post_commit_effects
-                .push_close(&closer, ConnectionCloseTarget::Token(token_id));
-        }
-        ctx.audit_emit(
-            tx,
-            AuditLogInput::for_event(AuditEventType::TokenCreate)
-                .account(account_id)
-                .ip(ctx.client_ip.clone())
-                .metadata(serde_json::json!({
-                    "token_id": generated.id,
-                    "name": input.name,
-                    "credential_type": credential_type_value(ctx.credential_type),
-                })),
-        )
-        .await?;
-
         to_value_out(
             &TokenCreateScopedOutput {
                 ok: true,
-                token: generated.token,
-                id: generated.id,
+                token: minted.token,
+                id: minted.id,
                 name: input.name,
                 template: template_kind,
             },
@@ -484,9 +431,7 @@ pub fn fuz_forge_token_policy_find(
         // against the spec's `with_default_fn`. Every field is dispatcher-owned,
         // so the parse is a shape check only.
         let _input: TokenPolicyFindInput = parse_strict_params(params)?;
-        let Some(auth) = ctx.auth.actor() else {
-            return Err(internal_error("fuz_forge_token_policy_find: missing auth"));
-        };
+        let auth = ctx.auth.require_actor()?;
         let account_id: Uuid = auth.account.id;
         let rows = ctx
             .db
@@ -517,10 +462,8 @@ mod tests {
     //! in `src/test/server/routes/fuz_forge_token_create_scoped_rpc.db.test.ts`,
     //! which asserts the same mapping through a real mint + DB read-back.
     //!
-    //! Here it is a direct call, because this backend has no in-process route
-    //! harness — its only route-level coverage is the cross-backend suite, which
-    //! is gated behind `FUZ_TEST_CROSS_BACKEND=1`. Asserting the pure function
-    //! puts the premise in `cargo test --workspace`.
+    //! Here it is a direct call over every template. The rows a mint writes are
+    //! `tests/token_create_scoped.rs`'s.
 
     use std::collections::BTreeSet;
 

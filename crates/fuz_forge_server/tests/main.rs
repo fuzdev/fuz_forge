@@ -18,5 +18,6 @@ mod request_reads_census;
 mod schema_description;
 mod schema_ready;
 mod signed_tool_install;
+mod token_create_scoped;
 mod token_surface_census;
 mod upkeep;

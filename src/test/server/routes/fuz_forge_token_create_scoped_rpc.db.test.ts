@@ -459,7 +459,9 @@ describe_db(
 		 * account delete that commits in between must mint nothing, as the spine's
 		 * `account_token_create` refuses: the handler takes the account lock and
 		 * reads the session again. The revoke runs as the transaction is about to
-		 * begin, so the race is exact. Twin: the Rust handler's same two reads.
+		 * begin, so the race is exact. Twin:
+		 * `a_session_that_died_since_the_request_resolved_it_mints_nothing` in
+		 * `crates/fuz_forge_server/tests/token_create_scoped.rs`.
 		 */
 		test('a session or account that dies before the transaction mints nothing', async () => {
 			const cases: Array<{ name: string; kill: (db: Db, account_id: string) => Promise<void> }> = [
