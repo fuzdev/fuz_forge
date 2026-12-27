@@ -130,9 +130,20 @@
 			<h1 class="mt_0">create account</h1>
 			<p>No accounts exist yet. Create the first admin account.</p>
 			<p>
-				Get the bootstrap token: <code>cat ~/.fuz_forge/secret_bootstrap_token</code>
-				<CopyToClipboard text="cat ~/.fuz_forge/secret_bootstrap_token" />
+				The bootstrap token is in the file the server's <code>FUZ_BOOTSTRAP_TOKEN_PATH</code> names:
 			</p>
+			<ul>
+				<li class="row gap_sm">
+					<code>cat ~/.fuz_forge/secret_bootstrap_token</code>
+					<CopyToClipboard text="cat ~/.fuz_forge/secret_bootstrap_token" />
+					<span>(on a deployed host, as the server's user)</span>
+				</li>
+				<li class="row gap_sm">
+					<code>cat .fuz_forge/secret_bootstrap_token</code>
+					<CopyToClipboard text="cat .fuz_forge/secret_bootstrap_token" />
+					<span>(<code>gro dev</code>, in the checkout)</span>
+				</li>
+			</ul>
 			<BootstrapForm />
 		{:else if auth_state.account}
 			<h1 class="mt_0">admin</h1>
