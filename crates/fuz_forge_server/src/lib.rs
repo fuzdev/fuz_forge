@@ -8,10 +8,9 @@
 //!
 //! - **Forge git smart-HTTP** ([`forge_git`]) — `/:slug.git/...` routes
 //!   that proxy `git http-backend` via streaming subprocess.
-//! - **File store + fact substrate** ([`fact_store`]) — content-addressed
-//!   storage backed by PG + disk overflow at the 1 MiB threshold. The
-//!   [`files`] module serves the cell-primary `/api/fuz_forge/files/*` REST
-//!   surface over it.
+//! - **File store** ([`files`]) — the cell-primary `/api/fuz_forge/files/*`
+//!   REST surface over a [`fuz_fact::PgFactStore`]: content-addressed storage
+//!   backed by PG + disk overflow at the 1 MiB threshold.
 //! - **Db-admin browser** — the spine's [`fuz_db_admin::db_admin_router`],
 //!   re-mounted here at `/api/db/*`, browsing the `public` schema generically
 //!   (twin of the TS `create_db_route_specs`). This crate's contribution is the
@@ -55,7 +54,6 @@ mod text;
 pub mod actions;
 pub mod broadcasts;
 pub mod cell_create_authorize;
-pub mod fact_store;
 pub mod files;
 pub mod forge_git;
 pub mod handlers;

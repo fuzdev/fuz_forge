@@ -279,7 +279,7 @@ pub(super) fn compose_full_router(
     });
     let files = crate::files::files_router(crate::files::FilesRouteState {
         gate: gate.clone(),
-        fact_store: app.fact_store.clone(),
+        fact_store: Arc::clone(&app.fact_store),
         token_state: Arc::clone(&app.fuz_forge_token_state),
         max_upload_bytes: env.file_store_max_bytes,
         disk_root: Some(env.fact_store_root()),

@@ -26,11 +26,10 @@ use fuz_cell::CellError;
 use fuz_crypto::ContentHash;
 use fuz_db::is_pg_unique_violation;
 use fuz_db::iso8601_timestamp_column;
-use fuz_fact::FactError;
+use fuz_fact::{FactContent, FactError, PutOptions};
 use fuz_http::ClientIp;
 use uuid::Uuid;
 
-use crate::fact_store::{FactContent, PutOptions};
 use crate::query_params::first_query_param;
 use crate::token_policy::{FuzForgeCapability, FuzForgeTokenPolicy, policy_check};
 use crate::token_surfaces::{SURFACE_FILE_STORE, token_scope_admits_forge_surface};
@@ -433,7 +432,6 @@ pub(super) async fn handle_upload(
     let reader = StreamReader::new(body.into_data_stream().map_err(std::io::Error::other));
     let outcome = state
         .fact_store
-        .inner()
         .put_stream(
             Box::pin(reader),
             state.max_upload_bytes,
@@ -599,7 +597,6 @@ pub(super) async fn handle_get(
     // a missing fact, like the TS twin's null `get`.
     let content = state
         .fact_store
-        .inner()
         .open(&file_data.blake3)
         .await
         .map_err(|e| internal_error_response_with_source("files.get fact_store.open", &e))?;

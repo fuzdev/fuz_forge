@@ -208,7 +208,7 @@ async fn main() -> ExitCode {
             ),
             // `_testing_put_fact` — seed a fact row (embedded, or external by
             // URL) for suites that drive over real HTTP and hold no
-            // `FactStoreHandle`.
+            // `FactStore`.
             create_testing_put_fact_action_spec(),
             create_testing_schema_snapshot_action_spec(),
             // `_testing_migration_tracker` — dump the `schema_version` rows for

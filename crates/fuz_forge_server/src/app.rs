@@ -6,15 +6,15 @@
 //! the [`fuz_auth::AccountRouteState`], [`fuz_actions::ActionDispatch`],
 //! [`fuz_actions::WsRouteState`], and fuz_forge-specific
 //! [`crate::token_policy::FuzForgeTokenRouteState`] /
-//! [`crate::fact_store::FactStoreHandle`] are built once from
+//! [`crate::files::FilesRouteState`] are built once from
 //! `FuzForgeApp` and passed to the router factory.
 
 use std::sync::Arc;
 
 use fuz_actions::server::AppBackend;
+use fuz_fact::{FactStore, PgFactStore};
 
 use crate::env::FuzForgeEnv;
-use crate::fact_store::FactStoreHandle;
 use crate::token_policy::FuzForgeTokenRouteState;
 
 /// Long-lived state composed once at startup.
@@ -34,7 +34,7 @@ pub struct FuzForgeApp {
     pub backend: AppBackend,
 
     // ─── fuz_forge-specific ───
-    pub fact_store: FactStoreHandle,
+    pub fact_store: Arc<dyn FactStore>,
     pub fuz_forge_token_state: Arc<FuzForgeTokenRouteState>,
     /// The forge's role registry — the spine builtins only (the forge defines
     /// no role of its own). One instance for every reader of it: the auth
@@ -83,7 +83,9 @@ impl FuzForgeApp {
     #[must_use]
     pub fn new(backend: AppBackend, env: &FuzForgeEnv) -> Self {
         Self {
-            fact_store: FactStoreHandle::new(backend.pool.clone(), Some(env.fact_store_root())),
+            fact_store: Arc::new(
+                PgFactStore::new(backend.pool.clone()).with_disk_root(env.fact_store_root()),
+            ),
             fuz_forge_token_state: Arc::new(FuzForgeTokenRouteState::new(backend.pool.clone())),
             roles: Arc::new(fuz_auth::RoleRegistry::default()),
             repo_path: Some(env.repo_store_root()),
@@ -99,7 +101,7 @@ impl FuzForgeApp {
     #[cfg(test)]
     pub(crate) fn for_test(backend: AppBackend) -> Self {
         Self {
-            fact_store: FactStoreHandle::new(backend.pool.clone(), None),
+            fact_store: Arc::new(PgFactStore::new(backend.pool.clone())),
             fuz_forge_token_state: Arc::new(FuzForgeTokenRouteState::new(backend.pool.clone())),
             roles: Arc::new(fuz_auth::RoleRegistry::default()),
             repo_path: None,

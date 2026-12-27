@@ -5,7 +5,7 @@
 //! a file is a cell + a fact and nothing else. File metadata lives in a
 //! `cell` at the globally unique path `files/<filename>` with the top-level
 //! `cell.kind = "file"`; bytes live in the
-//! content-addressed [`crate::fact_store`]. Wire shapes + error strings mirror
+//! content-addressed [`fuz_fact`] store. Wire shapes + error strings mirror
 //! the TS handlers so the cross-backend suites see one contract on both
 //! backends.
 //!
@@ -119,9 +119,9 @@ use axum::http::HeaderMap;
 use axum::response::Response;
 use axum::routing::{get, post};
 use fuz_auth::{AuditEmitter, AuthGate, RequestActorContext, ResolvedAuth};
+use fuz_fact::FactStore;
 use tokio::sync::Semaphore;
 
-use crate::fact_store::FactStoreHandle;
 use crate::route_auth::{require_acting_admin, require_auth};
 use crate::token_policy::{FuzForgeTokenPolicy, FuzForgeTokenRouteState, hydrate_policy};
 
@@ -134,7 +134,7 @@ pub struct FilesRouteState {
     /// The front door every file route checks a request at — the origin
     /// allowlist, then the credential walk — and the pool the handlers read.
     pub gate: AuthGate,
-    pub fact_store: FactStoreHandle,
+    pub fact_store: Arc<dyn FactStore>,
     /// Scoped-token policy hydration source — looks up the
     /// `fuz_forge_api_token_policy` row for a bearer token's `api_token_id`.
     pub token_state: Arc<FuzForgeTokenRouteState>,
