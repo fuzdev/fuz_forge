@@ -9,7 +9,7 @@
 import { Logger } from '@fuzdev/fuz_util/log.ts';
 import { AsyncSemaphore } from '@fuzdev/fuz_util/async.ts';
 import { parse } from '@fuzdev/fuz_schema/schema.ts';
-import { validate_server_env } from '@fuzdev/fuz_app/server/env.ts';
+import { validate_server_env, type ValidatedServerEnv } from '@fuzdev/fuz_app/server/env.ts';
 import { EnvStringbool } from '@fuzdev/fuz_app/env/env_schemas.ts';
 import type { BootstrapServerOptions } from '@fuzdev/fuz_app/server/app_server.ts';
 import { create_file_bootstrap_token_store } from '@fuzdev/fuz_app/auth/bootstrap_token_store.ts';
@@ -125,9 +125,6 @@ export const FUZ_FORGE_ORIGIN_CARVE_OUTS: ReadonlyArray<MiddlewareCarveOut> = [
 		reason: 'loopback-only hook callbacks; refuse any Origin/Referer in-handler'
 	}
 ];
-
-/** The validated (`ok: true`) branch of `validate_server_env`. */
-type ValidatedServerEnv = Extract<ReturnType<typeof validate_server_env>, { ok: true }>;
 
 export interface ServerConfig {
 	env: ServerEnv;
