@@ -210,7 +210,7 @@ describe('read_log stderr classification', () => {
 
 describe('the detail of a failed read', () => {
 	// git echoes the client's ref and path text into the stderr that the routes log.
-	// Twin of the Rust `fail_detail_escapes_and_cuts_stderr`.
+	// Twin of the Rust `fail_detail_escapes_stderr` and the tests after it.
 	const failing_with = (stderr: string): GitReadDeps => ({
 		runtime: { env_get: () => undefined },
 		spawn_collect: async () => ({
@@ -233,10 +233,28 @@ describe('the detail of a failed read', () => {
 		);
 	});
 
-	test("git's stderr is cut", async () => {
-		const detail = await detail_of('x'.repeat(1_000_000));
-		assert.ok(detail.endsWith('..."'), 'cut');
-		assert.isBelow(detail.length, 8000);
+	test("git's own backslashes and quotes are escaped, so none passes for an escape", async () => {
+		assert.strictEqual(await detail_of('fatal: a\\nb "c"\n'), '"fatal: a\\\\nb \\"c\\""');
+	});
+
+	test("a long stderr is cut in the middle, so git's last line survives", async () => {
+		const detail = await detail_of(
+			`remote: ${'x'.repeat(1_000_000)}\nfatal: the remote end hung up unexpectedly\n`
+		);
+		assert.ok(detail.startsWith('"remote: xxx'), detail.slice(0, 100));
+		assert.include(detail, 'xxx ... xxx');
+		assert.ok(
+			detail.endsWith('xxx\\u000afatal: the remote end hung up unexpectedly"'),
+			detail.slice(-100)
+		);
+	});
+
+	test("git's stderr is cut only past the limit, and to no more than it", async () => {
+		assert.strictEqual(await detail_of('x'.repeat(4096)), `"${'x'.repeat(4096)}"`);
+		assert.strictEqual(
+			await detail_of('x'.repeat(4097)),
+			`"${'x'.repeat(2045)} ... ${'x'.repeat(2045)}"`
+		);
 	});
 
 	test('an empty stderr leaves the exit code', async () => {

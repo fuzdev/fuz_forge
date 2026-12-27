@@ -7,7 +7,8 @@
  * targets the handler-specific paths those suites can't reach:
  *
  *   - empty list / 404 when no repo cells exist
- *   - malformed cell data → skip-and-warn on list / 404 on get
+ *   - malformed cell data → skip-and-warn on list / 404 on get, the warning
+ *     quoting the cell's path
  *   - hook_secret_hash never appears in any response payload
  *   - id lookup (cell-id UUID) and slug lookup (`repos/<slug>` path)
  *
@@ -16,15 +17,22 @@
 
 import { assert, describe, test, beforeEach } from 'vitest';
 import { ROLE_ADMIN } from '@fuzdev/fuz_app/auth/role_schema.ts';
+import { create_mock_runtime } from '@fuzdev/fuz_app/runtime/mock.ts';
 import { rpc_call } from '@fuzdev/fuz_app/testing/rpc_helpers.ts';
 import type { TestApp, TestAccount } from '@fuzdev/fuz_app/testing/test_app.ts';
+import { Logger } from '@fuzdev/fuz_util/log.ts';
 
 import { repo_cell_path } from '#lib/fuz_forge/repo/plan_repo.ts';
 import { query_cell_create } from '@fuzdev/fuz_app/db/cell_queries.ts';
 
 import { describe_db } from '../../db_fixture.ts';
 import { create_fuz_forge_admin_test_app } from './fuz_forge_test_helpers.ts';
-import { ABSENT_UUID, create_repo_cell_data, seed_repo_cell } from './repo_cell_test_helpers.ts';
+import {
+	ABSENT_UUID,
+	create_fake_spawn_collect,
+	create_repo_cell_data,
+	seed_repo_cell
+} from './repo_cell_test_helpers.ts';
 
 /**
  * Seed a cell with deliberately wrong-shape `data` so we can exercise
@@ -49,9 +57,25 @@ const seed_malformed_repo_cell = async (
 describe_db('fuz_forge_repo_find / fuz_forge_repo_get', (get_db) => {
 	let test_app: TestApp;
 	let admin: TestAccount;
+	/** The lines the handlers logged as warnings. */
+	let warnings: Array<string>;
 
 	beforeEach(async () => {
-		test_app = await create_fuz_forge_admin_test_app(get_db);
+		warnings = [];
+		test_app = await create_fuz_forge_admin_test_app(get_db, {
+			rpc_deps: {
+				runtime: create_mock_runtime(),
+				spawn_collect: create_fake_spawn_collect(() => ({ code: 0 })).spawn_collect,
+				log: new Logger('test', {
+					level: 'warn',
+					console: {
+						error: (...args) => console.error(...args),
+						warn: (...args) => warnings.push(args.join(' ')),
+						log: () => {}
+					}
+				})
+			}
+		});
 	});
 
 	beforeEach(async () => {
@@ -121,6 +145,56 @@ describe_db('fuz_forge_repo_find / fuz_forge_repo_get', (get_db) => {
 			const { repos } = res.result as { repos: Array<{ slug: string }> };
 			assert.strictEqual(repos.length, 1);
 			assert.strictEqual(repos[0]!.slug, 'fuzdev/fuz_app');
+		});
+	});
+
+	describe('the warning for a malformed cell', () => {
+		test.each([
+			['fuz_forge_repo_find', 'skipping malformed cell'],
+			['fuz_forge_repo_get', 'malformed cell'],
+			// any method that goes through `resolve_repo_cell`
+			['fuz_forge_repo_log', 'malformed cell']
+		])('%s quotes the path on one line', async (method, message) => {
+			// the cell layer holds a path to no grammar, so an admin can write this one
+			const cell = await query_cell_create(
+				{ db: get_db() },
+				{
+					path: 'repos/a\n[test] forged\u001b[2J',
+					data: { not: 'a valid RepoCellData shape' },
+					kind: 'repo'
+				}
+			);
+			await rpc_call({
+				app: test_app.app,
+				path: '/api/rpc',
+				method,
+				params: method === 'fuz_forge_repo_find' ? {} : { id: cell.id },
+				headers: admin.create_session_headers()
+			});
+			assert.lengthOf(warnings, 1);
+			assert.include(
+				warnings[0],
+				`[${method}] ${message} ${cell.id} (path="repos/a\\u000a[test] forged\\u001b[2J")`
+			);
+		});
+
+		test('a cell with no path reads null, unquoted', async () => {
+			const cell = await query_cell_create(
+				{ db: get_db() },
+				{ path: null, data: create_repo_cell_data(), kind: 'repo' }
+			);
+			for (const method of ['fuz_forge_repo_get', 'fuz_forge_repo_log']) {
+				warnings.length = 0;
+				await rpc_call({
+					app: test_app.app,
+					path: '/api/rpc',
+					method,
+					params: { id: cell.id },
+					headers: admin.create_session_headers()
+				});
+				assert.lengthOf(warnings, 1);
+				assert.include(warnings[0], `[${method}] malformed cell ${cell.id} (path=null)`);
+			}
 		});
 	});
 

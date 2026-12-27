@@ -246,9 +246,9 @@ fn fail_detail_mirrors_the_ts_rendering() {
 }
 
 /// git echoes the client's ref and path text into the stderr a failed read
-/// logs, so the detail is one line, no control character, and an excerpt.
+/// logs, so the detail is one line with no control character.
 #[test]
-fn fail_detail_escapes_and_cuts_stderr() {
+fn fail_detail_escapes_stderr() {
     assert_eq!(
         fail_detail(&GitFail::Nonzero {
             stderr: "fatal: \u{1b}[31mred\nerror: forged\n".to_owned(),
@@ -256,12 +256,49 @@ fn fail_detail_escapes_and_cuts_stderr() {
         }),
         "fatal: \\u{1b}[31mred\\nerror: forged"
     );
+    // a backslash of the text's own is doubled, so it can't pass for an escape
+    assert_eq!(
+        shown_git_text("fatal: a\\nb \"c\"\n"),
+        "fatal: a\\\\nb \"c\""
+    );
+}
+
+/// A long stderr is cut in the middle, so git's own cause, its last line,
+/// survives.
+#[test]
+fn fail_detail_keeps_the_last_line_of_a_long_stderr() {
     let long = fail_detail(&GitFail::Nonzero {
-        stderr: "x".repeat(1_000_000),
+        stderr: format!(
+            "remote: {}\nfatal: the remote end hung up unexpectedly\n",
+            "x".repeat(1_000_000)
+        ),
         code: 128,
     });
-    assert!(long.ends_with("..."), "cut");
-    assert!(long.len() < 8000, "cut: {} bytes", long.len());
+    assert!(long.starts_with("remote: xxx"), "{long}");
+    assert!(long.contains("xxx ... xxx"), "{long}");
+    assert!(
+        long.ends_with("xxx\\nfatal: the remote end hung up unexpectedly"),
+        "{long}"
+    );
+}
+
+/// The cut starts past [`MAX_SHOWN_GIT_TEXT`], leaves no more than it, and
+/// splits no character.
+#[test]
+fn shown_git_text_is_cut_to_the_limit() {
+    let fits = "x".repeat(MAX_SHOWN_GIT_TEXT);
+    assert_eq!(shown_git_text(&fits), fits);
+    let half = "x".repeat(2045);
+    assert_eq!(
+        shown_git_text(&"x".repeat(MAX_SHOWN_GIT_TEXT + 1)),
+        format!("{half} ... {half}")
+    );
+    // `é` is two bytes, and each half's bound falls inside one.
+    let half = "é".repeat(1022);
+    assert_eq!(
+        shown_git_text(&"é".repeat(MAX_SHOWN_GIT_TEXT)),
+        format!("{half} ... {half}")
+    );
 }
 
 /// Real subprocess against a real bare repo: an absent ref exits non-zero,

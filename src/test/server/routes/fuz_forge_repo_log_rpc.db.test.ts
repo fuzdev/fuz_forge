@@ -31,6 +31,7 @@ import { join } from 'node:path';
 import { assert, test, beforeEach } from 'vitest';
 import { expect_logged_error } from '@fuzdev/fuz_app/testing/logged_errors.ts';
 import { ROLE_ADMIN } from '@fuzdev/fuz_app/auth/role_schema.ts';
+import { query_cell_create } from '@fuzdev/fuz_app/db/cell_queries.ts';
 import { rpc_call } from '@fuzdev/fuz_app/testing/rpc_helpers.ts';
 import type { TestApp, TestAccount } from '@fuzdev/fuz_app/testing/test_app.ts';
 
@@ -287,7 +288,7 @@ describe_db('fuz_forge_repo_log', (get_db) => {
 
 	test('throws service_unavailable on unrecognized subprocess failure', async () => {
 		expect_logged_error(
-			'[fuz_forge_repo_log] subprocess failed for repos/fuzdev/fuz_app: "fatal: not a git repository'
+			'[fuz_forge_repo_log] subprocess failed for "repos/fuzdev/fuz_app": "fatal: not a git repository'
 		);
 		const id = await seed_repo_cell(get_db(), create_pushed_repo_cell_data());
 		fake_response = () => ({
@@ -305,6 +306,31 @@ describe_db('fuz_forge_repo_log', (get_db) => {
 		});
 		assert.isFalse(res.ok);
 		assert.include(res.error.message.toLowerCase(), 'failed to read');
+	});
+
+	test('a cell path cannot add a line to the log of a failed subprocess', async () => {
+		// the cell layer holds a path to no grammar, so an admin can write this one
+		expect_logged_error(
+			'[fuz_forge_repo_log] subprocess failed for "repos/a\\u000a[test] forged\\u001b[2J": "fatal: nope"'
+		);
+		const cell = await query_cell_create(
+			{ db: get_db() },
+			{
+				path: 'repos/a\n[test] forged\u001b[2J',
+				data: create_pushed_repo_cell_data(),
+				kind: 'repo'
+			}
+		);
+		fake_response = () => ({ stdout: '', stderr: 'fatal: nope\n', code: 128 });
+
+		const res = await rpc_call({
+			app: test_app.app,
+			path: '/api/rpc',
+			method: 'fuz_forge_repo_log',
+			params: { id: cell.id },
+			headers: admin.create_session_headers()
+		});
+		assert.isFalse(res.ok);
 	});
 
 	test('returns 404 when the repo cell does not exist', async () => {

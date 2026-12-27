@@ -28,6 +28,7 @@ import {
 	lookup_repo_cell,
 	resolve_repo_cell,
 	require_spawn_collect,
+	shown_cell_path,
 	subprocess_failed_error,
 	type FuzForgeRoutesDeps
 } from './fuz_forge_repo_cell.ts';
@@ -74,7 +75,9 @@ export const create_fuz_forge_repo_read_rpc_actions = (
 				const output = repo_cell_to_output(cell);
 				if (!output) {
 					// skipped, so that one bad cell doesn't fail the whole list
-					log.warn(`[fuz_forge_repo_find] skipping malformed cell ${cell.id} (path=${cell.path})`);
+					log.warn(
+						`[fuz_forge_repo_find] skipping malformed cell ${cell.id} (path=${shown_cell_path(cell.path)})`
+					);
 					continue;
 				}
 				if (slug_prefix && !output.slug.startsWith(slug_prefix)) continue;
@@ -91,7 +94,9 @@ export const create_fuz_forge_repo_read_rpc_actions = (
 			const output = repo_cell_to_output(cell);
 			if (!output) {
 				// a miss, as the list skips it, and the client isn't told the cell is malformed
-				log.warn(`[fuz_forge_repo_get] malformed cell ${cell.id} (path=${cell.path})`);
+				log.warn(
+					`[fuz_forge_repo_get] malformed cell ${cell.id} (path=${shown_cell_path(cell.path)})`
+				);
 				throw jsonrpc_errors.not_found('repo');
 			}
 			return { repo: output };

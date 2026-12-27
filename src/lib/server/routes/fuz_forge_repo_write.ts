@@ -67,6 +67,7 @@ import {
 	repo_cell_to_output,
 	resolve_repo_cell,
 	require_spawn_collect,
+	shown_cell_path,
 	subprocess_failed_error,
 	type FuzForgeRoutesDeps
 } from './fuz_forge_repo_cell.ts';
@@ -407,7 +408,7 @@ export const create_fuz_forge_repo_write_rpc_actions = (
 					snapshot = await snapshot_hooks(storage, cell.id);
 				} catch (read_err) {
 					log.error(
-						`[fuz_forge_repo_rotate_secret] hook read failed for ${cell.path}: ${to_error_message(read_err)}`
+						`[fuz_forge_repo_rotate_secret] hook read failed for ${shown_cell_path(cell.path)}: ${to_error_message(read_err)}`
 					);
 					throw jsonrpc_errors.internal_error(ROTATE_SECRET_UNREADABLE_MESSAGE);
 				}
@@ -433,14 +434,14 @@ export const create_fuz_forge_repo_write_rpc_actions = (
 				} catch (forward_err) {
 					const forward_detail = to_error_message(forward_err);
 					log.error(
-						`[fuz_forge_repo_rotate_secret] hook write failed for ${cell.path}: ${forward_detail}`
+						`[fuz_forge_repo_rotate_secret] hook write failed for ${shown_cell_path(cell.path)}: ${forward_detail}`
 					);
 					try {
 						await restore_hooks(within_hook_budget(), cell.id, snapshot);
 					} catch (rollback_err) {
 						const rb_detail = to_error_message(rollback_err);
 						log.error(
-							`[fuz_forge_repo_rotate_secret] disk rollback failed for ${cell.path}: ${rb_detail}`
+							`[fuz_forge_repo_rotate_secret] disk rollback failed for ${shown_cell_path(cell.path)}: ${rb_detail}`
 						);
 						throw jsonrpc_errors.internal_error(ROTATE_SECRET_PARTIAL_MESSAGE);
 					}

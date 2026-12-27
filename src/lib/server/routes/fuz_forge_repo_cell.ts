@@ -3,15 +3,17 @@
  * when it is usable, and how it becomes wire output. A repo is one `cell` at
  * `repos/<slug>` with `kind = 'repo'`.
  *
- * Twin of `crates/fuz_forge_server/src/handlers/repo_cell.rs`. `require_spawn_collect` has no
- * counterpart there, and two members are paired elsewhere. The Rust resolver for mutations is in
- * `handlers/repo_write.rs`, and the twin of `subprocess_failed_error` is `git_unavailable` in
- * `forge_git/read.rs`, which answers with the same messages.
+ * Twin of `crates/fuz_forge_server/src/handlers/repo_cell.rs`. `require_spawn_collect` and
+ * `shown_cell_path` have no counterpart there, and two members are paired elsewhere. The Rust
+ * resolver for mutations is in `handlers/repo_write.rs`, and the twin of
+ * `subprocess_failed_error` is `git_unavailable` in `forge_git/read.rs`, which answers with the
+ * same messages.
  *
  * @module
  */
 
 import { jsonrpc_errors, type ThrownJsonrpcError } from '@fuzdev/fuz_app/http/jsonrpc_errors.ts';
+import { quote_ascii } from '@fuzdev/fuz_app/http/origin.ts';
 import type { RuntimeDeps } from '@fuzdev/fuz_app/runtime/deps.ts';
 import type { Logger } from '@fuzdev/fuz_util/log.ts';
 import type { QueryDeps } from '@fuzdev/fuz_app/db/query_deps.ts';
@@ -72,6 +74,13 @@ export const repo_cell_to_output = (cell: CellRow): FuzForgeRepoOutput | null =>
 };
 
 /**
+ * A cell's path for a log line: quoted in ASCII on one line, or `null` when it has none.
+ * The cell layer holds a path to no grammar, so an admin can write one with a newline in it.
+ */
+export const shown_cell_path = (path: string | null): string =>
+	path === null ? 'null' : quote_ascii(path);
+
+/**
  * Look a repo's cell up by `id` or `slug`. Doesn't check its `data`.
  *
  * @throws ThrownJsonrpcError `not_found('repo')` when there is no such cell of kind
@@ -116,7 +125,7 @@ export const resolve_repo_cell = async (
 	const cell = await lookup_repo_cell(deps.query_deps, input);
 	const data = narrow_repo_cell_data(cell.data);
 	if (!data || cell.path === null) {
-		log.warn(`[${method}] malformed cell ${cell.id} (path=${cell.path})`);
+		log.warn(`[${method}] malformed cell ${cell.id} (path=${shown_cell_path(cell.path)})`);
 		throw jsonrpc_errors.not_found('repo');
 	}
 	// the null check above narrows `cell.path`, not the type of `cell`
@@ -162,7 +171,7 @@ export const subprocess_failed_error = (
 	detail: string,
 	message: string
 ): ThrownJsonrpcError => {
-	log.error(`[${method}] subprocess failed for ${cell_path}: ${detail}`);
+	log.error(`[${method}] subprocess failed for ${shown_cell_path(cell_path)}: ${detail}`);
 	return jsonrpc_errors.service_unavailable(message);
 };
 

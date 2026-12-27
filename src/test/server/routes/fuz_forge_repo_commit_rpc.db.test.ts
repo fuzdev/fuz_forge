@@ -270,7 +270,7 @@ describe_db('fuz_forge_repo_commit', (get_db) => {
 
 	test('throws service_unavailable on unrecognized metadata subprocess failure', async () => {
 		expect_logged_error(
-			'[fuz_forge_repo_commit] subprocess failed for repos/fuzdev/fuz_app: "fatal: not a git repository'
+			'[fuz_forge_repo_commit] subprocess failed for "repos/fuzdev/fuz_app": "fatal: not a git repository'
 		);
 		const id = await seed_repo_cell(get_db(), create_pushed_repo_cell_data());
 		meta_response = () => ({
@@ -292,7 +292,7 @@ describe_db('fuz_forge_repo_commit', (get_db) => {
 
 	test('throws service_unavailable on unrecognized diff subprocess failure', async () => {
 		expect_logged_error(
-			'[fuz_forge_repo_commit] subprocess failed for repos/fuzdev/fuz_app: "fatal: not a git repository'
+			'[fuz_forge_repo_commit] subprocess failed for "repos/fuzdev/fuz_app": "fatal: not a git repository'
 		);
 		const id = await seed_repo_cell(get_db(), create_pushed_repo_cell_data());
 		meta_response = () => ({ stdout: fake_meta_output(sample_meta()), code: 0 });
@@ -315,7 +315,7 @@ describe_db('fuz_forge_repo_commit', (get_db) => {
 
 	test('throws service_unavailable when diff subprocess rejects with a non-cap error', async () => {
 		expect_logged_error(
-			'[fuz_forge_repo_commit] subprocess failed for repos/fuzdev/fuz_app: spawn ENOENT'
+			'[fuz_forge_repo_commit] subprocess failed for "repos/fuzdev/fuz_app": spawn ENOENT'
 		);
 		const id = await seed_repo_cell(get_db(), create_pushed_repo_cell_data());
 		meta_response = () => ({ stdout: fake_meta_output(sample_meta()), code: 0 });

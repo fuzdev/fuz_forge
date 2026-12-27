@@ -23,7 +23,7 @@ use fuz_forge_wire::output::{
     BlobBody, CommitDetail, CommitDiff, CommitSummary, RefEntry, RepoBlobOutput, TreeEntry,
 };
 use fuz_http::{JsonrpcError, invalid_params, not_found, service_unavailable};
-use fuz_sys::text::{escape_message, truncate};
+use fuz_sys::text::escape_untrusted;
 
 use super::parse::{
     BARE_LOG_RECORD_FORMAT, COMMIT_DETAIL_FORMAT, LOG_RECORD_FORMAT, REF_RECORD_FORMAT,
@@ -109,15 +109,26 @@ pub fn git_env(git_path: &str) -> std::collections::HashMap<String, String> {
 /// Twin of `MAX_SHOWN_GIT_TEXT` in `read.ts`, which counts UTF-16 code units.
 const MAX_SHOWN_GIT_TEXT: usize = 4096;
 
+/// Stands for what [`shown_git_text`] cut. Twin of `CUT_MARKER` in `read.ts`.
+const CUT_MARKER: &str = " ... ";
+
 /// What a git subprocess printed, or a message holding it, for the log: trimmed,
-/// cut to [`MAX_SHOWN_GIT_TEXT`], then escaped onto one line.
+/// cut to [`MAX_SHOWN_GIT_TEXT`], then escaped onto one line, its own backslashes
+/// doubled. The cut takes the middle out, since git's own cause is its last line.
 ///
 /// The text is not the server's own. A seed clone's stderr carries what the
 /// remote host sends, a read's the client's ref and path, a push's what the
 /// pusher named. Twin of `read.ts:shown_git_text`, which quotes the text and
 /// escapes it to ASCII.
 pub fn shown_git_text(text: &str) -> String {
-    escape_message(&truncate(text.trim(), MAX_SHOWN_GIT_TEXT))
+    let text = text.trim();
+    if text.len() <= MAX_SHOWN_GIT_TEXT {
+        return escape_untrusted(text);
+    }
+    let half = (MAX_SHOWN_GIT_TEXT - CUT_MARKER.len()) / 2;
+    let head = &text[..text.floor_char_boundary(half)];
+    let tail = &text[text.ceil_char_boundary(text.len() - half)..];
+    escape_untrusted(&format!("{head}{CUT_MARKER}{tail}"))
 }
 
 /// Run `git -C <repo_path> <sub_args...>` with the locked-down [`git_env`] and
