@@ -16,7 +16,7 @@ use std::path::PathBuf;
 use std::str::FromStr;
 
 use fuz_actions::server::StartupError;
-use fuz_http::BaseServerEnv;
+use fuz_http::{BaseServerEnv, env_value_excerpt};
 use fuz_sys::HomeDirError;
 
 /// Default file-store upload cap when `FUZ_FORGE_FILE_STORE_MAX_BYTES` is unset.
@@ -319,7 +319,8 @@ fn expand_env_path(
 
 /// Parse an optional numeric (or any `FromStr`) var via `get`, falling back to
 /// `default` when unset. A malformed value is a `StartupError::Config` naming
-/// the var. Whitespace is trimmed first.
+/// the var and quoting an excerpt of the value. Whitespace is trimmed before the
+/// parse.
 fn parse_or<T: FromStr>(
     get: &impl Fn(&str) -> Option<String>,
     key: &str,
@@ -331,9 +332,9 @@ where
     get(key).map_or_else(
         || Ok(default),
         |s| {
-            s.trim()
-                .parse::<T>()
-                .map_err(|e| StartupError::Config(format!("{key}: {e}")))
+            s.trim().parse::<T>().map_err(|e| {
+                StartupError::Config(format!("{key}: {e}, got {}", env_value_excerpt(&s)))
+            })
         },
     )
 }
@@ -459,6 +460,36 @@ mod tests {
         ]);
         assert_eq!(env.fact_store_root(), PathBuf::from("/explicit/facts"));
         assert_eq!(env.repo_store_root(), PathBuf::from("/explicit/repos"));
+    }
+
+    /// A malformed number refuses the boot quoting what was set, cut short: a
+    /// paste into the wrong var can be long.
+    #[test]
+    fn a_malformed_number_hard_fails_quoting_the_value() {
+        for var in [
+            "FUZ_FORGE_FILE_STORE_MAX_BYTES",
+            "FUZ_FORGE_FILE_STORE_FREE_SPACE_MARGIN_BYTES",
+            "FUZ_FORGE_FILE_STORE_MAX_CONCURRENT_UPLOADS",
+        ] {
+            let refuse = |value: &str| {
+                let err = FuzForgeEnv::from_vars(&|k| match k {
+                    "FUZ_ALLOWED_ORIGINS" => Some("http://localhost".to_owned()),
+                    "FUZ_TRUSTED_PROXIES" => Some(",".to_owned()),
+                    k if k == var => Some(value.to_owned()),
+                    _ => None,
+                })
+                .expect_err("a malformed number must refuse the boot");
+                assert_eq!(err.exit_code(), 2);
+                err.to_string()
+            };
+            let err = refuse("abc");
+            assert!(err.contains(&format!("{var}: ")), "{err}");
+            assert!(err.ends_with(r#", got "abc""#), "{err}");
+            let long = "x".repeat(200);
+            let err = refuse(&long);
+            assert!(err.contains(r#", got "xxx"#), "{err}");
+            assert!(!err.contains(&long), "{err}");
+        }
     }
 
     /// A blank store path refuses the boot: read as a path it would put the
