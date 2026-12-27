@@ -124,12 +124,11 @@ async fn answer_from_backend(handle: SpawnStreamingHandle, body: Body) -> Respon
         Err(response) => return response,
     };
 
-    // `read_cgi_head` only returns `Ok` once a separator is present, so this
-    // parse always succeeds; the `else` is a defensive 502 mirroring the drain
-    // loop's missing-separator branch.
+    // `read_cgi_head` only returns `Ok` once a separator is present, so the
+    // `else` is reached only by a head that has it and is not UTF-8.
     let Some((head, body_offset)) = parse_cgi_head(&head_bytes) else {
         let _ = child.kill().await;
-        tracing::error!("forge: CGI head missing separator before stdout EOF");
+        tracing::error!("forge: CGI head is not UTF-8");
         return (StatusCode::BAD_GATEWAY, "Forge subprocess error\n").into_response();
     };
 
@@ -440,8 +439,8 @@ struct CgiHead {
 ///
 /// Port of `parse_cgi_head` in `git_cgi.ts`, plus the separator scan the TS
 /// side does inside `read_cgi_head`. Returns `Some((head, body_offset))` once
-/// the `\r\n\r\n` (or `\n\n`) separator is found, `None` if the input is
-/// shorter than the separator.
+/// the `\r\n\r\n` (or `\n\n`) separator is found, `None` if the input has no
+/// separator or the head before it is not UTF-8.
 ///
 /// Lines split on `\n` with one optional trailing `\r` — the twin of the TS
 /// `text.split(/\r?\n/)`, so a **lone** `\r` is not a line break on either
@@ -612,6 +611,19 @@ mod tests {
                 .is_some_and(|stderr| stderr.starts_with("fatal: no such repository")),
             "{event}"
         );
+    }
+
+    /// A head that has its separator and isn't UTF-8 is the same 502, logged as
+    /// what it is.
+    #[tokio::test]
+    async fn a_head_that_is_not_utf8_answers_502_and_says_so() {
+        let log = fuz_testing::LogCapture::start();
+        let handle = spawn_script("printf 'X-Name: \\377\\r\\n\\r\\nbody'");
+        let response = answer_from_backend(handle, Body::empty()).await;
+        assert_eq!(response.status(), StatusCode::BAD_GATEWAY);
+        let errors = log.at(tracing::Level::ERROR);
+        assert_eq!(errors.len(), 1, "{:#?}", log.events());
+        assert_eq!(errors[0].message, "forge: CGI head is not UTF-8");
     }
 
     /// A backend that fills the stderr pipe before its head isn't left blocked
