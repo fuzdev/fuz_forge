@@ -5,7 +5,8 @@
  * in-memory pglet-wasm engine, and again on PostgreSQL when
  * `FUZ_TEST_POSTGRES_URL` names a server and a role with `CREATEDB` (the `pg`
  * leg skips otherwise). The production backends run on Postgres, so the `pg`
- * leg is the one that tests the production engine; CI sets the var.
+ * leg is the one that tests the production engine; CI sets the var, and
+ * `ci_legs.test.ts` fails a CI run without it.
  *
  * @module
  */

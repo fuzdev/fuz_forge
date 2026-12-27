@@ -453,8 +453,7 @@ describe('rpc input strictness (cross-process, both backends)', () => {
 		// `data` names which authority gate answered, and is byte-identical on
 		// both backends — so a credential-type or token-scope 403 (same code,
 		// different `reason`) cannot masquerade as the role gate here.
-		// TODO: once forge's fuz_app has the role gate's `forbidden` message (it
-		// says `requires role: admin` before that change), assert the message too.
+		assert.strictEqual(with_bad_acting.error.message, 'forbidden');
 		assert.deepStrictEqual(with_bad_acting.error.data, ROLE_DENIAL_DATA);
 
 		// The control: the same account with nothing for the grammar to judge
@@ -469,6 +468,7 @@ describe('rpc input strictness (cross-process, both backends)', () => {
 		});
 		assert.isFalse(clean.ok, 'a roleless caller is refused with a clean input too');
 		assert.strictEqual(clean.error.code, FORBIDDEN);
+		assert.strictEqual(clean.error.message, 'forbidden');
 		assert.deepStrictEqual(clean.error.data, ROLE_DENIAL_DATA);
 	});
 });

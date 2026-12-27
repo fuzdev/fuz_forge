@@ -93,7 +93,8 @@ index that the column names can't show.
 in-memory **pglet-wasm** engine, and again on **PostgreSQL** when
 `FUZ_TEST_POSTGRES_URL` is set. `describe_pg` is the same on PostgreSQL
 alone, for a test that needs two connections at once. The production backends run
-on Postgres, so the `pg` leg is the one on the production engine; CI sets the var.
+on Postgres, so the `pg` leg is the one on the production engine; CI sets the var,
+and `ci_legs.test.ts` fails a CI run without it.
 
 Each suite starts on an empty, migrated database, and a `beforeEach` truncates
 every table. The `db` project runs serially (`isolate: false`,
