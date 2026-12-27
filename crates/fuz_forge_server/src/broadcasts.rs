@@ -73,7 +73,7 @@ fn broadcast<T: Serialize>(realtime: &Arc<ConnectionRegistry>, method: &str, par
     let params_value = match serde_json::to_value(&params) {
         Ok(v) => v,
         Err(e) => {
-            tracing::warn!(
+            tracing::error!(
                 error = %fuz_sys::cli::format_error_chain(&e),
                 method,
                 "broadcast params serialization failed"
@@ -84,7 +84,7 @@ fn broadcast<T: Serialize>(realtime: &Arc<ConnectionRegistry>, method: &str, par
     let body = build_notification(method, &params_value);
     if body.is_empty() {
         // `fuz_http::notification` returns an empty string on
-        // serialization failure (warns internally); guard against
+        // serialization failure (which it logs); guard against
         // emitting an empty WS frame to recipients.
         return 0;
     }
@@ -94,6 +94,28 @@ fn broadcast<T: Serialize>(realtime: &Arc<ConnectionRegistry>, method: &str, par
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Params that don't serialize are the server's fault, not a client's, so a
+    /// lost broadcast is logged at `error`.
+    #[test]
+    fn a_broadcast_that_does_not_serialize_is_logged_as_an_error() {
+        struct Unserializable;
+        impl Serialize for Unserializable {
+            fn serialize<S: serde::Serializer>(&self, _: S) -> Result<S::Ok, S::Error> {
+                Err(serde::ser::Error::custom("no such shape"))
+            }
+        }
+
+        let log = fuz_testing::LogCapture::start();
+        let realtime = Arc::new(ConnectionRegistry::new());
+        assert_eq!(broadcast(&realtime, "test_method", Unserializable), 0);
+        let events = log.events();
+        assert_eq!(events.len(), 1, "{events:#?}");
+        assert_eq!(events[0].level, tracing::Level::ERROR, "{}", events[0]);
+        assert_eq!(events[0].message, "broadcast params serialization failed");
+        assert_eq!(events[0].field("method"), Some("test_method"));
+        assert_eq!(events[0].field("error"), Some("no such shape"));
+    }
 
     #[test]
     fn notification_envelope_shape() {
