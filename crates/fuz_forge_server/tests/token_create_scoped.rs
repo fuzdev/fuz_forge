@@ -15,8 +15,7 @@
 use std::sync::Arc;
 
 use fuz_actions::perform_action::PerformActionOptions;
-use fuz_auth::account_action_specs::DEFAULT_MAX_TOKENS;
-use fuz_auth::{CredentialType, ResolvedAuth};
+use fuz_auth::{CredentialType, DEFAULT_MAX_TOKENS, ResolvedAuth};
 use fuz_realtime::{ConnectionId, ConnectionIdentity, SignalToken, connection_channel};
 use fuz_testing::{
     RpcCall, RpcResult, assert_rpc_ok, dispatch_options, execute_sql, perform_call, query_scalar,

@@ -18,7 +18,7 @@ use std::sync::Arc;
 
 use futures::future::BoxFuture;
 use fuz_actions::ActionContext;
-use fuz_auth::account_action_specs::DEFAULT_MAX_TOKENS;
+use fuz_auth::DEFAULT_MAX_TOKENS;
 use fuz_auth::api_token_queries::{CreateCappedApiTokenOptions, create_capped_api_token};
 use fuz_auth::token_scope::TokenScopeDocument;
 use fuz_forge_wire::output::{TokenCreateScopedOutput, TokenPolicyEntry, TokenPolicyFindOutput};
