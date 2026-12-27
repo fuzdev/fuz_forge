@@ -536,7 +536,7 @@ mod tests {
     /// log line is one line, no control character, and an excerpt.
     #[tokio::test]
     async fn the_logged_stderr_is_escaped_and_cut() {
-        let warnings = crate::test_log::CapturedWarnings::start();
+        let log = fuz_testing::LogCapture::start();
         let script = "printf 'fatal: \\033[2J\\nerror: forged %8000s\\n' x >&2";
         let handle = spawn_streaming(
             "sh",
@@ -549,20 +549,19 @@ mod tests {
         .expect("sh spawns");
         drain_stderr(handle.stderr);
         let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(10);
-        let logged = loop {
-            let text = warnings.text();
-            if !text.is_empty() || tokio::time::Instant::now() > deadline {
-                break text;
-            }
+        while log.events().is_empty() && tokio::time::Instant::now() < deadline {
             tokio::time::sleep(std::time::Duration::from_millis(5)).await;
-        };
+        }
+        let events = log.at(tracing::Level::WARN);
+        assert_eq!(events.len(), 1, "{events:#?}");
+        assert_eq!(events[0].message, "forge: git http-backend stderr");
+        let stderr = events[0].field("stderr").expect("a stderr field");
         assert!(
-            logged.contains("stderr=fatal: \\u{1b}[2J\\nerror: forged "),
-            "{logged:?}"
+            stderr.starts_with("fatal: \\u{1b}[2J\\nerror: forged "),
+            "{stderr:?}"
         );
-        let line = logged.strip_suffix('\n').expect("a line");
-        assert!(!line.chars().any(char::is_control), "{line:?}");
-        assert!(line.len() < 8000, "cut: {} bytes", line.len());
+        assert!(!stderr.chars().any(char::is_control), "{stderr:?}");
+        assert!(stderr.len() < 8000, "cut: {} bytes", stderr.len());
     }
 
     /// A closed `ChildStdout` for [`build_proxy_response`], whose signature

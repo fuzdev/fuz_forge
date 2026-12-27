@@ -210,8 +210,9 @@ pub enum BuiltRouter {
 ///
 /// # Errors
 ///
-/// [`StartupError`] when the spine core can't boot, the fact store's root
-/// can't be created, or the action registry refuses its specs.
+/// [`StartupError`] when the spine core can't boot, the action registry refuses
+/// its specs, or the fact store's root can't be created. That last is a
+/// [`StartupError::Config`]: the operator fixes the path, or what is at it.
 pub async fn build_router(
     env: &FuzForgeEnv,
     options: BuildRouterOptions,
@@ -259,7 +260,7 @@ pub async fn build_router(
 async fn create_fact_store_root(root: &std::path::Path) -> Result<(), StartupError> {
     tokio::fs::create_dir_all(root)
         .await
-        .map_err(|e| StartupError::Internal(format!("the facts directory {}: {e}", root.display())))
+        .map_err(|e| StartupError::Config(format!("the facts directory {}: {e}", root.display())))
 }
 
 #[cfg(test)]

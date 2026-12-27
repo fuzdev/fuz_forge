@@ -191,9 +191,34 @@ fn a_malformed_repo_cell_is_skipped_with_a_warning() {
     );
 }
 
-/// Run `f`, returning its value alongside the warnings it logged.
+/// Run `f` with a thread-local `tracing` subscriber capturing WARN-level
+/// output, returning its value alongside the captured text.
 fn capture_warnings<T>(f: impl FnOnce() -> T) -> (T, String) {
-    let warnings = crate::test_log::CapturedWarnings::start();
-    let value = f();
-    (value, warnings.text())
+    use std::sync::{Arc, Mutex};
+
+    #[derive(Clone)]
+    struct SharedBuf(Arc<Mutex<Vec<u8>>>);
+    impl std::io::Write for SharedBuf {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().expect("buffer lock").extend_from_slice(buf);
+            Ok(buf.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    let buf = SharedBuf(Arc::new(Mutex::new(Vec::new())));
+    let subscriber = tracing_subscriber::fmt()
+        .with_writer({
+            let buf = buf.clone();
+            move || buf.clone()
+        })
+        .with_max_level(tracing::Level::WARN)
+        .with_ansi(false)
+        .finish();
+    let value = tracing::subscriber::with_default(subscriber, f);
+    let captured = String::from_utf8(buf.0.lock().expect("buffer lock").clone())
+        .expect("captured log is utf-8");
+    (value, captured)
 }

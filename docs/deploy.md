@@ -36,10 +36,11 @@ server can load a file beneath its process env (`server_main.ts --env_file`);
 `npm run dev:server` and `gro dev` use `.env.development` with the
 project-local `.fuz_forge/`.
 
-`fuzfd` exits 2 when a start fails on configuration — a variable below, or a
-database whose `default_transaction_isolation` is not `read committed` (the
-spine relies on it, so it refuses before migrating) — and 1 on any other
-start failure, printing the error's cause chain and, where one applies, a hint.
+`fuzfd` exits 2 when a start fails on configuration — a variable below, a
+fact store root that can't be created, or a database whose
+`default_transaction_isolation` is not `read committed` (the spine relies on
+it, so it refuses before migrating) — and 1 on any other start failure,
+printing the error's cause chain and, where one applies, a hint.
 
 | variable | default | what it does |
 | --- | --- | --- |

@@ -81,9 +81,11 @@ async fn a_root_that_cannot_be_created_fails_the_boot() {
             Ok(_) => assert!(boots, "{name} boots"),
             Err(error) => {
                 assert!(!boots, "{name}: {error}");
+                // the operator fixes the path, or what is at it
+                assert_eq!(error.exit_code(), 2, "{name}: {error}");
                 let message = error.to_string();
                 let expected = format!(
-                    "internal error: the facts directory {}: ",
+                    "invalid configuration: the facts directory {}: ",
                     at(name).display()
                 );
                 assert!(message.starts_with(&expected), "{message}");
