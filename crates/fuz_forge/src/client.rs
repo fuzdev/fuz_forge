@@ -164,10 +164,13 @@ fn body_suffix(body: &str) -> String {
 impl ClientError {
     /// Process exit code: caller-side failures are `2` — a bad local path or
     /// server URL, a request the forge refused as malformed (`400`, RPC
-    /// `-32602`), or a credential it refused (`401` / `403`, RPC `-32001` /
-    /// `-32002`). Every other client failure is runtime (`1`), a CPU the TLS
+    /// `-32700` / `-32600` / `-32602`), or a credential it refused (`401` /
+    /// `403`, RPC `-32001` / `-32002`). An RPC code exits as the HTTP status it
+    /// maps to does. Every other client failure is runtime (`1`), a CPU the TLS
     /// provider can't run on included: no change to the invocation fixes it.
     pub const fn exit_code(&self) -> u8 {
+        const PARSE_ERROR: i64 = JsonrpcErrorCode::ParseError.as_i32() as i64;
+        const INVALID_REQUEST: i64 = JsonrpcErrorCode::InvalidRequest.as_i32() as i64;
         const INVALID_PARAMS: i64 = JsonrpcErrorCode::InvalidParams.as_i32() as i64;
         const UNAUTHENTICATED: i64 = JsonrpcErrorCode::Unauthenticated.as_i32() as i64;
         const FORBIDDEN: i64 = JsonrpcErrorCode::Forbidden.as_i32() as i64;
@@ -175,7 +178,10 @@ impl ClientError {
             Self::NotAFile(_) | Self::Forbidden(_) | Self::Url(_) | Self::Redirected { .. } => true,
             Self::Status { status, .. } => matches!(status.as_u16(), 400 | 401 | 403),
             Self::Rpc { code, .. } => {
-                matches!(*code, INVALID_PARAMS | UNAUTHENTICATED | FORBIDDEN)
+                matches!(
+                    *code,
+                    PARSE_ERROR | INVALID_REQUEST | INVALID_PARAMS | UNAUTHENTICATED | FORBIDDEN
+                )
             }
             _ => false,
         };
@@ -195,16 +201,26 @@ impl ClientError {
             Self::Forbidden(_) => {
                 Some("the token lacks files.read scope for that file; use a token with read access")
             }
-            // A 401 is the forge's one generic refusal for every credential
-            // problem — including a token past its `expires_at` (every mint
-            // names a lifetime, and a `ttl` one expires). Name the expiry
-            // possibility so recovery doesn't require guessing.
-            Self::Status { status, .. } if status.as_u16() == 401 => Some(
+            // The forge's one generic refusal for every credential problem —
+            // including a token past its `expires_at` (every mint names a
+            // lifetime, and a `ttl` one expires). Name the expiry possibility
+            // so recovery doesn't require guessing.
+            _ if self.is_unauthenticated() => Some(
                 "the token was refused — it may be invalid, revoked, or expired; \
                  mint a new one in the web UI at /admin/account (admins only) and \
                  update FUZ_FORGE_TOKEN or the api_token file",
             ),
             _ => None,
+        }
+    }
+
+    /// Whether the forge refused the credential: a `401`, or the RPC code that
+    /// maps to it.
+    const fn is_unauthenticated(&self) -> bool {
+        match self {
+            Self::Status { status, .. } => status.as_u16() == 401,
+            Self::Rpc { code, .. } => *code == JsonrpcErrorCode::Unauthenticated.as_i32() as i64,
+            _ => false,
         }
     }
 }
@@ -292,8 +308,9 @@ impl ForgeClient {
         Ok(url)
     }
 
-    /// Call a JSON-RPC method. Auth via `Bearer <token>`. Errors on non-2xx
-    /// HTTP (with body excerpt) and on JSON-RPC `error` envelopes.
+    /// Call a JSON-RPC method. Auth via `Bearer <token>`. A JSON-RPC `error`
+    /// envelope is a [`ClientError::Rpc`] whatever HTTP status carries it, and
+    /// any other non-2xx answer a [`ClientError::Status`] with a body excerpt.
     pub async fn rpc<T: DeserializeOwned>(
         &self,
         method: &str,
@@ -303,11 +320,6 @@ impl ForgeClient {
         struct RpcEnvelope<T> {
             result: Option<T>,
             error: Option<RpcErr>,
-        }
-        #[derive(Deserialize)]
-        struct RpcErr {
-            code: i64,
-            message: String,
         }
 
         let body = serde_json::json!({
@@ -324,14 +336,19 @@ impl ForgeClient {
             .send()
             .await?;
         let context = format!("RPC {method} failed");
-        let response = self.ensure_ok(response, context.as_str()).await?;
+        let response = self
+            .ensure_ok(response, context.as_str())
+            .await
+            .map_err(|e| {
+                let refusal = match &e {
+                    ClientError::Status { body, .. } => parse_rpc_err(body),
+                    _ => None,
+                };
+                refusal.map_or(e, |err| err.into_client_error(method))
+            })?;
         let envelope: RpcEnvelope<T> = read_json(response, MAX_RPC_RESPONSE_SIZE, &context).await?;
         if let Some(err) = envelope.error {
-            return Err(ClientError::Rpc {
-                method: method.to_string(),
-                code: err.code,
-                message: err.message,
-            });
+            return Err(err.into_client_error(method));
         }
         envelope
             .result
@@ -527,6 +544,39 @@ impl ForgeClient {
             body,
         }
     }
+}
+
+/// The `error` member of a JSON-RPC envelope.
+#[derive(Deserialize)]
+struct RpcErr {
+    code: i64,
+    message: String,
+}
+
+impl RpcErr {
+    fn into_client_error(self, method: &str) -> ClientError {
+        ClientError::Rpc {
+            method: method.to_string(),
+            code: self.code,
+            message: self.message,
+        }
+    }
+}
+
+/// The error of a non-2xx answer's body, when the body is a whole JSON-RPC
+/// envelope. The `jsonrpc` member is what tells the forge's answer from JSON a
+/// proxy in front of it wrote.
+fn parse_rpc_err(body: &str) -> Option<RpcErr> {
+    #[derive(Deserialize)]
+    struct ErrorEnvelope {
+        jsonrpc: String,
+        error: RpcErr,
+    }
+
+    serde_json::from_str::<ErrorEnvelope>(body)
+        .ok()
+        .filter(|envelope| envelope.jsonrpc == "2.0")
+        .map(|envelope| envelope.error)
 }
 
 fn too_large(context: &str, max: u64) -> ClientError {
@@ -814,6 +864,107 @@ mod tests {
             "{}",
             shown.len()
         );
+    }
+
+    /// The error of an RPC call answered with `status` and `body`.
+    async fn rpc_refusal(status: &str, body: &[u8]) -> ClientError {
+        let (port, served) = serve_one(reply(status, body));
+        let err = client_for(&format!("http://127.0.0.1:{port}"))
+            .rpc::<serde_json::Value>("fuz_forge_repo_get", serde_json::json!({}))
+            .await
+            .unwrap_err();
+        joined(served).await;
+        err
+    }
+
+    fn error_envelope(code: i64, message: &str) -> Vec<u8> {
+        serde_json::to_vec(&serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "error": {"code": code, "message": message},
+        }))
+        .unwrap()
+    }
+
+    /// The forge answers an RPC error at its mapped HTTP status, and the
+    /// envelope's message is what shows, with the hint for a missing target.
+    #[tokio::test]
+    async fn a_non_2xx_rpc_answer_shows_the_envelopes_error() {
+        let err = rpc_refusal("404 Not Found", &error_envelope(-32003, "repo not found")).await;
+        assert!(
+            matches!(err, ClientError::Rpc { code: -32003, .. }),
+            "{err:?}"
+        );
+        assert_eq!(err.to_string(), "RPC fuz_forge_repo_get: repo not found");
+        assert_eq!(err.hint(), Some("the target was not found on the forge"));
+        assert_eq!(err.exit_code(), 1);
+    }
+
+    /// A refused credential keeps its hint and exit code in either form, the
+    /// envelope or a body that isn't one.
+    #[tokio::test]
+    async fn a_refused_credential_keeps_the_token_hint() {
+        let envelope = rpc_refusal(
+            "401 Unauthorized",
+            &error_envelope(-32001, "unauthenticated"),
+        )
+        .await;
+        assert!(matches!(envelope, ClientError::Rpc { .. }), "{envelope:?}");
+        let rest = rpc_refusal("401 Unauthorized", br#"{"error":"unauthenticated"}"#).await;
+        assert!(matches!(rest, ClientError::Status { .. }), "{rest:?}");
+        for err in [&envelope, &rest] {
+            assert!(
+                err.hint()
+                    .is_some_and(|hint| hint.starts_with("the token was refused")),
+                "{err:?}"
+            );
+            assert_eq!(err.exit_code(), 2);
+        }
+    }
+
+    /// Every code the forge answers at `400` or `403` exits 2, as the bare
+    /// status does.
+    #[tokio::test]
+    async fn an_rpc_code_exits_as_its_http_status_does() {
+        for (status, code) in [
+            ("400 Bad Request", -32700),
+            ("400 Bad Request", -32600),
+            ("400 Bad Request", -32602),
+            ("403 Forbidden", -32002),
+        ] {
+            let err = rpc_refusal(status, &error_envelope(code, "refused")).await;
+            assert!(matches!(err, ClientError::Rpc { .. }), "{err:?}");
+            assert_eq!(err.exit_code(), 2, "{code}");
+        }
+    }
+
+    /// A body that isn't a JSON-RPC envelope is a `Status` error: a proxy's
+    /// HTML, another API's `error` object, an envelope cut at the body's bound.
+    #[tokio::test]
+    async fn a_non_2xx_answer_with_no_envelope_stays_a_status_error() {
+        let cut = error_envelope(-32603, &"x".repeat(MAX_ERROR_BODY_LEN));
+        for (status, body, exit_code) in [
+            (
+                "502 Bad Gateway",
+                b"<html><body>bad gateway</body></html>".as_slice(),
+                1,
+            ),
+            (
+                "403 Forbidden",
+                br#"{"error":{"code":403,"message":"blocked"}}"#.as_slice(),
+                2,
+            ),
+            ("500 Internal Server Error", cut.as_slice(), 1),
+        ] {
+            let err = rpc_refusal(status, body).await;
+            assert!(matches!(err, ClientError::Status { .. }), "{err:?}");
+            assert!(
+                err.to_string()
+                    .starts_with(&format!("RPC fuz_forge_repo_get failed: {status}\n")),
+                "{err}"
+            );
+            assert_eq!(err.exit_code(), exit_code);
+        }
     }
 
     /// A decode error can quote the server's text; it is shown escaped too.

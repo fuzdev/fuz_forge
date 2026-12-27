@@ -21,11 +21,11 @@
 //! - `0` — success.
 //! - `2` — the caller must change something local before re-running: the
 //!   invocation (bad/missing args, a declined confirmation, a request the
-//!   forge refuses as malformed — `400` / `-32602`, a `tool publish` name,
-//!   version, or binary it refuses), the config (no or malformed server URL,
-//!   unresolved home, an unloadable signing key), or the credentials (no
-//!   token, or one the forge refuses — `401` / `403` / `-32001` / `-32002`).
-//!   "Don't retry as-is."
+//!   forge refuses as malformed — `400` / `-32700` / `-32600` / `-32602`, a
+//!   `tool publish` name, version, or binary it refuses), the config (no or
+//!   malformed server URL, unresolved home, an unloadable signing key), or the
+//!   credentials (no token, or one the forge refuses — `401` / `403` /
+//!   `-32001` / `-32002`). "Don't retry as-is."
 //! - `1` — anything else: a server/RPC error, a transient network failure,
 //!   local I/O, a decode error, a missing target, or a CPU the TLS provider
 //!   can't run on. "A retry may help, or it is out of the caller's hands."

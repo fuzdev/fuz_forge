@@ -137,7 +137,7 @@ mod tests {
         for status in [400, 401, 403] {
             assert_eq!(client_status(status).exit_code(), 2, "{status}");
         }
-        for code in [-32602, -32001, -32002] {
+        for code in [-32700, -32600, -32602, -32001, -32002] {
             assert_eq!(client_rpc(code).exit_code(), 2, "{code}");
         }
 
