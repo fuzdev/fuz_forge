@@ -55,21 +55,16 @@ const REPO_CREATE_SEED_FROM_BACKEND_ERRORS: ReadonlyArray<BackendLogAllowance> =
  * What `files.cross.test.ts`'s "an external row naming another fact's file
  * downloads as a missing file" case makes a backend log: the fact store reads
  * the foreign `file:` row as injection or corruption, logs it, and answers
- * not-found. An allowance is a substring and the TS line carries the hash
- * mid-sentence, so its pattern is the line's fixed tail (which the Rust line
- * shares). Neither pattern matches the `serve_fact` lines the spine list
- * allows, which end `answering 404` or read `rejecting an external_url`.
+ * not-found. An allowance is a substring, and the TS line carries the hash
+ * mid-sentence, so the one pattern is the fixed tail that both backends log.
+ * It matches none of the `serve_fact` lines the spine list allows, which end
+ * `answering 404` or read `rejecting an external_url`.
  */
 const FOREIGN_FACT_FILE_BACKEND_ERRORS: ReadonlyArray<BackendLogAllowance> = [
 	{
-		// TS spine (`PgFactStore.get`): `PgFactStore.get external_url for <hash> addresses …`
+		// TS: `PgFactStore.get external_url for <hash> addresses …`
+		// Rust: `fuz_fact::fact_store: external_url addresses …`
 		pattern: " addresses another fact's file; treating as not-found",
-		reason: "`files`: an external row naming another fact's file downloads as a missing file"
-	},
-	{
-		// Rust spine (`fuz_fact::fact_store`)
-		pattern:
-			"fuz_fact::fact_store: external_url addresses another fact's file; treating as not-found",
 		reason: "`files`: an external row naming another fact's file downloads as a missing file"
 	}
 ];
