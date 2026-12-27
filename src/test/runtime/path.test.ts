@@ -19,8 +19,8 @@ describe('resolve_tilde', () => {
 			'/home/user/',
 			'/home/user/.fuz_forge/token'
 		],
-		// the Rust twin drops the extra separator, which names the same path
-		['~// with the extra separator kept', '~//repos', '/home/user', '/home/user//repos']
+		['~// as ~/', '~//repos', '/home/user', '/home/user/repos'],
+		['~/ alone', '~/', '/home/user', '/home/user']
 	] as const) {
 		test(`expands ${name}`, () => {
 			assert.deepEqual(resolve_tilde(path, home), { ok: true, value });

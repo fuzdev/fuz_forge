@@ -212,10 +212,9 @@ impl FuzForgeEnv {
             get("PATH").unwrap_or_else(|| crate::forge_git::read::DEFAULT_GIT_PATH.to_owned());
 
         // Every operator-supplied path goes through `expand_env_path`, which
-        // names the same path as the TS twin's `resolve_tilde`: `~` and `~/rest`
+        // matches the TS twin's `resolve_tilde`: `~`, `~/rest` and `~//rest`
         // expand against the home, `~user` and a bare relative path are left
-        // alone. The spelling differs for `~//rest`, whose extra separator is
-        // dropped here and kept there. An unusable home refuses the boot, never
+        // alone. An unusable home refuses the boot, never
         // leaving a literal `./~` directory under the daemon's cwd. The home is
         // `fuz_sys::home_dir`'s (`$HOME`, else the password database's entry);
         // the TS twin reads `$HOME` alone, so an unset one refuses a `~` path

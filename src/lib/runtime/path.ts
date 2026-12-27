@@ -10,8 +10,8 @@ import type { EnvDeps } from '@fuzdev/fuz_app/runtime/deps.ts';
 
 /**
  * Expands a leading `~` or `~/` in `path` to `home`, and refuses to when `home` is undefined,
- * empty, or relative. Any other path, a `~user` one included, comes back as it is, whatever
- * `home` is.
+ * empty, or relative. More separators after the `~` change nothing: `~//rest` is `~/rest`. Any
+ * other path, a `~user` one included, comes back as it is, whatever `home` is.
  *
  * Twin of the Rust `fuz_sys::expand_tilde_checked`.
  */
@@ -28,7 +28,8 @@ export const resolve_tilde = (
 			message: `the home directory (HOME) is not an absolute path: ${home}`
 		};
 	}
-	return { ok: true, value: path === '~' ? home : home.replace(/\/+$/, '') + path.slice(1) };
+	const rest = path.slice(1).replace(/^\/+/, '');
+	return { ok: true, value: rest === '' ? home : `${home.replace(/\/+$/, '')}/${rest}` };
 };
 
 /**
