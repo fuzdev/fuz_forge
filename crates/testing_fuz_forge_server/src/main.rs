@@ -199,9 +199,11 @@ async fn main() -> ExitCode {
             )),
         )?;
         specs.extend([
-            // `_testing_mint_session` — forge an expired-by-construction
-            // server-side session (backdated `auth_session` row behind a
-            // still-valid cookie) for the expiry conformance principal.
+            // `_testing_mint_session` — a backdated `auth_session` row behind a
+            // still-valid cookie: a dead session no wire path leaves, for the
+            // cross-backend database-invariant check. The expiry principal is
+            // `_testing_shorten_credential_expiry`'s, which the standard set
+            // mounts.
             create_testing_mint_session_action_spec(
                 Arc::clone(&backend.keyring),
                 backend.session_cookie_name,
