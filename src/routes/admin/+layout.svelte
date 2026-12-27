@@ -39,7 +39,7 @@
 	// a recovery hint when the daemon is down, instead of a dead login form. The
 	// `init()` below, for an admin, runs once this has passed and adds the protected
 	// checks.
-	void capabilities.check_backend();
+	if (browser) void capabilities.check_backend();
 
 	provide_admin_rpc_contexts(create_admin_rpc_adapters(fuz_forge_app.api));
 

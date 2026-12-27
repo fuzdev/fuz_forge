@@ -41,6 +41,7 @@ vi.mock('$app/env', () => ({
 }));
 vi.mock('$app/state', () => ({ page: { url: new URL('http://localhost/admin/repos') } }));
 
+const HEALTH_PATH = '/health';
 const LOGIN_PATH = '/api/account/login';
 const SIGNUP_PATH = '/api/account/signup';
 const USERNAME = 'ada';
@@ -203,26 +204,30 @@ const to_text = (html: string): string =>
 
 const count_status_reads = (): number => calls.filter((c) => c === ACCOUNT_STATUS_PATH).length;
 
+const count_health_probes = (): number => calls.filter((c) => c === HEALTH_PATH).length;
+
 describe('/admin', () => {
-	test('prerenders the pending line without reading the session', () => {
+	test('prerenders the pending line without reading the session or probing the backend', () => {
 		build.browser = false;
-		routes.set('/health', () => json_response({ status: 'ok' }));
+		routes.set(HEALTH_PATH, () => json_response({ status: 'ok' }));
 
 		const { body } = render_admin_layout();
 
 		assert.include(body, ADMIN_PENDING);
 		assert.notInclude(body, USERNAME_INPUT);
 		assert.strictEqual(count_status_reads(), 0);
+		assert.strictEqual(count_health_probes(), 0);
 	});
 
-	test('reads the session in the browser', () => {
-		routes.set('/health', () => json_response({ status: 'ok' }));
+	test('reads the session and probes the backend in the browser', () => {
+		routes.set(HEALTH_PATH, () => json_response({ status: 'ok' }));
 		routes.set(ACCOUNT_STATUS_PATH, signed_out);
 
 		const { body } = render_admin_layout();
 
 		assert.include(body, ADMIN_PENDING);
 		assert.strictEqual(count_status_reads(), 1);
+		assert.strictEqual(count_health_probes(), 1);
 	});
 
 	test('an admin sees the shell', async () => {
@@ -320,6 +325,23 @@ describe('/admin', () => {
 		assert.isFalse(await logging_in);
 		assert.deepEqual(auth_state.verify_error, { kind: 'invalid_credentials' });
 		assert.include(render_admin(auth_state), USERNAME_INPUT);
+	});
+
+	test('a bootstrap names the token variable and a command for each place it is set', async () => {
+		const auth_state = await create_checked_auth_state(() =>
+			json_response({ error: 'authentication_required', bootstrap_available: true }, 401)
+		);
+		const text = to_text(render_admin(auth_state));
+
+		assert.include(
+			text,
+			"The bootstrap token is in the file the server's FUZ_BOOTSTRAP_TOKEN_PATH names:"
+		);
+		assert.match(
+			text,
+			/cat ~\/\.fuz_forge\/secret_bootstrap_token.*\(on a deployed host, as the server's user\)/
+		);
+		assert.match(text, /cat \.fuz_forge\/secret_bootstrap_token.*\(gro dev, in the checkout\)/);
 	});
 
 	test('a bootstrap keeps its form through the request and a refusal', async () => {
