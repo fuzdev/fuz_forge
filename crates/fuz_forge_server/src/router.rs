@@ -7,7 +7,7 @@
 //! - `fuz_auth::account_router` → `/api/account/{status,login,logout,password}`
 //! - `fuz_auth::bootstrap_routes::bootstrap_router` → `/api/account/bootstrap`
 //! - `fuz_auth::signup_routes::signup_router` → `/api/account/signup`
-//! - `fuz_actions::create_rpc_router` → `/api/rpc`
+//! - `fuz_actions::rpc_router` → `/api/rpc`
 //! - `fuz_actions::register_action_ws` → `/api/ws`
 //! - `fuz_db_admin::db_admin_router` → `/api/db/...` (table browser; the forge
 //!   picks the admin role + the session-only credential gate, the spine

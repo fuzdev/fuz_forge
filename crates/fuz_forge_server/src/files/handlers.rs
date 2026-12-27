@@ -37,10 +37,10 @@ use crate::token_surfaces::{SURFACE_FILE_STORE, token_scope_admits_forge_surface
 use fuz_auth::parse_acting_query;
 use fuz_auth::route_helpers::reconfirm_route_role_snapshot;
 use fuz_http::{
-    ERROR_PAYLOAD_TOO_LARGE, RouteParams, assert_known_query_keys,
-    db_unavailable_response_with_source, internal_error_response_with_source,
-    invalid_query_params_response, invalid_route_params_response, query_first, read_content_length,
-    read_query_pairs,
+    ERROR_PAYLOAD_TOO_LARGE, RouteParams, db_unavailable_response_with_source,
+    internal_error_response_with_source, invalid_query_params_response,
+    invalid_route_params_response, query_first, read_content_length, read_query_pairs,
+    reject_unknown_query_keys,
 };
 
 use fuz_forge_wire::output::{
@@ -72,7 +72,7 @@ const ACTING_QUERY_KEY: &str = "acting";
 /// Three steps, all off the raw query, as the TS route's query stage runs
 /// them: the query is read strictly ([`read_query_pairs`]: an escape that
 /// doesn't decode, in any key or value, refuses it), an unrecognized key fails
-/// the parse (the strict-`object` part, [`assert_known_query_keys`]), and the
+/// the parse (the strict-`object` part, [`reject_unknown_query_keys`]), and the
 /// recognized one collapses to its first value ([`query_first`], what the
 /// schema is shown). The value is a bare UUID, decoded by
 /// [`parse_acting_query`]; absent ⇒ the credential's primary actor.
@@ -92,7 +92,7 @@ const ACTING_QUERY_KEY: &str = "acting";
 )]
 fn parse_acting_strict_query(raw_query: Option<&str>) -> Result<Option<Uuid>, Response> {
     let pairs = read_query_pairs(raw_query).map_err(|_| invalid_query_params_response())?;
-    assert_known_query_keys(&pairs, &[ACTING_QUERY_KEY])?;
+    reject_unknown_query_keys(&pairs, &[ACTING_QUERY_KEY])?;
     parse_acting_query(query_first(&pairs, ACTING_QUERY_KEY))
 }
 

@@ -21,7 +21,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use fuz_actions::server::{StartupError, fallback_group, probe_router};
 use fuz_actions::{
-    ActionRateLimits, FinalActionSpecsFactory, WsRoleGate, create_rpc_router, register_action_ws,
+    ActionRateLimits, FinalActionSpecsFactory, WsRoleGate, register_action_ws, rpc_router,
 };
 use fuz_auth::AuthGate;
 use fuz_http::{
@@ -241,7 +241,7 @@ pub(super) fn compose_full_router(
     // surfaces (files / git) instead, and those hydrate from an
     // already-resolved auth.
     let api = Router::new()
-        .merge(create_rpc_router(dispatch))
+        .merge(rpc_router(dispatch))
         .merge(register_action_ws(ws_state));
 
     let forge = crate::forge_git::forge_router(forge_state);
