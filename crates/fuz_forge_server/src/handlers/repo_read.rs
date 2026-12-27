@@ -45,7 +45,7 @@ const LOG_SINCE_MAX_LENGTH: usize = 64;
 /// Max page size accepted by `fuz_forge_repo_log`.
 const MAX_LOG_LIMIT: usize = 200;
 
-/// The context [`to_value_out`] names on a failed serialize.
+/// The context [`to_value_out`] logs on a failed serialize.
 const SERIALIZE_CONTEXT: &str = "fuz_forge_repo: serialize output";
 
 // =============================================================================

@@ -19,8 +19,9 @@ use fuz_cell::cell_queries::{
 use fuz_db::ActionDb;
 use fuz_forge_wire::output::{OkResponse, RepoEnvelope, RepoOutput, RepoResyncOutput};
 use fuz_http::{
-    JsonrpcError, conflict, internal_error, internal_error_with_source, not_found,
-    parse_strict_params, service_unavailable, validation_error,
+    JsonrpcError, conflict, internal_error, internal_error_with_context,
+    internal_error_with_source, not_found, parse_strict_params, service_unavailable,
+    validation_error,
 };
 use fuz_sys::rfc3339_now;
 use serde::Deserialize;
@@ -109,7 +110,7 @@ fn default_branch_main() -> String {
     "main".into()
 }
 
-/// The context [`to_value_out`] names on a failed serialize.
+/// The context [`to_value_out`] logs on a failed serialize.
 const SERIALIZE_CONTEXT: &str = "fuz_forge_repo: serialize output";
 
 /// `id` xor `slug` selector shared by `fuz_forge_repo_resync` /
@@ -161,11 +162,7 @@ pub fn fuz_forge_repo_create(
         let Some(repo_root) = app.repo_path.clone() else {
             return Err(service_unavailable("repo storage not configured"));
         };
-        let actor_id: Uuid = ctx
-            .auth
-            .actor()
-            .map(|a| a.actor.id)
-            .ok_or_else(|| internal_error("fuz_forge_repo_create: missing auth"))?;
+        let actor_id: Uuid = ctx.auth.require_actor()?.actor.id;
 
         let cell_path = format!("{REPO_PATH_PREFIX}{slug}");
         // Friendly duplicate error. The `repos/<slug>` unique path index is the
@@ -455,7 +452,7 @@ struct AssembleRepoOptions<'a> {
 /// removed, the cell rolls back with the transaction, and the wire gets the
 /// fixed message. That includes the seeded-tip **cell UPDATE** — a DB failure
 /// there outside this boundary would roll the cell back and leave
-/// `<cell_id>.git` on disk forever, under a `-32603` naming the SQL step.
+/// `<cell_id>.git` on disk forever, under the generic `-32603`.
 ///
 /// Twin: the TS `assemble_repo` in
 /// `src/lib/server/routes/fuz_forge_repo_write.ts`, which draws the same
@@ -683,7 +680,7 @@ async fn update_repo_cell_data_returning_updated_at(
     update_repo_cell(ctx, cell_id, data)
         .await?
         .and_then(|cell| cell.updated_at)
-        .ok_or_else(|| internal_error("repo cell update returned no row"))
+        .ok_or_else(|| internal_error_with_context("repo cell update returned no row"))
 }
 
 #[cfg(test)]

@@ -101,7 +101,7 @@ pub use token::{fuz_forge_token_create_scoped, fuz_forge_token_policy_find};
 pub(crate) use repo_cell::{PushFacts, REPO_PATH_PREFIX, RepoCellData, hash_hook_secret};
 
 /// Serialize a typed output DTO (single-sourced in [`fuz_forge_wire::output`])
-/// into the JSON-RPC success `Value`, naming `context` on failure.
+/// into the JSON-RPC success `Value`, logging `context` on failure.
 /// `serde_json::to_value` is infallible for these plain structs (every field is
 /// a `String` / number / `bool` / `Vec` / `Option`), but the error maps to a 500
 /// for safety.
