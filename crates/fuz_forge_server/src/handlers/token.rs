@@ -23,7 +23,7 @@ use fuz_auth::api_token_queries::{CreateCappedApiTokenOptions, create_capped_api
 use fuz_auth::token_scope::TokenScopeDocument;
 use fuz_forge_wire::output::{TokenCreateScopedOutput, TokenPolicyEntry, TokenPolicyFindOutput};
 use fuz_http::{
-    JsonrpcError, internal_error_with_context, internal_error_with_source, invalid_params,
+    JsonrpcError, internal_error_with_logged_context, internal_error_with_source, invalid_params,
     parse_strict_params, parse_strict_params_allowing_null, unauthenticated, validation_error,
 };
 use serde::Deserialize;
@@ -353,7 +353,7 @@ pub fn fuz_forge_token_create_scoped(
         // `side_effects: true`, so the dispatcher hands a transaction; the
         // account lock the mint takes means nothing outside one.
         let fuz_db::ActionDb::Tx(tx) = ctx.db else {
-            return Err(internal_error_with_context(
+            return Err(internal_error_with_logged_context(
                 "fuz_forge_token_create_scoped: no transaction",
             ));
         };

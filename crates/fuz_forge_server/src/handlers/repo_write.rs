@@ -19,7 +19,7 @@ use fuz_cell::cell_queries::{
 use fuz_db::ActionDb;
 use fuz_forge_wire::output::{OkResponse, RepoEnvelope, RepoOutput, RepoResyncOutput};
 use fuz_http::{
-    JsonrpcError, conflict, internal_error, internal_error_with_context,
+    JsonrpcError, conflict, internal_error, internal_error_with_logged_context,
     internal_error_with_source, not_found, parse_strict_params, service_unavailable,
     validation_error,
 };
@@ -680,7 +680,7 @@ async fn update_repo_cell_data_returning_updated_at(
     update_repo_cell(ctx, cell_id, data)
         .await?
         .and_then(|cell| cell.updated_at)
-        .ok_or_else(|| internal_error_with_context("repo cell update returned no row"))
+        .ok_or_else(|| internal_error_with_logged_context("repo cell update returned no row"))
 }
 
 #[cfg(test)]
