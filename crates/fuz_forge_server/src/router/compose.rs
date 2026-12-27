@@ -21,7 +21,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use fuz_actions::server::{StartupError, fallback_group, probe_router};
 use fuz_actions::{
-    ActionRateLimits, FinalActionSpecsFactory, create_rpc_router, register_action_ws,
+    ActionRateLimits, FinalActionSpecsFactory, WsRoleGate, create_rpc_router, register_action_ws,
 };
 use fuz_auth::AuthGate;
 use fuz_http::{
@@ -81,8 +81,8 @@ async fn server_status(
     // unchanged. Whether a build version + uptime read should be closed to
     // narrowed tokens is fuz_app's call on its own route, not the forge's to
     // diverge on.
-    // The XFF-resolved client IP (`ClientIp` extension, set app-wide by
-    // `fuz_http::client_ip_middleware`) — the Rust analog of TS `get_client_ip`.
+    // The XFF-resolved client IP (`ClientIp` extension, set by the layer
+    // `fuz_http::compose_stack` mounts) — the Rust analog of TS `get_client_ip`.
     let client_ip = ClientIp::as_str_or_unresolved(client_ip.as_ref());
     crate::route_auth::require_auth(&state.gate, &headers, client_ip).await?;
     let uptime_ms = u64::try_from(state.started_at.elapsed().as_millis()).unwrap_or(u64::MAX);
@@ -216,7 +216,8 @@ pub(super) fn compose_full_router(
     // connected client receives every `fuz_forge_repo_updated` broadcast with
     // no per-recipient filter, so signup-created non-admin accounts must not
     // be able to hold one (see `crate::broadcasts`).
-    let ws_state = backend.ws_route_state(dispatch.clone(), vec![fuz_auth::ROLE_ADMIN]);
+    let ws_state =
+        backend.ws_route_state(dispatch.clone(), WsRoleGate::only(&[fuz_auth::ROLE_ADMIN]));
     let forge_state = crate::forge_git::ForgeRouteState { app: app.clone() };
 
     // Mount sub-routers. Account REST + bootstrap + signup all nest under
@@ -386,7 +387,7 @@ pub(super) fn compose_full_router(
     //
     // ## Client IP
     //
-    // `client_ip_middleware` is in every group, over whatever
+    // The client-IP layer is in every group, over whatever
     // `FUZ_TRUSTED_PROXIES` parses to, an empty set included: an empty
     // set is the *more* conservative posture, not a disabled one — every peer
     // fails `is_trusted_ip`, so `X-Forwarded-For` is never believed and the TCP
@@ -537,91 +538,5 @@ mod tests {
             super::FORGE_ACTION_IP_RATE_LIMIT.window_ms
         );
         assert_eq!(capped.max_keys, super::FORGE_ACTION_IP_RATE_LIMIT.max_keys);
-    }
-}
-
-#[cfg(test)]
-mod client_ip_posture {
-    //! The empty-trusted-proxy posture [`super::compose_full_router`] relies on.
-    //!
-    //! `FUZ_TRUSTED_PROXIES` normally names loopback, so the composed
-    //! router layers `client_ip_middleware` over a non-empty set — but an
-    //! operator can opt out with a value that parses empty (`,`). These tests
-    //! pin what the layer does over an *empty* set — record the real TCP peer,
-    //! never believe a forged `X-Forwarded-For` — because it is the whole
-    //! reason the layer mounts unconditionally rather than only when proxies
-    //! are configured.
-
-    use std::net::SocketAddr;
-    use std::sync::{Arc, Mutex};
-
-    use axum::Router;
-    use axum::body::Body;
-    use axum::extract::{ConnectInfo, Extension};
-    use axum::http::{Request, StatusCode};
-    use axum::middleware::from_fn_with_state;
-    use axum::routing::get;
-    use fuz_http::{ClientIp, ParsedProxy, client_ip_middleware};
-    use tower::ServiceExt;
-
-    /// Drive one request through the composer's empty-set layer shape and
-    /// return the `ClientIp` the middleware resolved.
-    async fn resolved_client_ip(peer: &str, forwarded_for: Option<&str>) -> String {
-        let seen: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
-        let sink = Arc::clone(&seen);
-        // The same empty vec `FuzForgeEnv` yields for the explicit `,` opt-out.
-        let proxies: Arc<Vec<ParsedProxy>> = Arc::new(Vec::new());
-        let app = Router::new()
-            .route(
-                "/ip",
-                get(move |Extension(ClientIp(ip)): Extension<ClientIp>| {
-                    let sink = Arc::clone(&sink);
-                    async move {
-                        *sink.lock().expect("sink is uncontended") = Some(ip);
-                        StatusCode::OK
-                    }
-                }),
-            )
-            .layer(from_fn_with_state(proxies, client_ip_middleware));
-
-        let mut builder = Request::builder().uri("/ip").method("GET");
-        if let Some(value) = forwarded_for {
-            builder = builder.header("x-forwarded-for", value);
-        }
-        let mut req = builder.body(Body::empty()).expect("request builds");
-        // `fuz_http::serve_with_shutdown` inserts `ConnectInfo` into every
-        // request; a `oneshot` has no connection, so plumb the peer by hand.
-        req.extensions_mut().insert(ConnectInfo(
-            peer.parse::<SocketAddr>().expect("peer parses"),
-        ));
-
-        let response = app.oneshot(req).await.expect("router responds");
-        // A 500 here would mean the `ClientIp` extension was missing — i.e. the
-        // middleware was not mounted.
-        assert_eq!(response.status(), StatusCode::OK, "ClientIp was populated");
-
-        seen.lock()
-            .expect("sink is uncontended")
-            .clone()
-            .expect("the middleware always populates ClientIp")
-    }
-
-    #[tokio::test]
-    async fn no_forwarded_for_resolves_to_the_peer() {
-        assert_eq!(
-            resolved_client_ip("203.0.113.7:51234", None).await,
-            "203.0.113.7"
-        );
-    }
-
-    #[tokio::test]
-    async fn forged_forwarded_for_from_an_untrusted_peer_is_ignored() {
-        // With no trusted proxies every peer fails the trust check, so the
-        // spoofable header is never believed — a caller cannot mint a fresh
-        // per-IP rate-limit bucket by inventing an `X-Forwarded-For`.
-        assert_eq!(
-            resolved_client_ip("203.0.113.7:51234", Some("198.51.100.9")).await,
-            "203.0.113.7"
-        );
     }
 }

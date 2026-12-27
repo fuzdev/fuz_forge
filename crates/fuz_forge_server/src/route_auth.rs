@@ -142,10 +142,10 @@ pub(crate) async fn require_acting_admin(
 ///
 /// `client_ip` is the caller's XFF-resolved address, threaded from each
 /// handler's `ClientIp` extension — the shape the spine's own
-/// `fuz_db_admin::require_role` takes. The composed router mounts
-/// `client_ip_middleware` unconditionally — for any `FUZ_TRUSTED_PROXIES`
-/// value, the explicit empty opt-out included — so only a bare test router that
-/// skips the layer reaches here with the unresolved sentinel.
+/// `fuz_db_admin::require_role` takes. The client-IP layer that
+/// `fuz_http::compose_stack` mounts is on every route — for any
+/// `FUZ_TRUSTED_PROXIES` value, the explicit empty opt-out included — so only a
+/// bare test router without it reaches here with the unresolved sentinel.
 ///
 /// # Errors
 ///

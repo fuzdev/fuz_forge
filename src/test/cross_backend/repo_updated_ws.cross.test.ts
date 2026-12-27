@@ -3,7 +3,7 @@
  * BOTH fuz_forge backends (TS/Hono + Rust `fuz_forge_server`) via the
  * `cross_backend_*` mechanism. This is the only cross-process observation of a
  * domain broadcast: the standard cross bundle omits WS, and the shared
- * `describe_cross_process_ws_tests` drives request/response round trips
+ * `describe_ws_round_trip_cross_tests` drives request/response round trips
  * (`heartbeat`, account actions) — it never watches a domain notification
  * land.
  *

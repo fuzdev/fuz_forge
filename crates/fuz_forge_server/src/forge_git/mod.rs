@@ -181,8 +181,8 @@ async fn handle_info_refs(
     let Some(slug) = bare_slug_from_segments(&org, &repo) else {
         return fuz_actions::server::not_found_response();
     };
-    // The XFF-resolved client IP (`ClientIp` extension, set app-wide by
-    // `fuz_http::client_ip_middleware`) — the Rust analog of the TS `route.client_ip`.
+    // The XFF-resolved client IP (`ClientIp` extension, set by the layer
+    // `fuz_http::compose_stack` mounts) — the Rust analog of the TS `route.client_ip`.
     // Two shapes on purpose: the CGI env keeps the `Option` (an unresolved
     // caller leaves `REMOTE_ADDR` unset — see `cgi::CgiEnvOptions`), while the
     // `api_token` touch has no skip-the-column form and takes the sentinel.
@@ -263,8 +263,8 @@ async fn handle_pack(
     let Some(slug) = bare_slug_from_segments(&org, &repo) else {
         return fuz_actions::server::not_found_response();
     };
-    // The XFF-resolved client IP (`ClientIp` extension, set app-wide by
-    // `fuz_http::client_ip_middleware`) — the Rust analog of the TS `route.client_ip`.
+    // The XFF-resolved client IP (`ClientIp` extension, set by the layer
+    // `fuz_http::compose_stack` mounts) — the Rust analog of the TS `route.client_ip`.
     // Two shapes on purpose: the CGI env keeps the `Option` (an unresolved
     // caller leaves `REMOTE_ADDR` unset — see `cgi::CgiEnvOptions`), while the
     // `api_token` touch has no skip-the-column form and takes the sentinel.

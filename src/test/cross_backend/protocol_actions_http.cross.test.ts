@@ -35,7 +35,7 @@
  * 'none', actor: 'none'}` ≡ `AuthSpec::public()`), so the anonymous and admin
  * answers are the same envelope here too, and it is pinned whole: code,
  * `message`, and `data.reason`. The socket half is the shared
- * `describe_peer_ping_ws_tests` suite, run in `spine_suites.cross.test.ts`.
+ * `describe_peer_ping_ws_cross_tests` suite, run in `spine_suites.cross.test.ts`.
  *
  * **The file's second half is the endpoint's own two contracts**, which sit
  * one layer above every action's input schema and so belong to neither

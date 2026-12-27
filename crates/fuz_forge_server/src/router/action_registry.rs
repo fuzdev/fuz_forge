@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use fuz_actions::server::{StartupError, assemble_action_registry};
-use fuz_actions::{ActionRegistry, FinalActionSpecsFactory, PROTOCOL_ACTION_SPECS};
+use fuz_actions::{ActionRegistry, FinalActionSpecsFactory, protocol_action_specs};
 
 use crate::app::FuzForgeApp;
 use crate::runtime::ExtraActionSpecsFactory;
@@ -23,7 +23,7 @@ fn mounted_specs(app: &FuzForgeApp) -> Vec<fuz_actions::ActionSpec> {
     // spine's `ws_only` marker and `rpc_dispatch` refuses it over HTTP with
     // `method_not_found`; `peer/ping` does not, so an HTTP call reaches the
     // handler and refuses with `peer_no_transport`.
-    specs.extend(PROTOCOL_ACTION_SPECS());
+    specs.extend(protocol_action_specs());
 
     // Full auth surface from the spine: account self-service + admin +
     // role-grant-offer (consent flow). `build_auth_spec_set` concatenates all

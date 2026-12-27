@@ -8,7 +8,7 @@
 //!
 //! `repo_id` is the repo's cell-id UUID (the wire/dir handle). The audience
 //! is every admin WS connection, and what makes that true is the endpoint's
-//! role gate — the `vec![fuz_auth::ROLE_ADMIN]` passed to `ws_route_state`
+//! role gate — the `WsRoleGate::only(&[fuz_auth::ROLE_ADMIN])` passed to `ws_route_state`
 //! (`router/compose.rs`), the twin of
 //! the TS server's `build_ws_endpoint_specs` (`required_roles: [ROLE_ADMIN]`).
 //! The gate holds for the socket's lifetime, not just at the upgrade: revoking

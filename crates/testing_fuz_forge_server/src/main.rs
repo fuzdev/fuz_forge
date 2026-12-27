@@ -162,7 +162,7 @@ async fn main() -> ExitCode {
     );
 
     // The cross-process `BackendConfig` sets the daemon token's directory.
-    let daemon_token_state = match testing_server_start(
+    let (daemon_token_state, _dir) = match testing_server_start(
         "testing_fuzfd",
         invocation,
         &fuz_forge_migration_namespaces(),
@@ -170,7 +170,7 @@ async fn main() -> ExitCode {
     )
     .await
     {
-        Ok(state) => state,
+        Ok(started) => started,
         Err(exit) => return exit,
     };
 
@@ -191,9 +191,9 @@ async fn main() -> ExitCode {
     // on one backend only. `_testing_drain_effects` rides with the reset; the
     // spine's audit emitter tracks its in-flight writes, which is what gives
     // it something to await.
-    let extra_specs_factory: ExtraActionSpecsFactory = Box::new(move |_app, runtime| {
+    let extra_specs_factory: ExtraActionSpecsFactory = Box::new(move |_app, backend| {
         let mut specs = testing_standard_specs(
-            &runtime,
+            backend,
             Some(truncate_reset_state(
                 &[fuz_cell::CELL_DROP_TABLES, fuz_fact::FACT_DROP_TABLES].concat(),
             )),
@@ -203,8 +203,8 @@ async fn main() -> ExitCode {
             // server-side session (backdated `auth_session` row behind a
             // still-valid cookie) for the expiry conformance principal.
             create_testing_mint_session_action_spec(
-                Arc::clone(&runtime.keyring),
-                runtime.session_cookie_name,
+                Arc::clone(&backend.keyring),
+                backend.session_cookie_name,
             ),
             // `_testing_put_fact` — seed a fact row (embedded, or external by
             // URL) for suites that drive over real HTTP and hold no

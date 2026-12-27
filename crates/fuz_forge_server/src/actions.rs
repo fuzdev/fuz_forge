@@ -81,7 +81,7 @@ use crate::handlers;
 /// let specs = build_account_specs(audit, closer)
 ///     .into_iter()
 ///     .chain(build_admin_specs(audit, closer, roles, login_account_rate_limiter))
-///     .chain(PROTOCOL_ACTION_SPECS.iter().map(...))
+///     .chain(protocol_action_specs())
 ///     .chain(fuz_forge_action_specs::all(&app))
 ///     .collect();
 /// let registry = ActionRegistry::compile(specs)?;

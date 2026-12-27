@@ -129,7 +129,7 @@ spellings with any nibbles — so a synthetic id could be `-32602`/400 on TS and
 a live lookup on Rust. Every ingress therefore applies the canonical grammar first:
 `fuz_forge_wire::is_valid_repo_id` for a repo id, and for any other UUID a
 `fuz_http` decoder such as `deserialize_optional_wire_uuid` on a serde-typed
-field, or `fuz_http::is_valid_uuid` where it is decoded by hand.
+field, or `fuz_http::parse_wire_uuid` where it is decoded by hand.
 
 **The two `since` filters** are held to **different grammars deliberately**,
 each identical across backends. `repo_find.since` is a strict UTC ISO 8601

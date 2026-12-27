@@ -88,7 +88,7 @@ pub async fn proxy_to_git_http_backend(
         // Threaded from the git handler's `ClientIp`. The TS twin's
         // `route.client_ip` never yields nothing, so it always sets
         // `REMOTE_ADDR`; here the key is omitted when the extension is absent,
-        // which only a router mounting no `client_ip_middleware` can produce.
+        // which only a router `compose_stack` did not build can produce.
         remote_addr,
         push_account_id: Some(&auth.account_id.to_string()),
         push_username: Some(&auth.username),
@@ -727,7 +727,7 @@ mod tests {
         // emitted empty. Only `CONTENT_TYPE` / `HTTP_CONTENT_ENCODING` mirror a
         // TS guard; the twin builds the other four off `auth` + `route.client_ip`
         // and always emits them, so this shape is reachable only from a router
-        // that mounts no auth or no `client_ip_middleware`.
+        // that mounts no auth or no client-IP layer.
         let bare = build_cgi_env(&CgiEnvOptions {
             repo_path: Path::new("/repos/foo"),
             path_info: "/info/refs",

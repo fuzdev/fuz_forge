@@ -28,7 +28,7 @@
  * **`cancel` with an `id` is not a cancel.** It is a notification-kind
  * method, so neither backend mounts it on the dispatch map — TS because
  * `compile_action_registry` admits only `request_response` specs, Rust
- * because `PROTOCOL_ACTION_SPECS` omits it. Both answer `-32601 method not
+ * because `protocol_action_specs` omits it. Both answer `-32601 method not
  * found: cancel`, over the socket and over HTTP POST alike, and the HTTP
  * case is included because a re-mount would be invisible on the socket
  * (the read loop would go on intercepting the notification form).

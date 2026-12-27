@@ -37,7 +37,7 @@ use crate::token_surfaces::{SURFACE_FILE_STORE, token_scope_admits_forge_surface
 use fuz_auth::parse_acting_query;
 use fuz_auth::route_helpers::reconfirm_route_role_snapshot;
 use fuz_http::{
-    PAYLOAD_TOO_LARGE_REASON, RouteParams, assert_known_query_keys,
+    ERROR_PAYLOAD_TOO_LARGE, RouteParams, assert_known_query_keys,
     db_unavailable_response_with_source, internal_error_response_with_source,
     invalid_query_params_response, invalid_route_params_response, query_first, read_content_length,
     read_query_pairs,
@@ -182,7 +182,7 @@ fn file_not_found() -> Response {
 fn file_too_large(message: &str) -> Response {
     rest_error_with_message(
         StatusCode::PAYLOAD_TOO_LARGE,
-        PAYLOAD_TOO_LARGE_REASON,
+        ERROR_PAYLOAD_TOO_LARGE,
         message,
     )
 }
@@ -365,8 +365,8 @@ pub(super) async fn handle_upload(
     // stage follows the content type
     let RouteParams(filename) = params?;
     let acting = parse_acting_strict_query(raw_query.as_deref())?;
-    // The XFF-resolved client IP (`ClientIp` extension, set app-wide by
-    // `fuz_http::client_ip_middleware`) — the Rust analog of TS `get_client_ip`.
+    // The XFF-resolved client IP (`ClientIp` extension, set by the layer
+    // `fuz_http::compose_stack` mounts) — the Rust analog of TS `get_client_ip`.
     let client_ip = ClientIp::as_str_or_unresolved(client_ip.as_ref());
     let auth = state.require_auth(&headers, client_ip).await?;
     // The acting actor's authority, gated on its own global `admin` grant:
@@ -543,8 +543,8 @@ pub(super) async fn handle_get(
     client_ip: Option<Extension<ClientIp>>,
     headers: HeaderMap,
 ) -> Result<Response, Response> {
-    // The XFF-resolved client IP (`ClientIp` extension, set app-wide by
-    // `fuz_http::client_ip_middleware`) — the Rust analog of TS `get_client_ip`.
+    // The XFF-resolved client IP (`ClientIp` extension, set by the layer
+    // `fuz_http::compose_stack` mounts) — the Rust analog of TS `get_client_ip`.
     let client_ip = ClientIp::as_str_or_unresolved(client_ip.as_ref());
     let auth = state.require_auth(&headers, client_ip).await?;
     validate_file_key(&filename)?;
@@ -643,8 +643,8 @@ pub(super) async fn handle_list(
     client_ip: Option<Extension<ClientIp>>,
     headers: HeaderMap,
 ) -> Result<Response, Response> {
-    // The XFF-resolved client IP (`ClientIp` extension, set app-wide by
-    // `fuz_http::client_ip_middleware`) — the Rust analog of TS `get_client_ip`.
+    // The XFF-resolved client IP (`ClientIp` extension, set by the layer
+    // `fuz_http::compose_stack` mounts) — the Rust analog of TS `get_client_ip`.
     let client_ip = ClientIp::as_str_or_unresolved(client_ip.as_ref());
     let auth = state.require_auth(&headers, client_ip).await?;
     // Scoped tokens see only entries their policy permits to read. Filter
@@ -740,8 +740,8 @@ pub(super) async fn handle_delete(
     // authenticate (401) → acting actor (400) → role (403) → the handler's
     // own gates.
     let acting = parse_acting_strict_query(raw_query.as_deref())?;
-    // The XFF-resolved client IP (`ClientIp` extension, set app-wide by
-    // `fuz_http::client_ip_middleware`) — the Rust analog of TS `get_client_ip`.
+    // The XFF-resolved client IP (`ClientIp` extension, set by the layer
+    // `fuz_http::compose_stack` mounts) — the Rust analog of TS `get_client_ip`.
     let client_ip = ClientIp::as_str_or_unresolved(client_ip.as_ref());
     let auth = state.require_auth(&headers, client_ip).await?;
     // The acting actor's authority, gated on its own global `admin` grant:

@@ -39,12 +39,9 @@
  *
  * **Cap-before-origin.** The cap also has to fire *ahead of* the origin check,
  * so an over-cap POST carrying a disallowed `Origin` is a 413 rather than a
- * 403 — the request is refused on size, before anything reads a header. TS has
- * always answered that way (`generic_body_cap_middleware` is first in the
- * `transform_middleware` chain); Rust answered 403, because `origin_layer` was
- * a single global layer wrapping the whole router while `body_limit_layer` sat
- * on each nested group, and tower runs the outermost layer first. The Rust
- * router now composes through `fuz_http::compose_stack`, which mounts each
+ * 403 — the request is refused on size, before anything reads a header. On TS
+ * `generic_body_cap_middleware` is first in the `transform_middleware` chain;
+ * the Rust router composes through `fuz_http::compose_stack`, which mounts each
  * group's cap outside its origin check. `origin_scope.cross.test.ts` and the
  * shared suites hold the origin check itself, so this can't pass on a backend
  * that stopped checking `Origin` at all.
