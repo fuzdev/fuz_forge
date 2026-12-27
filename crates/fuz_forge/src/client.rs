@@ -201,8 +201,8 @@ impl ClientError {
             // possibility so recovery doesn't require guessing.
             Self::Status { status, .. } if status.as_u16() == 401 => Some(
                 "the token was refused — it may be invalid, revoked, or expired; \
-                 mint a new one in the web UI at /admin/account and update \
-                 FUZ_FORGE_TOKEN or the api_token file",
+                 mint a new one in the web UI at /admin/account (admins only) and \
+                 update FUZ_FORGE_TOKEN or the api_token file",
             ),
             _ => None,
         }
