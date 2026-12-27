@@ -808,18 +808,12 @@ mod tests {
     }
 
     /// A bare repo with the forge's hooks installed, and a loopback server that
-    /// answers their callbacks. Removed on drop.
+    /// answers their callbacks.
     struct HookedRepo {
-        store: PathBuf,
+        store: fuz_testing::TestDir,
         id: uuid::Uuid,
         /// The bodies the hooks posted.
         posted: std::sync::Arc<std::sync::Mutex<Vec<serde_json::Value>>>,
-    }
-
-    impl Drop for HookedRepo {
-        fn drop(&mut self) {
-            drop(std::fs::remove_dir_all(&self.store));
-        }
     }
 
     impl HookedRepo {
@@ -847,21 +841,18 @@ mod tests {
             tokio::spawn(async move { axum::serve(listener, router).await });
 
             let repo = Self {
-                store: std::env::temp_dir().join(format!(
-                    "fuz_forge_hooks_{}",
-                    fuz_sys::rand::random_hex_suffix()
-                )),
+                store: fuz_testing::TestDir::new("fuz_forge_hooks"),
                 id: uuid::Uuid::from_u128(1),
                 posted,
             };
             let git_path = crate::forge_git::read::DEFAULT_GIT_PATH;
             let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(30);
-            crate::repo_storage::init_bare_repo(git_path, &repo.store, repo.id, deadline)
+            crate::repo_storage::init_bare_repo(git_path, repo.store.path(), repo.id, deadline)
                 .await
                 .expect("init");
             crate::repo_storage::install_hooks(
                 git_path,
-                &repo.store,
+                repo.store.path(),
                 repo.id,
                 "shh",
                 &format!("http://127.0.0.1:{port}"),
@@ -873,7 +864,7 @@ mod tests {
         }
 
         fn path(&self) -> PathBuf {
-            crate::repo_storage::repo_dir(&self.store, self.id)
+            crate::repo_storage::repo_dir(self.store.path(), self.id)
         }
 
         /// Run git in the repo, apart from the host's config, and return its
@@ -922,7 +913,7 @@ mod tests {
             let mut child = tokio::process::Command::new(self.path().join("hooks").join(name))
                 .current_dir(self.path())
                 .env_clear()
-                .envs(push_env(&self.store, self.id))
+                .envs(push_env(self.store.path(), self.id))
                 .envs(extra_env.iter().copied())
                 .stdin(std::process::Stdio::piped())
                 .stderr(std::process::Stdio::piped())

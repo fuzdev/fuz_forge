@@ -708,25 +708,9 @@ mod tests {
         }
     }
 
-    /// A scratch directory under the system temp dir, removed on drop (the
-    /// workspace deliberately doesn't dep `tempfile`).
-    struct ScratchDir(PathBuf);
-
-    impl ScratchDir {
-        fn create(label: &str) -> Self {
-            let dir = std::env::temp_dir().join(format!(
-                "fuz_forge_repo_storage_{label}_{}",
-                fuz_sys::rand::random_hex_suffix()
-            ));
-            std::fs::create_dir_all(&dir).expect("create scratch dir");
-            Self(dir)
-        }
-    }
-
-    impl Drop for ScratchDir {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
-        }
+    /// A directory of the test's own.
+    fn scratch_dir(label: &str) -> fuz_testing::TestDir {
+        fuz_testing::TestDir::new(&format!("fuz_forge_repo_storage_{label}"))
     }
 
     /// A budget no test here should reach.
@@ -783,10 +767,10 @@ mod tests {
             "HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:{target_port}/x.git/info/refs?service=git-upload-pack\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
         ))
         .await;
-        let store = ScratchDir::create("redirect");
+        let store = scratch_dir("redirect");
         let result = clone_bare_repo(
             &test_git_path(),
-            &store.0,
+            store.path(),
             Uuid::new_v4(),
             &format!("http://127.0.0.1:{origin_port}/x.git"),
             test_deadline(),
@@ -843,11 +827,11 @@ mod tests {
                 });
             }
         });
-        let store = ScratchDir::create("stalled");
+        let store = scratch_dir("stalled");
         let started = Instant::now();
         let err = clone_bare_repo(
             &test_git_path(),
-            &store.0,
+            store.path(),
             Uuid::new_v4(),
             &format!("http://127.0.0.1:{port}/x.git"),
             Instant::now() + Duration::from_secs(2),
@@ -864,7 +848,7 @@ mod tests {
             hits.load(Ordering::SeqCst) > 0,
             "the clone dialed the upstream"
         );
-        let left: Vec<_> = std::fs::read_dir(&store.0)
+        let left: Vec<_> = std::fs::read_dir(store.path())
             .expect("read store")
             .map(|entry| entry.expect("store entry").file_name())
             .collect();
@@ -902,8 +886,8 @@ mod tests {
     /// local path (git's `file` transport) is refused by git itself.
     #[tokio::test]
     async fn seed_clone_refuses_a_non_http_transport() {
-        let scratch = ScratchDir::create("file_transport");
-        let upstream = scratch.0.join("upstream.git");
+        let scratch = scratch_dir("file_transport");
+        let upstream = scratch.path().join("upstream.git");
         let status = std::process::Command::new("git")
             .args(["init", "--bare", "--quiet"])
             .arg(&upstream)
@@ -912,7 +896,7 @@ mod tests {
         assert!(status.success(), "`git init --bare` failed");
         let result = clone_bare_repo(
             &test_git_path(),
-            &scratch.0.join("store"),
+            &scratch.path().join("store"),
             Uuid::new_v4(),
             &upstream.display().to_string(),
             test_deadline(),
@@ -928,21 +912,27 @@ mod tests {
     /// removed. Twin of the TS rotate-secret recovery cases.
     #[tokio::test]
     async fn restore_hooks_puts_back_the_snapshot() {
-        let store = ScratchDir::create("restore_hooks");
+        let store = scratch_dir("restore_hooks");
         let id = Uuid::new_v4();
-        let hooks_dir = repo_dir(&store.0, id).join("hooks");
+        let hooks_dir = repo_dir(store.path(), id).join("hooks");
         std::fs::create_dir_all(&hooks_dir).expect("create hooks dir");
         let pre = hooks_dir.join("pre-receive");
         let post = hooks_dir.join("post-receive");
         std::fs::write(&pre, b"old pre\n").expect("write pre-receive");
 
-        let snapshot = snapshot_hooks(&store.0, id).await.expect("snapshot");
+        let snapshot = snapshot_hooks(store.path(), id).await.expect("snapshot");
         std::fs::write(&pre, b"new pre\n").expect("overwrite pre-receive");
         std::fs::write(&post, b"new post\n").expect("write post-receive");
 
-        restore_hooks(&test_git_path(), &store.0, id, &snapshot, test_deadline())
-            .await
-            .expect("restore");
+        restore_hooks(
+            &test_git_path(),
+            store.path(),
+            id,
+            &snapshot,
+            test_deadline(),
+        )
+        .await
+        .expect("restore");
         assert_eq!(std::fs::read(&pre).expect("read pre-receive"), b"old pre\n");
         assert!(!post.exists(), "a hook absent at snapshot time is removed");
     }
@@ -951,11 +941,11 @@ mod tests {
     /// directory where a script should be) refuses the snapshot.
     #[tokio::test]
     async fn snapshot_hooks_refuses_an_unreadable_script() {
-        let store = ScratchDir::create("snapshot_unreadable");
+        let store = scratch_dir("snapshot_unreadable");
         let id = Uuid::new_v4();
-        let hooks_dir = repo_dir(&store.0, id).join("hooks");
+        let hooks_dir = repo_dir(store.path(), id).join("hooks");
         std::fs::create_dir_all(hooks_dir.join("pre-receive")).expect("create dir");
-        let err = snapshot_hooks(&store.0, id)
+        let err = snapshot_hooks(store.path(), id)
             .await
             .expect_err("an unreadable hook refuses the snapshot");
         let err = err.to_string();

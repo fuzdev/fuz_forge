@@ -93,32 +93,23 @@ fn git_env_home_holds_no_file() {
     assert_eq!(err.kind(), std::io::ErrorKind::NotADirectory);
 }
 
-/// A throwaway `git init --bare` repo under the system temp dir, removed on
-/// drop. The forge workspace deliberately doesn't dep `tempfile` (same
-/// hand-rolled scratch-dir posture as `tests/signed_tool_install.rs`).
-struct ScratchBareRepo(std::path::PathBuf);
+/// A throwaway `git init --bare` repo in a [`fuz_testing::TestDir`].
+struct ScratchBareRepo(fuz_testing::TestDir);
 
 impl ScratchBareRepo {
     fn create() -> Self {
-        let dir = std::env::temp_dir().join(format!(
-            "fuz_forge_git_read_{}.git",
-            fuz_sys::rand::random_hex_suffix()
-        ));
+        let dir = fuz_testing::TestDir::new("fuz_forge_git_read");
         let status = std::process::Command::new("git")
             .args(["init", "--bare", "--quiet", "--initial-branch=main"])
-            .arg(&dir)
+            .arg(dir.path())
             .status()
             .expect("spawn `git init --bare` (this test needs `git` on PATH)");
-        // Construct the guard *before* asserting: `git init` can fail after
-        // having created the dir, and a panic here would leak it into the
-        // system temp dir on every run. `Drop` runs during the unwind.
-        let repo = Self(dir);
         assert!(status.success(), "`git init --bare` failed");
-        repo
+        Self(dir)
     }
 
     fn path(&self) -> &std::path::Path {
-        &self.0
+        self.0.path()
     }
 
     /// Put one commit on `refs/heads/main` with git plumbing — an empty
@@ -170,7 +161,7 @@ impl ScratchBareRepo {
         use std::io::Write as _;
         let mut child = std::process::Command::new("git")
             .arg("-C")
-            .arg(&self.0)
+            .arg(self.path())
             .args(args)
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
             .env("GIT_CONFIG_SYSTEM", "/dev/null")
@@ -196,12 +187,6 @@ impl ScratchBareRepo {
             String::from_utf8_lossy(&out.stderr)
         );
         String::from_utf8_lossy(&out.stdout).trim().to_owned()
-    }
-}
-
-impl Drop for ScratchBareRepo {
-    fn drop(&mut self) {
-        drop(std::fs::remove_dir_all(&self.0));
     }
 }
 

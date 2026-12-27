@@ -170,26 +170,10 @@ mod censuses {
         ]
     }
 
-    /// A scratch repo root under the system temp dir, removed on drop, so
-    /// `fuz_forge_repo_create` runs through its insert and the bare repo's
-    /// assembly.
-    struct ScratchRepoRoot(std::path::PathBuf);
-
-    impl ScratchRepoRoot {
-        fn create() -> Self {
-            let dir = std::env::temp_dir().join(format!(
-                "fuz_forge_pool_census_{}",
-                fuz_sys::rand::random_hex_suffix()
-            ));
-            std::fs::create_dir_all(&dir).expect("create the scratch repo root");
-            Self(dir)
-        }
-    }
-
-    impl Drop for ScratchRepoRoot {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
-        }
+    /// A repo root of the test's own, so `fuz_forge_repo_create` runs through
+    /// its insert and the bare repo's assembly.
+    fn scratch_repo_root() -> fuz_testing::TestDir {
+        fuz_testing::TestDir::new("fuz_forge_pool_census")
     }
 
     /// Every id field a mounted spec takes declares how its access is
@@ -239,12 +223,12 @@ mod censuses {
         .await;
         let backend = fuz_testing::census_app_backend(&FUZ_FORGE_BACKEND_SPEC, &db);
         let inputs = inputs();
-        let repo_root = ScratchRepoRoot::create();
+        let repo_root = scratch_repo_root();
         fuz_testing::assert_pool_census(
             &backend,
             |backend| {
                 super::mounted_specs(&FuzForgeApp {
-                    repo_path: Some(repo_root.0.clone()),
+                    repo_path: Some(repo_root.path().to_path_buf()),
                     ..FuzForgeApp::for_test(backend.clone())
                 })
             },
@@ -272,12 +256,12 @@ mod censuses {
         .open()
         .await;
         let backend = fuz_testing::census_app_backend(&FUZ_FORGE_BACKEND_SPEC, &db);
-        let repo_root = ScratchRepoRoot::create();
+        let repo_root = scratch_repo_root();
         fuz_testing::assert_id_seeding(
             &backend,
             |backend| {
                 super::mounted_specs(&FuzForgeApp {
-                    repo_path: Some(repo_root.0.clone()),
+                    repo_path: Some(repo_root.path().to_path_buf()),
                     ..FuzForgeApp::for_test(backend.clone())
                 })
             },

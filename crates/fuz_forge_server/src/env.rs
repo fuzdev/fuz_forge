@@ -310,9 +310,8 @@ fn expand_env_path(
     path: &str,
     home_dir: &impl Fn() -> Result<PathBuf, HomeDirError>,
 ) -> Result<PathBuf, StartupError> {
-    fuz_sys::expand_tilde_checked(path, home_dir).map_err(|reason| {
-        StartupError::Config(format!("cannot expand `~` in {var}: {reason}"))
-    })
+    fuz_sys::expand_tilde_checked(path, home_dir)
+        .map_err(|reason| StartupError::Config(format!("cannot expand `~` in {var}: {reason}")))
 }
 
 /// Parse an optional numeric (or any `FromStr`) var via `get`, falling back to
