@@ -7,11 +7,13 @@
 //!
 //! 1. [`build_cgi_env`] — pure CGI env map.
 //! 2. [`spawn_http_backend`] — spawn `git http-backend` (503 on failure).
-//! 3. [`pipe_request_body`] — stream the request body into stdin (background).
-//! 4. [`read_cgi_head`] — drain stdout until the CGI separator (502 on cap /
+//! 3. [`drain_stderr`] — surface subprocess complaints to the log (background),
+//!    from before the head is read, so the subprocess never blocks on a full
+//!    stderr pipe and a failed head has its cause logged.
+//! 4. [`pipe_request_body`] — stream the request body into stdin (background).
+//! 5. [`read_cgi_head`] — drain stdout until the CGI separator (502 on cap /
 //!    read error / EOF-before-separator).
-//! 5. [`parse_cgi_head`] — pure CGI head parse.
-//! 6. [`drain_stderr`] — surface subprocess complaints to the log (background).
+//! 6. [`parse_cgi_head`] — pure CGI head parse.
 //! 7. [`build_proxy_response`] — assemble status + headers + the never-buffered
 //!    streamed body.
 //!
@@ -95,6 +97,15 @@ pub async fn proxy_to_git_http_backend(
         push_username: Some(&auth.username),
     });
 
+    match spawn_http_backend(env) {
+        Ok(handle) => answer_from_backend(handle, options.body).await,
+        Err(response) => response,
+    }
+}
+
+/// Every stage past the spawn: the request `body` into the subprocess, its
+/// answer out as the response.
+async fn answer_from_backend(handle: SpawnStreamingHandle, body: Body) -> Response {
     // Destructure into owned stdio handles so each stage moves the field it
     // owns: `stdin` into the body pipe, `stdout` into the head drain then the
     // response body, `stderr` into the log drain, `child` into the reaper.
@@ -103,12 +114,10 @@ pub async fn proxy_to_git_http_backend(
         mut stdout,
         stderr,
         mut child,
-    } = match spawn_http_backend(env) {
-        Ok(handle) => handle,
-        Err(response) => return response,
-    };
+    } = handle;
 
-    pipe_request_body(stdin, options.body);
+    drain_stderr(stderr);
+    pipe_request_body(stdin, body);
 
     let head_bytes = match read_cgi_head(&mut stdout, &mut child).await {
         Ok(bytes) => bytes,
@@ -124,7 +133,6 @@ pub async fn proxy_to_git_http_backend(
         return (StatusCode::BAD_GATEWAY, "Forge subprocess error\n").into_response();
     };
 
-    drain_stderr(stderr);
     reap_child(child);
 
     build_proxy_response(head, &head_bytes[body_offset..], stdout)
@@ -532,13 +540,9 @@ mod tests {
 
     use super::*;
 
-    /// What git and the hooks write to stderr holds text the pusher chose, so the
-    /// log line is one line, no control character, and an excerpt.
-    #[tokio::test]
-    async fn the_logged_stderr_is_escaped_and_cut() {
-        let log = fuz_testing::LogCapture::start();
-        let script = "printf 'fatal: \\033[2J\\nerror: forged %8000s\\n' x >&2";
-        let handle = spawn_streaming(
+    /// A stand-in for `git http-backend`: a shell running `script`.
+    fn spawn_script(script: &str) -> SpawnStreamingHandle {
+        spawn_streaming(
             "sh",
             ["-c", script],
             &SpawnStreamingOptions {
@@ -546,22 +550,83 @@ mod tests {
                 cwd: None,
             },
         )
-        .expect("sh spawns");
-        drain_stderr(handle.stderr);
+        .expect("sh spawns")
+    }
+
+    /// The first event the background stderr drain logs, which a response
+    /// doesn't wait for.
+    async fn logged_stderr(log: &fuz_testing::LogCapture) -> fuz_testing::CapturedEvent {
         let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(10);
-        while log.events().is_empty() && tokio::time::Instant::now() < deadline {
+        loop {
+            let events = log.at(tracing::Level::WARN);
+            if let Some(event) = events
+                .iter()
+                .find(|event| event.message == "forge: git http-backend stderr")
+            {
+                return event.clone();
+            }
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "no stderr event: {events:#?}"
+            );
             tokio::time::sleep(std::time::Duration::from_millis(5)).await;
         }
-        let events = log.at(tracing::Level::WARN);
-        assert_eq!(events.len(), 1, "{events:#?}");
-        assert_eq!(events[0].message, "forge: git http-backend stderr");
-        let stderr = events[0].field("stderr").expect("a stderr field");
+    }
+
+    /// What git and the hooks write to stderr holds text the pusher chose, so the
+    /// log line is one line, no control character, and an excerpt.
+    #[tokio::test]
+    async fn the_logged_stderr_is_escaped_and_cut() {
+        let log = fuz_testing::LogCapture::start();
+        let script = "printf 'fatal: \\033[2J\\nerror: forged %8000s\\n' x >&2";
+        drain_stderr(spawn_script(script).stderr);
+        let event = logged_stderr(&log).await;
+        let stderr = event.field("stderr").expect("a stderr field");
         assert!(
             stderr.starts_with("fatal: \\u{1b}[2J\\nerror: forged "),
             "{stderr:?}"
         );
         assert!(!stderr.chars().any(char::is_control), "{stderr:?}");
         assert!(stderr.len() < 8000, "cut: {} bytes", stderr.len());
+        assert_eq!(log.events().len(), 1, "{:#?}", log.events());
+    }
+
+    /// A backend that exits without a head put the cause on its stderr, which
+    /// the log holds beside the 502.
+    #[tokio::test]
+    async fn a_backend_with_no_head_answers_502_and_logs_its_stderr() {
+        let log = fuz_testing::LogCapture::start();
+        let handle = spawn_script("echo 'fatal: no such repository' >&2; exit 1");
+        let response = answer_from_backend(handle, Body::empty()).await;
+        assert_eq!(response.status(), StatusCode::BAD_GATEWAY);
+        let event = logged_stderr(&log).await;
+        assert!(
+            event
+                .field("stderr")
+                .is_some_and(|stderr| stderr.starts_with("fatal: no such repository")),
+            "{event}"
+        );
+    }
+
+    /// A backend that fills the stderr pipe before its head isn't left blocked
+    /// on it.
+    #[tokio::test]
+    async fn a_backend_that_fills_stderr_before_its_head_still_answers() {
+        let handle = spawn_script(
+            "head -c 200000 /dev/zero | tr '\\0' x >&2; \
+             printf 'Status: 404 Not Found\\r\\nContent-Type: text/plain\\r\\n\\r\\nbody'",
+        );
+        let response = tokio::time::timeout(
+            std::time::Duration::from_secs(10),
+            answer_from_backend(handle, Body::empty()),
+        )
+        .await
+        .expect("the backend is not blocked on a full stderr pipe");
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+        let body = axum::body::to_bytes(response.into_body(), 1024)
+            .await
+            .unwrap();
+        assert_eq!(&body[..], b"body");
     }
 
     /// A closed `ChildStdout` for [`build_proxy_response`], whose signature
