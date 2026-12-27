@@ -75,17 +75,8 @@ use crate::handlers;
 
 /// Build the full list of fuz_forge-specific RPC action specs.
 ///
-/// Composes alongside the spine's standard actions:
-///
-/// ```ignore
-/// let specs = build_account_specs(audit, closer)
-///     .into_iter()
-///     .chain(build_admin_specs(audit, closer, roles, login_account_rate_limiter))
-///     .chain(protocol_action_specs())
-///     .chain(fuz_forge_action_specs::all(&app))
-///     .collect();
-/// let registry = ActionRegistry::compile(specs)?;
-/// ```
+/// `mounted_specs` (`router/action_registry.rs`) mounts the list, after the
+/// protocol actions and the spine's auth spec set and before the cell spec set.
 #[must_use]
 pub fn all(app: &FuzForgeApp) -> Vec<ActionSpec> {
     let app = Arc::new(app.clone());
