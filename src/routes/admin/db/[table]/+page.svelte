@@ -25,7 +25,7 @@
 		untrack(() => {
 			const url_offset = page.url.searchParams.get('offset');
 			const url_limit = page.url.searchParams.get('limit');
-			const offset = url_offset ? parseInt(url_offset, 10) || 0 : 0;
+			const offset = Math.max(0, url_offset ? parseInt(url_offset, 10) || 0 : 0);
 			const limit = url_limit
 				? parseInt(url_limit, 10) || DB_TABLE_ROWS_DEFAULT_LIMIT
 				: DB_TABLE_ROWS_DEFAULT_LIMIT;
