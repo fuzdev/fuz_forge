@@ -5,7 +5,8 @@
  * `fetch` and handed in through `auth_state_context`. A server render runs no
  * effect, so the admin layout's socket and capabilities effects aren't covered here,
  * and it can't type into a form: that a refused submit keeps what was typed rests on
- * the form's branch being the one shown at every step of the submit.
+ * the form's branch being the one shown at every step of the submit. It can't click
+ * either: what an accept does is in `role_grant_offers.test.ts`.
  *
  * @module
  */
@@ -18,10 +19,17 @@ import {
 	AuthState,
 	auth_state_context
 } from '@fuzdev/fuz_app/ui/auth_state.svelte.ts';
+import {
+	RoleGrantOffersState,
+	role_grant_offers_state_context,
+	type RoleGrantOffersRpc
+} from '@fuzdev/fuz_app/ui/role_grant_offers_state.svelte.ts';
 
 import AdminLayout from '#routes/admin/+layout.svelte';
 import SignupPage from '#routes/signup/+page.svelte';
 import { Capabilities } from '#lib/ui/capabilities.svelte.ts';
+
+import { create_role_grant_offer } from './role_grant_offer_test_helpers.ts';
 
 const build = vi.hoisted(() => ({ browser: true }));
 
@@ -40,6 +48,8 @@ const USERNAME = 'ada';
 const ADMIN_CONTENT = 'the admin page';
 const ADMIN_PENDING = 'verifying session...';
 const ADMIN_REFUSAL = `You are logged in as ${USERNAME}, which isn't an admin account. An admin can grant it the admin role.`;
+const OFFERS_HEADING = 'Pending Offers';
+const OFFER_FIND_URL = '/api/rpc?method=role_grant_offer_find';
 const ADMIN_NAV = 'aria-label="admin"';
 const SIGNUP_PENDING = 'checking session...';
 const USERNAME_INPUT = 'name="username"';
@@ -93,10 +103,13 @@ const hold_route = (path: string): { answer: (response: Response) => void } => {
 beforeEach(() => {
 	build.browser = true;
 	calls = [];
-	routes = new Map();
+	routes = new Map([
+		[OFFER_FIND_URL, () => json_response({ jsonrpc: '2.0', id: 1, result: { offers: [] } })]
+	]);
 	vi.stubGlobal('fetch', async (input: string): Promise<Response> => {
 		calls.push(input);
-		const route = routes.get(input);
+		// an RPC read carries its id in the URL
+		const route = routes.get(input.startsWith(OFFER_FIND_URL) ? OFFER_FIND_URL : input);
 		if (!route) throw new Error(`unrouted fetch: ${input}`);
 		return route();
 	});
@@ -133,6 +146,41 @@ const render_admin = (auth_state: AuthState): string => {
 	vi.restoreAllMocks();
 	return body;
 };
+
+/**
+ * Renders the admin layout with `offers` in place of the offer state it would create. Its
+ * own fetch is stubbed out, since the caller has run it.
+ */
+const render_admin_with_offers = (auth_state: AuthState, offers: RoleGrantOffersState): string => {
+	const set = role_grant_offers_state_context.set;
+	vi.spyOn(role_grant_offers_state_context, 'set').mockImplementation(() => set(offers));
+	vi.spyOn(offers, 'fetch').mockResolvedValue();
+	return render_admin(auth_state);
+};
+
+/** An offer state whose fetch has settled on what `find` answers. */
+const create_fetched_offers = async (
+	auth_state: AuthState,
+	find: RoleGrantOffersRpc['find']
+): Promise<RoleGrantOffersState> => {
+	const unused = (): Promise<never> => Promise.reject(new Error('unexpected call'));
+	const offers = new RoleGrantOffersState({
+		rpc: {
+			find,
+			history: unused,
+			create: unused,
+			accept: unused,
+			decline: unused,
+			retract: unused
+		},
+		account_id: () => auth_state.account?.id ?? null,
+		actor_id: () => auth_state.actor?.id ?? null
+	});
+	await offers.fetch();
+	return offers;
+};
+
+const count_offer_finds = (): number => calls.filter((c) => c.startsWith(OFFER_FIND_URL)).length;
 
 const render_admin_layout = (): { body: string } =>
 	render(AdminLayout, {
@@ -194,6 +242,69 @@ describe('/admin', () => {
 		assert.include(body, `<strong>${USERNAME}</strong>`);
 		assert.match(to_text(body), /log out/);
 		assert.notInclude(body, USERNAME_INPUT);
+	});
+
+	test('the refusal fetches the offers made to the account, and the admin shell does not', async () => {
+		render_admin(await create_checked_auth_state(signed_in_as('admin')));
+		// what a fetch would take to go out, as the refusal's below does
+		await new Promise((resolve) => setTimeout(resolve));
+		assert.strictEqual(count_offer_finds(), 0);
+
+		render_admin(await create_checked_auth_state(signed_in_as(null)));
+		await new Promise((resolve) => setTimeout(resolve));
+		assert.strictEqual(count_offer_finds(), 1);
+	});
+
+	test('the refusal lists each pending offer with its two answers, below the logout', async () => {
+		const auth_state = await create_checked_auth_state(signed_in_as(null));
+		const offers = await create_fetched_offers(auth_state, async () => ({
+			offers: [
+				create_role_grant_offer({ to_account_id: auth_state.account!.id, message: 'welcome' }),
+				create_role_grant_offer({ to_account_id: auth_state.account!.id, message: 'again' })
+			]
+		}));
+
+		const text = to_text(render_admin_with_offers(auth_state, offers));
+
+		assert.include(text, ADMIN_REFUSAL);
+		assert.match(text, new RegExp(`log out.*${OFFERS_HEADING}.*welcome.*again`));
+		assert.lengthOf(text.match(/\baccept\b/g) ?? [], 2);
+		assert.lengthOf(text.match(/\bdecline\b/g) ?? [], 2);
+	});
+
+	test('the refusal says nothing of offers when there are none', async () => {
+		const auth_state = await create_checked_auth_state(signed_in_as(null));
+		const offers = await create_fetched_offers(auth_state, async () => ({ offers: [] }));
+
+		const text = to_text(render_admin_with_offers(auth_state, offers));
+
+		assert.include(text, ADMIN_REFUSAL);
+		assert.notMatch(text, /offer/i);
+	});
+
+	test('the refusal shows why its offers did not load', async () => {
+		const auth_state = await create_checked_auth_state(signed_in_as(null));
+		const offers = await create_fetched_offers(auth_state, () =>
+			Promise.reject(new Error('the find failed'))
+		);
+
+		const text = to_text(render_admin_with_offers(auth_state, offers));
+
+		assert.include(text, OFFERS_HEADING);
+		assert.include(text, 'Something went wrong.');
+		assert.notInclude(text, 'No pending offers.');
+	});
+
+	test('an admin sees no offers', async () => {
+		const auth_state = await create_checked_auth_state(signed_in_as('admin'));
+		const offers = await create_fetched_offers(auth_state, async () => ({
+			offers: [create_role_grant_offer({ to_account_id: auth_state.account!.id, message: null })]
+		}));
+
+		const body = render_admin_with_offers(auth_state, offers);
+
+		assert.include(body, ADMIN_NAV);
+		assert.notInclude(body, OFFERS_HEADING);
 	});
 
 	test('a login keeps its form through the request and a refusal', async () => {

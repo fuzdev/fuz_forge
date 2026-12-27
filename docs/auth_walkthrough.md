@@ -166,6 +166,7 @@ The content-addressed file store at `/api/fuz_forge/files/<filename>`.
 - [ ] Refreshing with invalid cookie shows login form (SPA auth, not redirect)
 - [ ] A refused login, signup, or bootstrap shows its error and leaves the fields as typed
 - [ ] Every `/admin` page shows a signed-in account without the `admin` role a refusal that names the account, with a logout button, and the browser opens no `/api/ws` socket
+- [ ] The refusal lists the role grants offered to the account when the page loaded, if any. Accepting the `admin` role an admin offered at `/admin/accounts` opens the admin shell with no reload; declining removes the offer
 - [ ] Account page token form has a template picker (admin / forge_push
       / forge_pull / files_read / files_write / files_read_write /
       rpc_subset) with

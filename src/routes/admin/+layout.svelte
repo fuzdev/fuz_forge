@@ -24,6 +24,7 @@
 
 	import { capabilities_context } from '#lib/ui/capabilities.svelte.ts';
 	import { create_fuz_forge_app, fuz_forge_app_context } from '#lib/ui/fuz_forge_app.svelte.ts';
+	import RoleGrantOffers from '#lib/ui/RoleGrantOffers.svelte';
 
 	const get_texts = fuz_app_texts_context.get();
 	const texts = $derived(get_texts());
@@ -140,6 +141,8 @@
 				account. An admin can grant it the admin role.
 			</p>
 			<LogoutButton />
+			<!-- after the button, so that offers arriving late don't move it -->
+			<RoleGrantOffers />
 		{:else if auth_state.verified}
 			<!-- a login or bootstrap succeeded and its account is still loading -->
 			<p class="text_50">verifying session...</p>

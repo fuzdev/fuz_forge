@@ -142,7 +142,7 @@ never an error.
 
 - **SPA auth** — the client fetches `GET /api/account/status` on load and
   renders bootstrap / login / dashboard from it, or a refusal for an account
-  without the `admin` role.
+  without the `admin` role, where it can accept an offer of that role.
 - **One RPC endpoint + one WebSocket** — `/api/rpc` (JSON-RPC 2.0, GET + POST)
   and `/api/ws`, both built in `src/lib/server/routes/fuz_forge_route_specs.ts`
   and mounted by fuz_app. The WS serves the RPC endpoint's action set and is
