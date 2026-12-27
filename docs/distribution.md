@@ -108,8 +108,8 @@ no forge client exists yet to publish them; after that, `fuzf tool publish`.
 
 **Server.** `latest-<target>.json` pointers, manifests, and tarballs are ordinary file-store
 keys (`GET /api/fuz_forge/files/tools/<name>/…`); there is no registry or
-catalog route. Every read carries a token — a forge host has no anonymous
-download.
+catalog route. Every read of a key is authenticated, by a session or an
+API token.
 
 ## Arbitrary files
 
@@ -161,15 +161,15 @@ semantics a client relies on:
   in its `message`; one the free-space margin can't hold `507 storage_full`
   (both in ./deploy.md § Server env). Each body is `{error: <code>}`, with
   prose in `message` where there is any.
-- **Digests.** BLAKE3 is a file's address and its only digest: bare lowercase
-  hex on the wire (`blake3_hash` in the upload and metadata bodies, the
-  `x-blake3-hash` header on every download), `blake3:<hex>` in the file's cell
-  data. A cell whose `blake3` is off that form is a missing file. `fuzfd`
-  streams a disk-backed file without re-hashing it (the TS reference server
-  re-hashes and answers `404` on a mismatch), so a client checks the bytes it
-  received: `fuzf file get` against the metadata's `blake3_hash`, `zap`
-  against its lock pin, `fuz tool install` against the signed manifest,
-  anything else against `x-blake3-hash`.
+- **Digests.** BLAKE3 addresses a file's bytes in the store and is its only
+  digest: bare lowercase hex on the wire (`blake3_hash` in the upload and
+  metadata bodies, the `x-blake3-hash` header on every download),
+  `blake3:<hex>` in the file's cell data. A cell whose `blake3` is off that
+  form is a missing file. `fuzfd` streams a disk-backed file without re-hashing
+  it (the TS reference server re-hashes and answers `404` on a mismatch), so a
+  client checks the bytes it received: `fuzf file get` against the metadata's
+  `blake3_hash`, `zap` against its lock pin, `fuz tool install` against the
+  signed manifest, anything else against `x-blake3-hash`.
 
 ### Storage
 

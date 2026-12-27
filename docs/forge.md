@@ -173,7 +173,8 @@ work and never reaches `git http-backend`. Refused spellings include:
 - a non-ASCII homoglyph (U+212A KELVIN SIGN, which a naive lowercase fold maps to `k`)
 - a percent-decoded control byte (`<re%00po>`)
 - a percent-encoded `/` (`%2F`) in either segment; other percent-encoded
-  bytes decode before the check (`%2Egit` serves as `.git`)
+  bytes decode before the check. In the `.git` suffix only `fuzfd` decodes
+  them: it serves `<repo>%2Egit`, and the TS reference server refuses it
 
 The refusal's shape is not contractual: `fuzfd` answers its router 404, while
 the TS reference server, which also mounts the SPA fallback, answers the SPA, a

@@ -31,8 +31,8 @@ Expected behavior when testing the auth system end-to-end.
 - [ ] Revoke-all invalidates all sessions including the current one (UI shows login)
 - [ ] Expired sessions (lifetime `AUTH_SESSION_LIFETIME_MS` / `SESSION_AGE_MAX`, `expires_at` fixed at mint) stop authenticating — the session lookup gates on `expires_at > NOW()`
 - [ ] Both backends sweep expired sessions at startup and then once per interval: Rust `fuz_auth::AuthCleanup` on the router's serve duties (`AuthCleanupSchedule::DEFAULT`: `DEFAULT_AUTH_CLEANUP_INTERVAL`, `DEFAULT_AUDIT_RETENTION`), TS `create_app_server`'s `auth_cleanup` (fuz_app's `start_auth_cleanup`, `{every_ms: DEFAULT_AUTH_CLEANUP_INTERVAL_MS, audit_retention: default_audit_retention}`)
-- [ ] A sweep deletes expired session rows, closes the sockets and audit streams they opened, and audits each expired role-grant offer once — so an expired session drops out of `account_session_find` (which doesn't filter on expiry) and its live connections end within an interval; then it deletes audit rows past their outcome's retention (`default_audit_retention` / `DEFAULT_AUDIT_RETENTION`)
-- [ ] An expired API token's row is not swept; its connections close at its `expires_at`
+- [ ] A sweep deletes expired session rows, closes any sockets and audit streams they still have open, and audits each expired role-grant offer once — so an expired session drops out of `account_session_find` (which doesn't filter on expiry); then it deletes audit rows past their outcome's retention (`default_audit_retention` / `DEFAULT_AUDIT_RETENTION`)
+- [ ] A socket closes at the `expires_at` of the session or API token it opened on, and an audit stream at its session's, whether or not a sweep runs; an expired API token's row is not swept
 - [ ] Login while at session cap (`DEFAULT_MAX_SESSIONS` on both spines) evicts the oldest session and closes the connections it opened
 - [ ] Bearer/api_token call to `account_session_revoke` or `account_session_revoke_all` returns 403 `credential_type_required` with `required_credential_types: ['session']` (credential-channel gate)
 
