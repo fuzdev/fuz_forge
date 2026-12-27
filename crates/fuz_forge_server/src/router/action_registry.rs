@@ -98,7 +98,9 @@ mod censuses {
     //! backend whose pool holds one client: each spec answers with the
     //! dispatcher holding that client and its caller silent, so none waits on
     //! a second client of the pool it captured before its first answer. The
-    //! id-access census reads the specs alone.
+    //! id-access, rate-limit and find-paging censuses read the specs alone.
+
+    use fuz_testing::{FindPagingEntry, FindPagingShape};
 
     use crate::app::FuzForgeApp;
     use crate::router::FUZ_FORGE_BACKEND_SPEC;
@@ -106,6 +108,26 @@ mod censuses {
     /// The forge's own specs that wait on the pool's one client,
     /// `(method, reason)`. Empty: every one answers.
     const FUZ_FORGE_POOL_CENSUS_EXEMPTIONS: &[(&str, &str)] = &[];
+
+    /// The forge's own finds and how each pages; the spine's are inherited.
+    const FUZ_FORGE_FIND_PAGING: &[(&str, FindPagingEntry)] = &[
+        (
+            "fuz_forge_repo_find",
+            FindPagingEntry {
+                shape: FindPagingShape::Unbounded,
+                reason: "every repo the filters admit",
+                tags: &[],
+            },
+        ),
+        (
+            "fuz_forge_token_policy_find",
+            FindPagingEntry {
+                shape: FindPagingShape::Bounded,
+                reason: "at most one row per API token of the account, capped at DEFAULT_MAX_TOKENS at every mint",
+                tags: &[],
+            },
+        ),
+    ];
 
     /// A well-formed repo id no cell has, so a repo verb reaches its cell
     /// lookup and answers `not_found`.
@@ -192,6 +214,17 @@ mod censuses {
             &super::mounted_specs(&FuzForgeApp::for_test(backend)),
             &[],
         );
+    }
+
+    /// Every `*_find` verb says how it pages, so an unbounded one can't land
+    /// silently.
+    #[tokio::test]
+    async fn the_mounted_specs_pass_the_find_paging_census() {
+        let backend =
+            fuz_testing::inert_app_backend(&FUZ_FORGE_BACKEND_SPEC, "http://localhost:5173");
+        let specs = super::mounted_specs(&FuzForgeApp::for_test(backend));
+        let methods: Vec<&str> = specs.iter().map(|spec| spec.method).collect();
+        fuz_testing::assert_find_paging_census(&methods, FUZ_FORGE_FIND_PAGING);
     }
 
     #[tokio::test]
