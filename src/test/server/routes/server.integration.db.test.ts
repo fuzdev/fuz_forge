@@ -168,26 +168,13 @@ describe_middleware_gate_tests(standard_integration_options);
 // --- Standard admin integration tests ---
 
 describe_standard_admin_integration_tests({
-	...default_in_process_suite_options({
-		session_cookie_name: FUZ_FORGE_SESSION_COOKIE_NAME,
-		create_route_specs: create_fuz_forge_test_route_specs,
-		rpc_endpoints: fuz_forge_rpc_endpoints,
-		bootstrap: fuz_forge_bootstrap_config
-	}),
+	...standard_integration_options,
 	roles: fuz_forge_roles
 });
 
 // --- Rate limiting tests ---
 
-describe_rate_limiting_tests({
-	...default_in_process_suite_options({
-		session_cookie_name: FUZ_FORGE_SESSION_COOKIE_NAME,
-		create_route_specs: create_fuz_forge_test_route_specs,
-		rpc_endpoints: fuz_forge_rpc_endpoints,
-		bootstrap: fuz_forge_bootstrap_config
-	}),
-	db_factories
-});
+describe_rate_limiting_tests({ ...standard_integration_options, db_factories });
 
 // --- Round-trip validation ---
 
