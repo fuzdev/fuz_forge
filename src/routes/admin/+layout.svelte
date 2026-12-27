@@ -4,6 +4,7 @@
 	import CopyToClipboard from '@fuzdev/fuz_ui/CopyToClipboard.svelte';
 	import { AuthState, auth_state_context } from '@fuzdev/fuz_app/ui/auth_state.svelte.ts';
 	import LoginForm from '@fuzdev/fuz_app/ui/LoginForm.svelte';
+	import LogoutButton from '@fuzdev/fuz_app/ui/LogoutButton.svelte';
 	import BootstrapForm from '@fuzdev/fuz_app/ui/BootstrapForm.svelte';
 	import ColumnLayout from '@fuzdev/fuz_ui/ColumnLayout.svelte';
 	import MenuLink from '@fuzdev/fuz_ui/MenuLink.svelte';
@@ -18,6 +19,7 @@
 	import { fuz_app_texts_context } from '@fuzdev/fuz_app/ui/fuz_app_texts.ts';
 	import { format_request_error } from '@fuzdev/fuz_app/ui/request_error.ts';
 	import { resolve } from '$app/paths';
+	import { browser } from '$app/env';
 	import { page } from '$app/state';
 
 	import { capabilities_context } from '#lib/ui/capabilities.svelte.ts';
@@ -29,13 +31,13 @@
 	const { children }: { children: Snippet } = $props();
 
 	const auth_state = auth_state_context.set(new AuthState());
-	void auth_state.check_session();
+	if (browser) void auth_state.check_session();
 	const fuz_forge_app = fuz_forge_app_context.set(create_fuz_forge_app());
 	const capabilities = capabilities_context.set(fuz_forge_app.capabilities);
-	// Probe backend reachability up front (public `/health`) so the unauthenticated
-	// gate can surface a recovery hint when the daemon is down, instead of a dead
-	// login form. The post-verify `init()` below reuses this result (its own
-	// `check_backend` is a no-op once resolved) and adds the protected checks.
+	// Probe backend reachability up front (public `/health`) so the gate can surface
+	// a recovery hint when the daemon is down, instead of a dead login form. The
+	// `init()` below, for an admin, runs once this has passed and adds the protected
+	// checks.
 	void capabilities.check_backend();
 
 	provide_admin_rpc_contexts(create_admin_rpc_adapters(fuz_forge_app.api));
@@ -45,8 +47,9 @@
 	// here against the same typed throwing client.
 	account_sessions_rpc_context.set(() => create_account_sessions_rpc_adapter(fuz_forge_app.api));
 
+	// the server opens the socket and answers the database probe for admins alone
 	$effect(() => {
-		if (!auth_state.verified) return;
+		if (!auth_state.is_admin) return;
 		untrack(() => fuz_forge_app.socket.connect());
 		return () => {
 			untrack(() => fuz_forge_app.socket.disconnect());
@@ -54,7 +57,7 @@
 	});
 
 	$effect(() => {
-		if (auth_state.verified && capabilities.backend_available) {
+		if (auth_state.is_admin && capabilities.backend_available) {
 			untrack(() => void capabilities.init());
 		}
 	});
@@ -75,7 +78,7 @@
 	</Alert>
 {/snippet}
 
-{#if auth_state.verified}
+{#if auth_state.is_admin}
 	<div class="admin-layout">
 		<ColumnLayout class="flex:1 overflow:hidden" toggle_label="admin">
 			{#snippet aside()}
@@ -114,7 +117,11 @@
 	</div>
 {:else}
 	<main class="p_lg">
-		{#if auth_state.verifying || capabilities.backend.initial || capabilities.backend.loading}
+		<!-- not on `verifying`, which a submit sets too: unmounting its form would lose what was typed -->
+		{#if !auth_state.session_checked ||
+			capabilities.backend.initial ||
+			capabilities.backend.loading
+		}
 			<p class="text_50">verifying session...</p>
 		{:else if capabilities.backend.failed}
 			{@render backend_unavailable()}
@@ -126,6 +133,16 @@
 				<CopyToClipboard text="cat ~/.fuz_forge/secret_bootstrap_token" />
 			</p>
 			<BootstrapForm />
+		{:else if auth_state.account}
+			<h1 class="mt_0">admin</h1>
+			<p>
+				You are logged in as <strong>{auth_state.account.username}</strong>, which isn't an admin
+				account. An admin can grant it the admin role.
+			</p>
+			<LogoutButton />
+		{:else if auth_state.verified}
+			<!-- a login or bootstrap succeeded and its account is still loading -->
+			<p class="text_50">verifying session...</p>
 		{:else}
 			<h1 class="mt_0">log in</h1>
 			<!-- stay on the admin page that asked for the login -->

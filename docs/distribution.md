@@ -32,8 +32,8 @@ chmod +x fuzf-linux-x86_64 && mv fuzf-linux-x86_64 ~/.local/bin/fuzf
 ```
 
 Then point it at a forge with `fuzf init --server https://<forge-host>` and
-save an API token, minted at `https://<forge-host>/admin/account` (the UI shows
-a ready-to-copy command):
+save an API token, which an admin account mints at
+`https://<forge-host>/admin/account` (the UI shows a ready-to-copy command):
 
 ```bash
 (umask 077; mkdir -p ~/.fuz_forge && cat > ~/.fuz_forge/api_token)   # paste, then Ctrl-D

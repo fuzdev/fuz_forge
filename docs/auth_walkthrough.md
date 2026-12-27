@@ -161,9 +161,11 @@ The content-addressed file store at `/api/fuz_forge/files/<filename>`.
 
 ## UI
 
-- [ ] Account page shows active sessions with revoke controls
+- [ ] Account page (`/admin/account`, admins only) shows active sessions with revoke controls
 - [ ] Logging out clears cookie and revokes session
 - [ ] Refreshing with invalid cookie shows login form (SPA auth, not redirect)
+- [ ] A refused login, signup, or bootstrap shows its error and leaves the fields as typed
+- [ ] Every `/admin` page shows a signed-in account without the `admin` role a refusal that names the account, with a logout button, and the browser opens no `/api/ws` socket
 - [ ] Account page token form has a template picker (admin / forge_push
       / forge_pull / files_read / files_write / files_read_write /
       rpc_subset) with

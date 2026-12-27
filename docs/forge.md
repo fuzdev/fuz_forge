@@ -99,7 +99,7 @@ create is admin-only, so this is a guardrail, not a trust boundary.
 
 | surface | credential |
 | --- | --- |
-| browser (web UI) | cookie session; every `/admin/repos/*` page needs `admin` |
+| browser (web UI) | cookie session; every `/admin` page needs `admin` |
 | JSON-RPC, file store | `Authorization: Bearer <api-token>` |
 | git smart-HTTP | HTTP Basic with the API token as the password; any non-empty username (it is not checked) |
 
