@@ -27,6 +27,8 @@ let offer: RoleGrantOfferJson;
 let is_admin: boolean;
 /** Whether the server refuses an accept, as it does once the offer was withdrawn. */
 let refuses_accept: boolean;
+/** Whether the server can't answer a status read. */
+let fails_status: boolean;
 /** Each request in order: `status`, or the HTTP method and the RPC method. */
 let calls: Array<string>;
 
@@ -92,11 +94,12 @@ beforeEach(() => {
 	offer = create_role_grant_offer({ to_account_id: ACCOUNT_ID, message: null });
 	is_admin = false;
 	refuses_accept = false;
+	fails_status = false;
 	calls = [];
 	vi.stubGlobal('fetch', async (input: string, init?: RequestInit): Promise<Response> => {
 		if (input === ACCOUNT_STATUS_PATH) {
 			calls.push('status');
-			return read_status();
+			return fails_status ? new Response(null, { status: 502 }) : read_status();
 		}
 		const url = new URL(input, 'http://localhost');
 		assert.strictEqual(url.pathname, '/api/rpc');
@@ -139,6 +142,27 @@ describe('create_role_grant_offers_state', () => {
 
 		assert.isNull(offers.accept.error(offer.id));
 		assert.deepEqual(calls, ['POST role_grant_offer_accept', 'status']);
+		assert.isTrue(auth_state.is_admin);
+		assert.strictEqual(offers.incoming_count, 0);
+	});
+
+	test('a status read that fails after an accept keeps the tab signed in and the offer listed', async () => {
+		const { auth_state, offers } = await create_fetched_offers();
+		fails_status = true;
+
+		await offers.submit_accept(offer.id);
+
+		assert.isTrue(auth_state.verified);
+		assert.isFalse(auth_state.is_admin);
+		assert.deepEqual(offers.accept.error(offer.id), { kind: 'connection', message: null });
+		assert.strictEqual(offers.incoming_count, 1);
+		assert.deepEqual(calls, ['POST role_grant_offer_accept', 'status']);
+
+		// the server answers a second accept of the same offer with the same grant
+		fails_status = false;
+		await offers.submit_accept(offer.id);
+
+		assert.isNull(offers.accept.error(offer.id));
 		assert.isTrue(auth_state.is_admin);
 		assert.strictEqual(offers.incoming_count, 0);
 	});
