@@ -109,7 +109,9 @@ mod censuses {
     /// `(method, reason)`. Empty: every one answers.
     const FUZ_FORGE_POOL_CENSUS_EXEMPTIONS: &[(&str, &str)] = &[];
 
-    /// The forge's own finds and how each pages; the spine's are inherited.
+    /// The forge's own finds and how each pages; the spine's are inherited. The
+    /// TS server's in-process census keeps an identical table
+    /// (`src/test/cross_backend/fuz_forge_find_paging_table.ts`).
     const FUZ_FORGE_FIND_PAGING: &[(&str, FindPagingEntry)] = &[
         (
             "fuz_forge_repo_find",
