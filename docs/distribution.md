@@ -165,8 +165,9 @@ semantics a client relies on:
   digest: bare lowercase hex on the wire (`blake3_hash` in the upload and
   metadata bodies, the `x-blake3-hash` header on every download),
   `blake3:<hex>` in the file's cell data. A cell whose `blake3` is off that
-  form is a missing file. `fuzfd` streams a disk-backed file without re-hashing
-  it (the TS reference server re-hashes and answers `404` on a mismatch), so a
+  form is a missing file. `fuzfd`
+  streams a disk-backed file without re-hashing it (the TS reference server
+  re-hashes and answers `404` on a mismatch), so a
   client checks the bytes it received: `fuzf file get` against the metadata's
   `blake3_hash`, `zap` against its lock pin, `fuz tool install` against the
   signed manifest, anything else against `x-blake3-hash`.
