@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { auth_state_context } from '@fuzdev/fuz_app/ui/auth_state.svelte.ts';
 	import AccountSessions from '@fuzdev/fuz_app/ui/AccountSessions.svelte';
+	import LogoutButton from '@fuzdev/fuz_app/ui/LogoutButton.svelte';
 
 	import AccountTokens from '#lib/ui/AccountTokens.svelte';
 
@@ -21,7 +22,7 @@
 		{:else}
 			<p>Logged in via session cookie.</p>
 		{/if}
-		<button type="button" onclick={() => auth_state.logout()}>log out</button>
+		<LogoutButton />
 	</section>
 
 	<AccountTokens />
