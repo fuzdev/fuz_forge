@@ -129,7 +129,7 @@ async fn answer_from_backend(handle: SpawnStreamingHandle, body: Body) -> Respon
     // loop's missing-separator branch.
     let Some((head, body_offset)) = parse_cgi_head(&head_bytes) else {
         let _ = child.kill().await;
-        tracing::warn!("forge: CGI head missing separator before stdout EOF");
+        tracing::error!("forge: CGI head missing separator before stdout EOF");
         return (StatusCode::BAD_GATEWAY, "Forge subprocess error\n").into_response();
     };
 
@@ -206,7 +206,7 @@ async fn read_cgi_head(stdout: &mut ChildStdout, child: &mut Child) -> Result<Ve
                 }
                 if head_bytes.len() > CGI_HEAD_MAX_BYTES {
                     let _ = child.kill().await;
-                    tracing::warn!(
+                    tracing::error!(
                         bytes = head_bytes.len(),
                         "forge: CGI head exceeded cap before separator"
                     );
@@ -217,7 +217,7 @@ async fn read_cgi_head(stdout: &mut ChildStdout, child: &mut Child) -> Result<Ve
             }
             Err(e) => {
                 let _ = child.kill().await;
-                tracing::warn!(
+                tracing::error!(
                     error = %fuz_sys::cli::format_error_chain(&e),
                     "forge: stdout read failed"
                 );
@@ -229,7 +229,7 @@ async fn read_cgi_head(stdout: &mut ChildStdout, child: &mut Child) -> Result<Ve
     }
     // stdout closed before the CGI separator appeared.
     let _ = child.kill().await;
-    tracing::warn!("forge: CGI head missing separator before stdout EOF");
+    tracing::error!("forge: CGI head missing separator before stdout EOF");
     Err((StatusCode::BAD_GATEWAY, "Forge subprocess error\n").into_response())
 }
 
@@ -591,14 +591,20 @@ mod tests {
         assert_eq!(log.events().len(), 1, "{:#?}", log.events());
     }
 
-    /// A backend that exits without a head put the cause on its stderr, which
-    /// the log holds beside the 502.
+    /// A backend that exits without a head is a server fault, logged at error
+    /// beside the 502. It put the cause on its stderr, which the log holds too.
     #[tokio::test]
     async fn a_backend_with_no_head_answers_502_and_logs_its_stderr() {
         let log = fuz_testing::LogCapture::start();
         let handle = spawn_script("echo 'fatal: no such repository' >&2; exit 1");
         let response = answer_from_backend(handle, Body::empty()).await;
         assert_eq!(response.status(), StatusCode::BAD_GATEWAY);
+        let errors = log.at(tracing::Level::ERROR);
+        assert_eq!(errors.len(), 1, "{:#?}", log.events());
+        assert_eq!(
+            errors[0].message,
+            "forge: CGI head missing separator before stdout EOF"
+        );
         let event = logged_stderr(&log).await;
         assert!(
             event
