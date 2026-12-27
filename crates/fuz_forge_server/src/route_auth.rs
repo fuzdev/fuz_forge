@@ -15,7 +15,7 @@ use axum::http::HeaderMap;
 use axum::response::Response;
 use deadpool_postgres::Pool;
 use fuz_auth::{AuthGate, ROLE_ADMIN, RequestActorContext, ResolvedAuth};
-use fuz_http::{db_unavailable_response_with_source, internal_error_response_with_source};
+use fuz_http::db_unavailable_response_with_source;
 use uuid::Uuid;
 
 /// 401 `{ "error": "authentication_required" }` — the spine's
@@ -27,30 +27,22 @@ fn auth_required() -> Response {
     fuz_http::authentication_required_response()
 }
 
-/// 403 `{ "error": "insufficient_permissions", "required_roles": ["admin"] }`
-/// — the spine's `PermissionError` shape, built by the shared
-/// [`fuz_http::insufficient_permissions_response`] so this route family, the
-/// spine's own role gates (`fuz_db_admin`, the audit-stream SSE, the WS
-/// upgrade), and the TS `require_role` 403 all emit one body.
-fn insufficient_permissions() -> Response {
-    fuz_http::insufficient_permissions_response(&[ROLE_ADMIN])
-}
-
 /// Resolve the acting actor and require the global `admin` role on it — the
 /// file mutation routes' authorization phase and role gate, per resolved
 /// acting actor, as the TS twin's `auth: {actor: 'required', roles: ['admin']}`
 /// runs them.
 ///
-/// Phase order is the TS route runner's: the caller has already answered 401
+/// This is the pool checkout plus the spine's
+/// [`fuz_auth::route_helpers::require_acting_role`] at [`ROLE_ADMIN`]. Phase
+/// order is the TS route runner's: the caller has already answered 401
 /// ([`require_auth`]); the acting actor resolves here first
 /// ([`fuz_auth::route_helpers::require_acting_actor`], which owns the
 /// resolution rules and their denials: 400 `actor_required` with the available
 /// list, opaque 400 `actor_not_on_account`, 401 for an account removed since
 /// its credential was read, 500 `no_actors_on_account`), then that actor's
-/// active grants load (`query_role_grant_find_active_for_actor`, the
-/// `role_grant_active_sql` read the TS snapshot load makes), then the role
-/// 403 runs over them. One pool checkout serves the resolution and the grant
-/// read, as the spine's `apply_authorization_phase` shares one client.
+/// active grants load, then the role 403 runs over them. One pool checkout
+/// serves the resolution and the grant read, as the spine's
+/// `apply_authorization_phase` shares one client.
 ///
 /// The returned context is the request's role snapshot: its actor is stamped
 /// on the mutation (`created_by` / `updated_by` / `deleted_by`), and its
@@ -101,23 +93,14 @@ pub(crate) async fn require_acting_admin(
         .get()
         .await
         .map_err(|e| db_unavailable_response_with_source("acting pool", &e))?;
-    let actor =
-        fuz_auth::route_helpers::require_acting_actor(&client, &auth.account.id, acting, "forge")
-            .await?;
-    let role_grants =
-        fuz_auth::actor_queries::query_role_grant_find_active_for_actor(&client, &actor.id)
-            .await
-            .map_err(|e| internal_error_response_with_source("acting role grants", &e))?;
-    let ctx = RequestActorContext {
-        account: auth.account.clone(),
-        actor,
-        role_grants,
-    };
-    if ctx.has_scoped_role(ROLE_ADMIN, None) {
-        Ok(ctx)
-    } else {
-        Err(insufficient_permissions())
-    }
+    fuz_auth::route_helpers::require_acting_role(
+        &client,
+        &auth.account,
+        acting,
+        ROLE_ADMIN,
+        "forge",
+    )
+    .await
 }
 
 /// Check the request's origin, then resolve its auth, requiring only a valid

@@ -46,7 +46,6 @@ futures-util = { version = "0.3", features = ["sink"] }
 
 # Logging.
 tracing = "0.1"
-tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
 # Serialization.
 serde = { version = "1", features = ["derive"] }
