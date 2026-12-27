@@ -322,9 +322,6 @@ pub fn fuz_forge_token_create_scoped(
         let template_kind = input.template.kind_str().to_owned();
 
         let token_scope = token_scope_for_template(&input.template);
-        let token_scope_json = token_scope.to_json().map_err(|e| {
-            internal_error_with_source("fuz_forge_token_create_scoped: scope json", &e)
-        })?;
 
         // Derive the policy doc from the template grammar via the same
         // `policy_from_template` the TS handler runs. `admin` is unscoped
@@ -369,7 +366,7 @@ pub fn fuz_forge_token_create_scoped(
                 credential_type: ctx.credential_type,
                 client_ip: ctx.client_ip.as_deref(),
                 name: &input.name,
-                scope_json: &token_scope_json,
+                scope: &token_scope,
                 expires_at,
                 max_tokens: Some(DEFAULT_MAX_TOKENS),
             },

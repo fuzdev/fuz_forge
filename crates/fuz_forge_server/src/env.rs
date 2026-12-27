@@ -17,6 +17,7 @@ use std::str::FromStr;
 
 use fuz_actions::server::StartupError;
 use fuz_http::BaseServerEnv;
+use fuz_sys::HomeDirError;
 
 /// Default file-store upload cap when `FUZ_FORGE_FILE_STORE_MAX_BYTES` is unset.
 ///
@@ -194,33 +195,46 @@ impl FuzForgeEnv {
     /// `FUZ_FORGE_FILE_STORE_*`). Both backends read one env contract — no
     /// per-backend remap in the cross-backend harness.
     pub(crate) fn from_vars(get: &impl Fn(&str) -> Option<String>) -> Result<Self, StartupError> {
+        Self::from_vars_with(get, &fuz_sys::home_dir)
+    }
+
+    /// The core of [`Self::from_vars`], with the home-directory lookup behind
+    /// the forge's own three paths injected. The spine reads
+    /// `FUZ_BOOTSTRAP_TOKEN_PATH` over its own lookup.
+    fn from_vars_with(
+        get: &impl Fn(&str) -> Option<String>,
+        home_dir: &impl Fn() -> Result<PathBuf, HomeDirError>,
+    ) -> Result<Self, StartupError> {
         let base = BaseServerEnv::from_vars(get)?;
         let git_path =
             get("PATH").unwrap_or_else(|| crate::forge_git::read::DEFAULT_GIT_PATH.to_owned());
 
-        // Every operator-supplied path goes through `fuz_sys::expand_tilde`,
-        // matching the TS twin's `resolve_tilde` on all four shapes: `~` and
-        // `~/rest` expand against the home, `~user` and a bare relative path are
-        // left alone. The home is `fuz_sys::home_dir`'s (`$HOME`, else the
-        // password database's entry); one it refuses — empty, relative, or not
-        // found — leaves the value verbatim. The TS twin reads `$HOME` alone —
-        // unset leaves the value verbatim there, and a relative one expands.
-        // Without the expansion a `~/…` store path lands literally (a `./~`
-        // directory under the daemon's cwd) where the TS forge expands it.
-        let fact_store_path =
-            non_blank(get, "FUZ_FORGE_FACT_STORE_PATH")?.map(|s| fuz_sys::expand_tilde(&s));
-        let repo_path =
-            non_blank(get, "FUZ_FORGE_REPO_STORE_PATH")?.map(|s| fuz_sys::expand_tilde(&s));
+        // Every operator-supplied path goes through `expand_env_path`, matching
+        // the TS twin's `resolve_tilde` on every shape: `~` and `~/rest` expand
+        // against the home, `~user` and a bare relative path are left alone. An
+        // unusable home refuses the boot, never leaving a literal `./~`
+        // directory under the daemon's cwd. The home is `fuz_sys::home_dir`'s
+        // (`$HOME`, else the password database's entry); the TS twin reads
+        // `$HOME` alone, so an unset one refuses a `~` path there.
+        let fact_store_path = non_blank(get, "FUZ_FORGE_FACT_STORE_PATH")?
+            .map(|path| expand_env_path("FUZ_FORGE_FACT_STORE_PATH", &path, home_dir))
+            .transpose()?;
+        let repo_path = non_blank(get, "FUZ_FORGE_REPO_STORE_PATH")?
+            .map(|path| expand_env_path("FUZ_FORGE_REPO_STORE_PATH", &path, home_dir))
+            .transpose()?;
         // `FUZ_FORGE_HOME` empty-or-unset both fall through to the default,
         // matching the TS `fuz_forge_home(deps)`'s truthiness check on the
         // override — an exported-but-empty var must not relocate the forge to
-        // the process cwd.
-        let fuz_forge_home = fuz_sys::expand_tilde(
+        // the process cwd. The default starts with `~`, so an unusable home
+        // refuses a boot that sets none of the three.
+        let fuz_forge_home = expand_env_path(
+            "FUZ_FORGE_HOME",
             get("FUZ_FORGE_HOME")
                 .filter(|s| !s.is_empty())
                 .as_deref()
                 .unwrap_or(DEFAULT_FUZ_FORGE_HOME),
-        );
+            home_dir,
+        )?;
 
         let file_store_max_bytes = parse_or(
             get,
@@ -286,6 +300,19 @@ fn non_blank(
         ))),
         value => Ok(value),
     }
+}
+
+/// Expand a leading `~` in the path `var` names, refusing an unusable home with
+/// a `StartupError::Config` naming the var. Twin of the TS `resolve_env_path`
+/// (`src/lib/runtime/path.ts`), which refuses in the same words.
+fn expand_env_path(
+    var: &str,
+    path: &str,
+    home_dir: &impl Fn() -> Result<PathBuf, HomeDirError>,
+) -> Result<PathBuf, StartupError> {
+    fuz_sys::expand_tilde_checked(path, home_dir).map_err(|reason| {
+        StartupError::Config(format!("cannot expand `~` in {var}: {reason}"))
+    })
 }
 
 /// Parse an optional numeric (or any `FromStr`) var via `get`, falling back to
@@ -500,7 +527,10 @@ mod tests {
     /// [`DEFAULT_FUZ_FORGE_HOME`], never to the process cwd.
     #[test]
     fn fuz_forge_home_defaults_to_the_expanded_dot_dir() {
-        let expected = fuz_sys::expand_tilde(DEFAULT_FUZ_FORGE_HOME);
+        let Ok(home) = fuz_sys::home_dir() else {
+            return; // no usable home: the read refuses instead
+        };
+        let expected = home.join(".fuz_forge");
         assert_eq!(env_from(&[]).fuz_forge_home, expected);
         assert_eq!(env_from(&[("FUZ_FORGE_HOME", "")]).fuz_forge_home, expected);
         assert_eq!(
@@ -518,12 +548,10 @@ mod tests {
         // store path taken verbatim would put a `~/…` value in a literal `~`
         // directory under the daemon's cwd.
         //
-        // The no-home rows (unset with no passwd entry, empty, relative — all
-        // leaving the path verbatim) need an injected home, so they are pinned
-        // upstream in fuz_sys's resolve_home_dir / expand_tilde_checked tests
-        // rather than here — this suite reads the process environment.
+        // The unusable-home rows inject a home:
+        // `an_unusable_home_refuses_a_tilde_path_naming_the_var`.
         let Ok(home) = fuz_sys::home_dir() else {
-            return; // no usable home: expand_tilde leaves the path verbatim
+            return; // no usable home: the read refuses instead
         };
         let env = env_from(&[
             ("FUZ_FORGE_FACT_STORE_PATH", "~/forge_facts"),
@@ -549,6 +577,74 @@ mod tests {
             PathBuf::from("relative/repos"),
             "a relative path must not expand"
         );
+    }
+
+    /// A `~` path that meets an unusable home refuses the boot, exit 2, naming
+    /// the var: `FUZ_FORGE_HOME`'s default starts with `~`, so that includes a
+    /// boot with nothing set. A path with no leading `~` never consults the
+    /// home. Twin of the TS `resolve_env_path` suite
+    /// (`src/test/runtime/path.test.ts`).
+    #[test]
+    fn an_unusable_home_refuses_a_tilde_path_naming_the_var() {
+        const ABSOLUTE: &[(&str, &str)] = &[
+            ("FUZ_ALLOWED_ORIGINS", "http://localhost"),
+            ("FUZ_TRUSTED_PROXIES", ","),
+            ("FUZ_FORGE_HOME", "/srv/forge"),
+        ];
+        type Home = fn() -> Result<PathBuf, HomeDirError>;
+        let read = |extra: &[(&str, &str)], home: Home| {
+            let mut map: HashMap<&str, &str> = ABSOLUTE.iter().copied().collect();
+            map.extend(extra.iter().copied());
+            FuzForgeEnv::from_vars_with(&|k| map.get(k).map(|v| (*v).to_owned()), &home)
+        };
+        let homes: [(Home, &str); 3] = [
+            (
+                || Err(HomeDirError::NotFound),
+                "HOME is not set and the user has no home directory entry",
+            ),
+            (
+                || Err(HomeDirError::Empty),
+                "the home directory (HOME) is empty",
+            ),
+            (
+                || {
+                    Err(HomeDirError::Relative {
+                        path: PathBuf::from("rel"),
+                    })
+                },
+                "the home directory (HOME) is not an absolute path: rel",
+            ),
+        ];
+        for (home, reason) in homes {
+            for (var, value) in [
+                ("FUZ_FORGE_FACT_STORE_PATH", "~/facts"),
+                ("FUZ_FORGE_REPO_STORE_PATH", "~"),
+                ("FUZ_FORGE_HOME", "~/forge"),
+                // empty reads as unset, so the `~/.fuz_forge` default
+                ("FUZ_FORGE_HOME", ""),
+            ] {
+                let err = read(&[(var, value)], home)
+                    .expect_err("a `~` path with no usable home must refuse the boot");
+                assert_eq!(err.exit_code(), 2, "{var}={value}");
+                assert_eq!(
+                    err.to_string(),
+                    format!("invalid configuration: cannot expand `~` in {var}: {reason}"),
+                    "{var}={value}"
+                );
+            }
+        }
+
+        let env = read(
+            &[
+                ("FUZ_FORGE_FACT_STORE_PATH", "~other/facts"),
+                ("FUZ_FORGE_REPO_STORE_PATH", "relative/repos"),
+            ],
+            || panic!("home consulted for a path with no leading `~`"),
+        )
+        .expect("no path needs the home");
+        assert_eq!(env.fact_store_root(), PathBuf::from("~other/facts"));
+        assert_eq!(env.repo_store_root(), PathBuf::from("relative/repos"));
+        assert_eq!(env.fuz_forge_home, PathBuf::from("/srv/forge"));
     }
 
     #[test]
