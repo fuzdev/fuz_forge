@@ -321,7 +321,7 @@ export const create_fuz_forge_repo_write_rpc_actions = (
 				const output = repo_cell_to_output(seeded_cell ?? cell);
 				if (!output) {
 					// unreachable, since `cell_data` was built above
-					throw jsonrpc_errors.internal_error('repo create produced a malformed cell');
+					throw new Error('repo create produced a malformed cell');
 				}
 				return { repo: output };
 			}
