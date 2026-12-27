@@ -174,8 +174,10 @@ impl FuzForgeEnv {
     /// # Errors
     ///
     /// Returns `StartupError::Config` on malformed values, naming a var whose
-    /// value isn't UTF-8 ahead of any other refusal; absent optional fields
-    /// fall through to defaults.
+    /// value isn't UTF-8 ahead of any other refusal, and for a path with a
+    /// leading `~` when the home directory is unusable. An absent optional field
+    /// takes its default; `FUZ_FORGE_HOME`'s starts with `~`, so it is held to
+    /// the same rule.
     pub fn from_process() -> Result<Self, StartupError> {
         // through the spine's lookup, which refuses a non-UTF-8 value rather
         // than reading it as unset
@@ -209,13 +211,15 @@ impl FuzForgeEnv {
         let git_path =
             get("PATH").unwrap_or_else(|| crate::forge_git::read::DEFAULT_GIT_PATH.to_owned());
 
-        // Every operator-supplied path goes through `expand_env_path`, matching
-        // the TS twin's `resolve_tilde` on every shape: `~` and `~/rest` expand
-        // against the home, `~user` and a bare relative path are left alone. An
-        // unusable home refuses the boot, never leaving a literal `./~`
-        // directory under the daemon's cwd. The home is `fuz_sys::home_dir`'s
-        // (`$HOME`, else the password database's entry); the TS twin reads
-        // `$HOME` alone, so an unset one refuses a `~` path there.
+        // Every operator-supplied path goes through `expand_env_path`, which
+        // names the same path as the TS twin's `resolve_tilde`: `~` and `~/rest`
+        // expand against the home, `~user` and a bare relative path are left
+        // alone. The spelling differs for `~//rest`, whose extra separator is
+        // dropped here and kept there. An unusable home refuses the boot, never
+        // leaving a literal `./~` directory under the daemon's cwd. The home is
+        // `fuz_sys::home_dir`'s (`$HOME`, else the password database's entry);
+        // the TS twin reads `$HOME` alone, so an unset one refuses a `~` path
+        // there.
         let fact_store_path = non_blank(get, "FUZ_FORGE_FACT_STORE_PATH")?
             .map(|path| expand_env_path("FUZ_FORGE_FACT_STORE_PATH", &path, home_dir))
             .transpose()?;
@@ -542,8 +546,8 @@ mod tests {
     #[test]
     fn store_paths_expand_a_leading_tilde() {
         // Twin of the TS `resolve_tilde` (`src/lib/runtime/path.ts`), pinned on
-        // the same four shapes its own suite pins: `~/rest` and bare `~` expand
-        // against `$HOME`; `~user` and a bare relative path are verbatim. A
+        // the same shapes its own suite pins: `~/rest`, `~//rest` and bare `~`
+        // expand against `$HOME`; `~user` and a bare relative path are verbatim. A
         // store path taken verbatim would put a `~/…` value in a literal `~`
         // directory under the daemon's cwd.
         //
@@ -560,6 +564,10 @@ mod tests {
         assert_eq!(env.fact_store_root(), home.join("forge_facts"));
         assert_eq!(env.repo_store_root(), home);
         assert_eq!(env.base.bootstrap_token_path, Some(home.join("bt")));
+
+        // an extra separator doesn't make the rest an absolute path
+        let doubled = env_from(&[("FUZ_FORGE_REPO_STORE_PATH", "~//repos")]);
+        assert_eq!(doubled.repo_store_root(), home.join("repos"));
 
         // `~user` and relative paths are NOT expanded — same rule on both sides.
         let verbatim = env_from(&[

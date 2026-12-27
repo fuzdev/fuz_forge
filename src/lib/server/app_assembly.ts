@@ -162,10 +162,11 @@ export const resolve_server_config = (runtime: RuntimeDeps): ServerConfig => {
 		throw new Error('unreachable'); // satisfy type checker after exit
 	}
 	// The repo store's path is read on each request, so without this a `~` that `HOME` can't
-	// expand would boot and then fail them. All three are checked even when both stores
-	// override the home, as the Rust server does.
-	fact_store_root(runtime, env);
-	repo_store_root(runtime);
+	// expand would boot and then fail them. The home is checked even when both stores override
+	// it, and after the overrides that are set, so a refusal names the variable that the Rust
+	// server's names.
+	if (env.FUZ_FORGE_FACT_STORE_PATH) fact_store_root(runtime, env);
+	if (runtime.env_get('FUZ_FORGE_REPO_STORE_PATH')) repo_store_root(runtime);
 	fuz_forge_home(runtime);
 	const { keyring, allowed_origins, allow_origin_wildcards } = env_config;
 	console.log('[server] Cookie signing keyring initialized');

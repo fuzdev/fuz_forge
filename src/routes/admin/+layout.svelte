@@ -153,7 +153,10 @@
 			</p>
 			<LogoutButton />
 			<!-- after the button, so that offers arriving late don't move it -->
-			<RoleGrantOffers />
+			<!-- keyed, since a session recheck can move the tab to another account in place -->
+			{#key auth_state.account.id}
+				<RoleGrantOffers />
+			{/key}
 		{:else if auth_state.verified}
 			<!-- a login or bootstrap succeeded and its account is still loading -->
 			<p class="text_50">verifying session...</p>
