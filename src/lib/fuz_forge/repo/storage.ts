@@ -27,7 +27,7 @@ import type {
 } from '@fuzdev/fuz_app/runtime/deps.ts';
 import { to_error_message } from '@fuzdev/fuz_util/error.ts';
 
-import { fuz_forge_home, resolve_tilde } from '../../runtime/path.ts';
+import { fuz_forge_home, resolve_env_path } from '../../runtime/path.ts';
 import { is_spawn_timeout, type SpawnCollect } from '../../server/subprocess.ts';
 import { git_env, shown_git_text } from '../../server/git/read.ts';
 
@@ -35,10 +35,13 @@ import { git_env, shown_git_text } from '../../server/git/read.ts';
  * The directory the repos live under: `FUZ_FORGE_REPO_STORE_PATH`, tilde-expanded, or
  * `<fuz_forge_home>/repos` when that is unset or empty. It reads the variable without
  * `ServerEnv`, which refuses a blank one at boot.
+ *
+ * @throws Error when the path starts with `~` and `HOME` is unset, empty, or relative, which
+ *   `resolve_server_config` refuses at boot
  */
 export const repo_store_root = (deps: Pick<EnvDeps, 'env_get'>): string => {
 	const raw = deps.env_get('FUZ_FORGE_REPO_STORE_PATH');
-	if (raw) return resolve_tilde(raw, deps.env_get('HOME'));
+	if (raw) return resolve_env_path(deps, 'FUZ_FORGE_REPO_STORE_PATH', raw);
 	return `${fuz_forge_home(deps)}/repos`;
 };
 

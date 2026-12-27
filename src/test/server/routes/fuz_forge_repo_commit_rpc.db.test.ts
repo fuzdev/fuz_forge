@@ -27,7 +27,6 @@ import { ROLE_ADMIN } from '@fuzdev/fuz_app/auth/role_schema.ts';
 import { rpc_call } from '@fuzdev/fuz_app/testing/rpc_helpers.ts';
 import type { TestApp, TestAccount } from '@fuzdev/fuz_app/testing/test_app.ts';
 
-import { create_mock_runtime } from '@fuzdev/fuz_app/runtime/mock.ts';
 import { SpawnOutputTooLargeError } from '#lib/server/subprocess.ts';
 
 import { describe_db } from '../../db_fixture.ts';
@@ -36,6 +35,7 @@ import {
 	ABSENT_UUID,
 	create_fake_spawn_collect,
 	create_pushed_repo_cell_data,
+	create_repo_runtime,
 	seed_repo_cell,
 	type SpawnCall,
 	type SpawnResponse
@@ -114,7 +114,7 @@ describe_db('fuz_forge_repo_commit', (get_db) => {
 		fake_calls = fake.calls;
 
 		test_app = await create_fuz_forge_admin_test_app(get_db, {
-			rpc_deps: { runtime: create_mock_runtime(), spawn_collect: fake.spawn_collect }
+			rpc_deps: { runtime: create_repo_runtime(), spawn_collect: fake.spawn_collect }
 		});
 	});
 

@@ -52,7 +52,7 @@ printing the error's cause chain and, where one applies, a hint.
 | `FUZ_BOOTSTRAP_TOKEN_PATH` | unset (bootstrap off) | where the first-account bootstrap token is read |
 | `FUZ_DB_CHECKOUT_TIMEOUT_MS` | 5000 | bound on the pool checkouts a request makes, `1`–`600000` ms; a failed checkout answers 503 `service_unavailable` (a failed query answers 500, or that 503 when it timed out or lost a deadlock). Audit pool writes (failure rows) use the audit bound. A checkout that waits and then connects can take about twice the bound. Postgres only |
 | `FUZ_DB_AUDIT_CHECKOUT_TIMEOUT_MS` | 30000 | bound on the checkout behind each audit pool write, so a saturated pool doesn't drop failure rows; a dropped row is logged in full. No response waits on one, and shutdown drains them within its own bound. Postgres only |
-| `FUZ_FORGE_HOME` | `~/.fuz_forge` | tilde-expanded root the store defaults hang off |
+| `FUZ_FORGE_HOME` | `~/.fuz_forge` | tilde-expanded root the store defaults hang off. A leading `~`, here (the default has one) or in a store override, refuses to boot when `HOME` is empty or relative; with `HOME` unset, Rust reads the home from the password database and TS refuses |
 | `FUZ_FORGE_FACT_STORE_PATH` / `FUZ_FORGE_REPO_STORE_PATH` | `<home>/facts` / `<home>/repos` | store overrides, tilde-expanded; a blank one fails the env |
 | `FUZ_FORGE_FILE_STORE_MAX_BYTES` | 10 GiB | per-upload cap on the file store; the deploy configs set it to nginx's `client_max_body_size` (`FORGE_FILE_STORE_MAX_BYTES` in `src/lib/nginx_locations.ts`) |
 | `FUZ_FORGE_FILE_STORE_FREE_SPACE_MARGIN_BYTES` | 1 GiB | free-space headroom kept beyond a declared upload (`507 storage_full`) |

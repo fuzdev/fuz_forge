@@ -5,14 +5,15 @@
  * @module
  */
 
-import { create_mock_runtime } from '@fuzdev/fuz_app/runtime/mock.ts';
 import type { TestApp } from '@fuzdev/fuz_app/testing/test_app.ts';
 
+import { create_repo_runtime } from './repo_cell_test_helpers.ts';
+
 /**
- * The git routes' runtime, reached once a request passes every gate: an
- * environment with nothing set, so the store root is the default.
+ * The git routes' runtime, reached once a request passes every gate. Its store
+ * root is the default.
  */
-export const repo_git_runtime = create_mock_runtime();
+export const repo_git_runtime = create_repo_runtime();
 
 /** The ref advertisement a clone, fetch or push starts with. */
 export const advertise = async (

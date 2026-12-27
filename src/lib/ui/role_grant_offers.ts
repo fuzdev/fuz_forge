@@ -16,8 +16,8 @@ import type { FrontendActionsApi } from '../action_metatypes.ts';
  * again before `submit_accept` resolves, so `auth_state` has the new role grant. If the server
  * can't say whether the session is live, the account stays signed in as it was, and the offer
  * stays listed with a connection error; accepting it again answers with the same grant and
- * reads the session again.
- * Nothing is fetched until the caller calls `fetch`, and no notification reaches the state.
+ * reads the session again. Nothing is fetched until the caller calls `fetch`, and no
+ * notification reaches the state.
  */
 export const create_role_grant_offers_state = (
 	api: ThrowingApi<FrontendActionsApi>,

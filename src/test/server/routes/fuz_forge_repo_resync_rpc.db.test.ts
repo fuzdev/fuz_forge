@@ -29,7 +29,6 @@ import { rpc_call } from '@fuzdev/fuz_app/testing/rpc_helpers.ts';
 import type { TestApp, TestAccount } from '@fuzdev/fuz_app/testing/test_app.ts';
 
 import { query_cell_get } from '@fuzdev/fuz_app/db/cell_queries.ts';
-import { create_mock_runtime } from '@fuzdev/fuz_app/runtime/mock.ts';
 
 import { describe_db } from '../../db_fixture.ts';
 import { create_fuz_forge_admin_test_app } from './fuz_forge_test_helpers.ts';
@@ -37,6 +36,7 @@ import {
 	ABSENT_UUID,
 	create_fake_spawn_collect,
 	create_pushed_repo_cell_data,
+	create_repo_runtime,
 	read_repo_cell_data,
 	seed_repo_cell,
 	type SpawnCall,
@@ -62,7 +62,7 @@ describe_db('fuz_forge_repo_resync', (get_db) => {
 
 		test_app = await create_fuz_forge_admin_test_app(get_db, {
 			rpc_deps: {
-				runtime: create_mock_runtime(),
+				runtime: create_repo_runtime(),
 				spawn_collect: (cmd, args, options) => {
 					timeouts.push(options.timeout_ms);
 					return fake.spawn_collect(cmd, args, options);

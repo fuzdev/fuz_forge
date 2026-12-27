@@ -35,7 +35,7 @@ import { query_cell_create } from '@fuzdev/fuz_app/db/cell_queries.ts';
 import { rpc_call } from '@fuzdev/fuz_app/testing/rpc_helpers.ts';
 import type { TestApp, TestAccount } from '@fuzdev/fuz_app/testing/test_app.ts';
 
-import { create_mock_runtime, type MockRuntime } from '@fuzdev/fuz_app/runtime/mock.ts';
+import type { MockRuntime } from '@fuzdev/fuz_app/runtime/mock.ts';
 
 import { spawn_collect, type SpawnCollect } from '#lib/server/subprocess.ts';
 import { commit_files, create_work_repo, git } from '../../cross_backend/git_helpers.ts';
@@ -45,6 +45,7 @@ import {
 	ABSENT_UUID,
 	create_fake_spawn_collect,
 	create_pushed_repo_cell_data,
+	create_repo_runtime,
 	seed_repo_cell,
 	type SpawnCall,
 	type SpawnResponse
@@ -106,7 +107,7 @@ describe_db('fuz_forge_repo_log', (get_db) => {
 		);
 		fake_calls = fake.calls;
 		fake_spawn_collect = fake.spawn_collect;
-		runtime = create_mock_runtime();
+		runtime = create_repo_runtime();
 
 		test_app = await create_fuz_forge_admin_test_app(get_db, {
 			rpc_deps: {

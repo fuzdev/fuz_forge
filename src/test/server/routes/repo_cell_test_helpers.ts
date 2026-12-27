@@ -1,6 +1,7 @@
 /**
  * Repo-cell fixtures for the route and RPC suites: a repo cell seeded straight
- * into the database, and a fake `spawn_collect` standing in for `git`.
+ * into the database, a runtime to find its bare repo with, and a fake
+ * `spawn_collect` standing in for `git`.
  *
  * @module
  */
@@ -8,6 +9,7 @@
 import type { Db } from '@fuzdev/fuz_app/db/db.ts';
 import { query_cell_create, query_cell_get } from '@fuzdev/fuz_app/db/cell_queries.ts';
 import type { Uuid } from '@fuzdev/fuz_app/primitive_schemas.ts';
+import { create_mock_runtime, type MockRuntime } from '@fuzdev/fuz_app/runtime/mock.ts';
 
 import { repo_cell_path, type RepoCellData } from '#lib/fuz_forge/repo/plan_repo.ts';
 import { repo_name_from_slug } from '#lib/fuz_forge/repo/repo_id.ts';
@@ -62,6 +64,16 @@ export const seed_repo_cell = async (
 export const read_repo_cell_data = async (db: Db, cell_id: Uuid): Promise<RepoCellData | null> => {
 	const cell = await query_cell_get({ db }, cell_id);
 	return (cell?.data as RepoCellData | undefined) ?? null;
+};
+
+/**
+ * A mock runtime that sets `HOME` alone, so the store root is the default. The
+ * default starts with `~`, which refuses without a `HOME`.
+ */
+export const create_repo_runtime = (): MockRuntime => {
+	const runtime = create_mock_runtime();
+	runtime.mock_env.set('HOME', '/home/test');
+	return runtime;
 };
 
 /** One program a fake `spawn_collect` was asked to run. */

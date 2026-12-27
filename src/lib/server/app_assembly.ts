@@ -37,7 +37,8 @@ import {
 } from '@fuzdev/fuz_app/http/error_schemas.ts';
 import type { MiddlewareCarveOut, MiddlewareSpec } from '@fuzdev/fuz_app/http/middleware_spec.ts';
 
-import { fuz_forge_home, resolve_tilde } from '../runtime/path.ts';
+import { fuz_forge_home, resolve_env_path } from '../runtime/path.ts';
+import { repo_store_root } from '../fuz_forge/repo/storage.ts';
 import type { ServerEnv } from './env/schema.ts';
 import { load_env } from './env/load.ts';
 import { FUZ_FORGE_SESSION_COOKIE_NAME } from './routes/account.ts';
@@ -139,10 +140,13 @@ export interface ServerConfig {
 
 /**
  * Load and validate the server env, and derive from it what assembly needs. An invalid env
- * never boots: a value `ServerEnv` refuses throws, and cookie keys or allowed origins that
+ * never boots: a value `ServerEnv` refuses throws, and so does a store path or a forge home
+ * whose `~` meets an unusable `HOME`, while cookie keys or allowed origins that
  * `validate_server_env` refuses exit the process with `1`.
  *
  * @throws EnvValidationError when the env doesn't match `ServerEnv`
+ * @throws Error when a `~` path meets a `HOME` that is unset, empty, or relative
+ *   (`resolve_env_path`)
  */
 export const resolve_server_config = (runtime: RuntimeDeps): ServerConfig => {
 	const env = load_env(runtime);
@@ -157,6 +161,12 @@ export const resolve_server_config = (runtime: RuntimeDeps): ServerConfig => {
 		runtime.exit(1);
 		throw new Error('unreachable'); // satisfy type checker after exit
 	}
+	// The repo store's path is read on each request, so without this a `~` that `HOME` can't
+	// expand would boot and then fail them. All three are checked even when both stores
+	// override the home, as the Rust server does.
+	fact_store_root(runtime, env);
+	repo_store_root(runtime);
+	fuz_forge_home(runtime);
 	const { keyring, allowed_origins, allow_origin_wildcards } = env_config;
 	console.log('[server] Cookie signing keyring initialized');
 	console.log(`[server] Origin verification enabled: ${allowed_origins.length} pattern(s)`);
@@ -189,6 +199,20 @@ export const create_ws_messaging = (log: Logger): WsMessaging => {
 	return { connection_registry, broadcast_api };
 };
 
+/**
+ * The directory the facts live under: `FUZ_FORGE_FACT_STORE_PATH`, tilde-expanded, or
+ * `<fuz_forge_home>/facts` when that is unset. Twin of `FuzForgeEnv::fact_store_root`.
+ *
+ * @throws Error when the path starts with `~` and `HOME` is unset, empty, or relative
+ */
+export const fact_store_root = (
+	deps: Pick<RuntimeDeps, 'env_get'>,
+	env: Pick<ServerEnv, 'FUZ_FORGE_FACT_STORE_PATH'>
+): string =>
+	env.FUZ_FORGE_FACT_STORE_PATH
+		? resolve_env_path(deps, 'FUZ_FORGE_FACT_STORE_PATH', env.FUZ_FORGE_FACT_STORE_PATH)
+		: `${fuz_forge_home(deps)}/facts`;
+
 export interface FactStoreBundle {
 	fact_store: PgFactStore;
 	fact_store_path: string;
@@ -213,9 +237,7 @@ export const create_fact_store = async (
 	deps: AppDeps,
 	log: Logger
 ): Promise<FactStoreBundle> => {
-	const fact_store_path = env.FUZ_FORGE_FACT_STORE_PATH
-		? resolve_tilde(env.FUZ_FORGE_FACT_STORE_PATH, runtime.env_get('HOME'))
-		: `${fuz_forge_home(runtime)}/facts`;
+	const fact_store_path = fact_store_root(runtime, env);
 	await runtime.mkdir(fact_store_path, { recursive: true });
 	const fact_store = new PgFactStore({ deps, disk_root: fact_store_path, fs: runtime, log });
 	console.log(`[server] Fact store disk root: ${fact_store_path}`);

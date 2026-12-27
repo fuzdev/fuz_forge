@@ -57,12 +57,12 @@ pub const DEFAULT_FILE_STORE_FREE_SPACE_MARGIN_BYTES: u64 = 1024 * 1024 * 1024;
 /// wait for a permit rather than racing to fill the disk. Must be `> 0`.
 pub const DEFAULT_FILE_STORE_MAX_CONCURRENT_UPLOADS: usize = 4;
 
-/// Default fuz_forge home when `FUZ_FORGE_HOME` is unset or empty, before
+/// Default `fuz_forge` home when `FUZ_FORGE_HOME` is unset or empty, before
 /// tilde expansion. The literal the TS `fuz_forge_home` (`src/lib/runtime/path.ts`)
 /// falls back to, character for character.
 const DEFAULT_FUZ_FORGE_HOME: &str = "~/.fuz_forge";
 
-/// Validated environment for the fuz_forge server.
+/// Validated environment for the `fuz_forge` server.
 ///
 /// Source order: process env > sensible defaults. No file-based
 /// `.env` resolution — operators set vars via systemd / Docker / direnv.
@@ -97,7 +97,7 @@ pub struct FuzForgeEnv {
     /// [`FuzForgeEnv::repo_store_root`], which defaults to `<home>/repos`.
     pub repo_path: Option<PathBuf>,
 
-    /// The fuz_forge home base — the single root every other fuz_forge state
+    /// The `fuz_forge` home base — the single root every other `fuz_forge` state
     /// path defaults under. `FUZ_FORGE_HOME` when set and non-empty, else
     /// [`DEFAULT_FUZ_FORGE_HOME`]; either way tilde-expanded. Read through the
     /// `from_vars` seam (not a `std::env::var` inside the accessors) so tests
@@ -304,7 +304,7 @@ fn non_blank(
 
 /// Expand a leading `~` in the path `var` names, refusing an unusable home with
 /// a `StartupError::Config` naming the var. Twin of the TS `resolve_env_path`
-/// (`src/lib/runtime/path.ts`), which refuses in the same words.
+/// (`src/lib/runtime/path.ts`), whose error has the same form.
 fn expand_env_path(
     var: &str,
     path: &str,
