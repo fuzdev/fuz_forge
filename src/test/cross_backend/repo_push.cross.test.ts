@@ -492,15 +492,11 @@ describe('repo push (cross-process, both backends)', () => {
 		assert.strictEqual(absent_resync.previous_head_sha, null);
 	});
 
-	// A push whose pack exceeds 1 MiB must succeed on both backends. This is the
-	// tripwire for the Rust git-push body-cap divergence: the forge git
-	// smart-HTTP routes had been mounted under the generic 1 MiB
-	// `body_limit_layer` (and buffered the pack as `axum::body::Bytes`), so a
-	// pack > 1 MiB got a plain-text 413 on Rust while the TS twin streamed it
-	// (bounded only by the global ~800 MiB). The Rust git routes are now OFF the
-	// 1 MiB cap and stream the request body straight into `git http-backend`'s
-	// stdin, matching the TS path. A ~2 MiB incompressible blob (random bytes)
-	// guarantees the pack clears 1 MiB even after git's zlib pass.
+	// A push whose pack exceeds 1 MiB must succeed on both backends: the git
+	// smart-HTTP routes are outside the generic 1 MiB body cap, and stream the
+	// request body straight into `git http-backend`'s stdin. A ~2 MiB
+	// incompressible blob (random bytes) guarantees the pack clears 1 MiB even
+	// after git's zlib pass.
 	test('push of a >1 MiB pack succeeds and updates head_sha', async () => {
 		const fixture = await setup_test();
 		const slug = 'ttt/bigpush';

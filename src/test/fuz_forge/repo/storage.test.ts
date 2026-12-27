@@ -394,7 +394,7 @@ describe('init / clone / install_hooks (filesystem)', () => {
 				code: 128,
 				stdout: new Uint8Array(),
 				stderr: new TextEncoder().encode(
-					`remote: \u001b[2J\nerror: forged ${'x'.repeat(100_000)}\n`
+					`remote: \u001b[2J\nerror: forged ${'x'.repeat(100_000)}\nfatal: nope\n`
 				)
 			})
 		};
@@ -405,7 +405,8 @@ describe('init / clone / install_hooks (filesystem)', () => {
 			),
 			error.message.slice(0, 200)
 		);
-		assert.ok(error.message.endsWith('..."'), 'cut');
+		assert.include(error.message, 'xxx ... xxx', 'cut');
+		assert.ok(error.message.endsWith('xxx\\u000afatal: nope"'), error.message.slice(-100));
 		assert.isBelow(error.message.length, 8000);
 	});
 

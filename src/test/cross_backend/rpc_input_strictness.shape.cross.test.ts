@@ -450,10 +450,10 @@ describe('rpc input strictness (cross-process, both backends)', () => {
 			FORBIDDEN,
 			`the role gate must answer first, got ${with_bad_acting.error.code} (${with_bad_acting.error.message})`
 		);
+		assert.strictEqual(with_bad_acting.error.message, 'forbidden');
 		// `data` names which authority gate answered, and is byte-identical on
 		// both backends — so a credential-type or token-scope 403 (same code,
 		// different `reason`) cannot masquerade as the role gate here.
-		assert.strictEqual(with_bad_acting.error.message, 'forbidden');
 		assert.deepStrictEqual(with_bad_acting.error.data, ROLE_DENIAL_DATA);
 
 		// The control: the same account with nothing for the grammar to judge

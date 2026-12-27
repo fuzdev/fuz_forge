@@ -58,11 +58,9 @@
  * **The body cap rides here too.** `/internal/*` is loopback-gated, so this is
  * the one suite that can drive it: an over-cap POST answers the canonical
  * `413 {error: "payload_too_large"}` before the handler's secret compare, on
- * both backends. Rust nested `/internal` under `body_limit_layer` from the
- * start; the TS generic cap covered `/api/*` only, so an oversized callback ran
- * the whole handler and fell out as the bare 401 — the cap now spans every
- * path but the file store and git (`generic_body_cap_middleware` in
- * `server/app_assembly.ts`).
+ * both backends. On Rust `/internal` is a capped group of the stack; on TS the
+ * generic cap spans every path but the file store and git
+ * (`generic_body_cap_middleware` in `server/app_assembly.ts`).
  *
  * One case steps outside the callback: the id-spelling probe drives the
  * sibling `GET /internal/repo-config/{id}` (read-only, so a correct-secret

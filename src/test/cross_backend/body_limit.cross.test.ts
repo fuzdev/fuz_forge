@@ -15,8 +15,8 @@
  *   status 413, `Content-Type: application/json`, body `{error: "payload_too_large"}`
  *
  * TS owns the shape (fuz_app's `create_body_limit_middleware`, which the
- * forge's `generic_body_cap_middleware` applies to its capped groups). The Rust spine converged to it:
- * `fuz_http::body_limit_layer` wraps tower-http's `RequestBodyLimitLayer`
+ * forge's `generic_body_cap_middleware` applies to its capped groups). On Rust the cap that
+ * `fuz_http::compose_stack` mounts on a group wraps tower-http's `RequestBodyLimitLayer`
  * (which would otherwise reject with a plain-text `length limit exceeded`
  * body) in a response map that rewrites the 413 to
  * `fuz_http::rest_error::payload_too_large_response()`.
