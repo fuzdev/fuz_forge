@@ -181,9 +181,8 @@ Rules whose failure mode is silence rather than a red test.
 **`skip_routes` cascades.** `describe_standard_attack_surface_tests` threads
 one list into all three adversarial groups, so skipping a route for the auth
 group drops its adversarial-input and adversarial-404 coverage too. When you
-add a skip, say where the other two groups' coverage went — as the comment on
-the existing `GET /api/facts/:hash` entry in
-`server/routes/auth_attack_surface.test.ts` does.
+add a skip, say in a comment on the entry where the other two groups' coverage
+went.
 
 **The fact routes need a fact-bearing fixture.** The round-trip validators
 and the data-exposure suite, all in `server/routes/server.integration.db.test.ts`,

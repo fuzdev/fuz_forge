@@ -21,9 +21,10 @@ import {
 
 // The surface spec wires the file-store routes over the throwing `stub` deps,
 // so in "correct auth passes guard" their handlers reach a stub past the guard
-// and answer the 500 — the harness asserts only the gates' statuses there, by
-// design. The upload reaches the stub fact store first (it streams before any
-// cell read), the others the stub query deps.
+// and answer the 500, which the harness accepts from any route: it refuses the
+// gates' statuses there, and a JSON error the route doesn't declare. The upload
+// reaches the stub fact store first (it streams before any cell read), the
+// others the stub query deps.
 allow_logged_error(
 	"Unhandled handler error Error: Throwing stub 'stub' — unexpected access to 'db'.",
 	'the file-store handlers run on the stub deps once the guard passes'
@@ -87,35 +88,6 @@ describe_standard_attack_surface_tests({
 		'bearer_auth'
 	],
 	roles: ['admin', 'keeper'],
-	skip_routes: [
-		// The bare-hash fact read answers a bodiless 404 when no fact carries the
-		// hash, which is every generated request: `resolve_valid_path` synthesizes
-		// a grammar-valid `blake3:` hash from the params pattern, and nothing seeds
-		// a fact under it. The harness reads a 404 with no `error` body as "route
-		// not registered", so the correct-auth case can't be driven here.
-		//
-		// `skip_routes` is not scoped to that case: `describe_standard_attack_surface_tests`
-		// threads one list into all three adversarial groups, so skipping the
-		// route also drops its adversarial-input and adversarial-404 coverage.
-		// Each is recovered elsewhere:
-		//
-		// - **adversarial auth** (401 / 403 / 200 by role) — cross-process in
-		//   `cross_backend/fact_serving.cross.test.ts`, against seeded bytes.
-		// - **adversarial input** (duplicated / unknown query keys not bypassing
-		//   the gate) — the shared `query_shape` suite
-		//   (`cross_backend/spine_suites.cross.test.ts`), which drives this surface
-		//   explicitly.
-		// - **adversarial 404** (the `blake3:` params grammar) — the cell-scoped
-		//   twin `GET /api/cells/:cell_id/facts/:hash` stays on the list and
-		//   declares the same `FactHashSchema` param, so the grammar is fuzzed
-		//   here on the route that shares it; the Rust twin pins both routes'
-		//   params refusals byte-for-byte in the `fuz_fact_serving` serve unit
-		//   table.
-		//
-		// The route's own auth shape is still asserted by the snapshot + the
-		// census.
-		'GET /api/facts/:hash'
-	],
 	security_policy: {
 		public_mutation_allowlist: [
 			'POST /api/account/login',
