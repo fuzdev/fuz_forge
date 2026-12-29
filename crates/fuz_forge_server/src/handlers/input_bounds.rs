@@ -15,7 +15,7 @@
 //! what lives here.
 //!
 //! String lengths are measured in **UTF-16 code units**, not chars: the TS
-//! side is `min_length` / `max_length`, which count JavaScript `String.length`
+//! side is `min_length` / `max_length`, which count JS `String.length`
 //! (UTF-16 units). Counting chars or bytes would agree on every ASCII input and
 //! drift on astral-plane text, which is exactly the kind of silent divergence
 //! this module exists to prevent.

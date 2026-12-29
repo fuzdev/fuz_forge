@@ -1,7 +1,7 @@
 //! Small string measures shared across the crate's layers.
 //!
 //! Everything here exists because a bound or a guard is stated in terms a
-//! JavaScript twin uses, so the Rust side has to measure the same way rather
+//! JS twin uses, so the Rust side has to measure the same way rather
 //! than the way Rust would natively.
 
 /// JS `String.length` for a Rust `str` — the count of UTF-16 code units.
