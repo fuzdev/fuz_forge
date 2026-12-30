@@ -13,7 +13,6 @@
 use std::sync::Arc;
 use std::time::Instant;
 
-use axum::Json;
 use axum::Router;
 use axum::extract::{Extension, State};
 use axum::http::HeaderMap;
@@ -25,7 +24,7 @@ use fuz_actions::{
 };
 use fuz_auth::AuthGate;
 use fuz_http::{
-    BodyCap, ClientIp, DEFAULT_BODY_LIMIT_BYTES, GatedRouter, RouteGroup, compose_stack,
+    BodyCap, ClientIp, DEFAULT_BODY_LIMIT_BYTES, GatedRouter, Json, RouteGroup, compose_stack,
 };
 use serde::Serialize;
 

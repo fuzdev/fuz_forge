@@ -904,13 +904,21 @@ mod tests {
             let router = axum::Router::new()
                 .route(
                     "/internal/repo-config/{id}",
-                    axum::routing::get(async move || axum::Json(config)),
+                    axum::routing::get(async move || fuz_http::Json(config)),
                 )
                 .route(
                     "/internal/repo-receive-callback",
-                    axum::routing::post(async move |axum::Json(body)| {
-                        recorder.lock().expect("lock").push(body);
-                    }),
+                    axum::routing::post(
+                        async move |headers: HeaderMap, body: axum::body::Bytes| {
+                            // as the route: a body not declared JSON is refused unread
+                            if !fuz_http::is_json_content_type(&headers) {
+                                return StatusCode::UNSUPPORTED_MEDIA_TYPE;
+                            }
+                            let body = serde_json::from_slice(&body).expect("the hook posts JSON");
+                            recorder.lock().expect("lock").push(body);
+                            StatusCode::OK
+                        },
+                    ),
                 )
                 // the forge's cap on a request's body
                 .layer(axum::extract::DefaultBodyLimit::max(1024 * 1024));

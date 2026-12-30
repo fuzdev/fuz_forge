@@ -44,7 +44,7 @@
 //! - **Field order is declaration order on the struct, not always on the
 //!   wire.** serde emits these fields in the order declared below, and that
 //!   order matches the key order of the TS twin's object literal. It survives
-//!   to the wire only for the file-store bodies, which axum's `Json<T>`
+//!   to the wire only for the file-store bodies, which `fuz_http::Json<T>`
 //!   serializes straight from the struct. Every JSON-RPC DTO passes through
 //!   `serde_json::to_value` first (the handlers' `to_value_out`), and this
 //!   workspace builds `serde_json` without `preserve_order`, so its `Map` is a
