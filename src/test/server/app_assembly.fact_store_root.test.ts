@@ -7,8 +7,9 @@
 
 import { afterEach, assert, beforeEach, describe, test } from 'vitest';
 import { chmod, mkdir, mkdtemp, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { constants, tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { getSystemErrorName } from 'node:util';
 import { Logger } from '@fuzdev/fuz_util/log.ts';
 import { create_node_runtime } from '@fuzdev/fuz_app/runtime/node.ts';
 import { expect_logged_error } from '@fuzdev/fuz_app/testing/logged_errors.ts';
@@ -75,20 +76,21 @@ describe('create_fact_store_root', () => {
 
 	test('passes a full disk, logged, and refuses any other failed write', async () => {
 		// a full disk makes the file and has no room for its byte
-		const failing = (code: string): typeof runtime => ({
+		const failing = (errno: number): typeof runtime => ({
 			...runtime,
 			write_text_file: async (path, content, options) => {
 				assert.isAbove(content.length, 0);
 				await runtime.write_text_file(path, '', options);
-				throw Object.assign(new Error(code), { code });
+				const code = getSystemErrorName(-errno);
+				throw Object.assign(new Error(code), { errno: -errno, code });
 			}
 		});
 		const root = join(scratch, 'facts');
 		expect_logged_error('fact storage is full');
 		expect_logged_error('fact storage is full');
-		await create_fact_store_root(failing('ENOSPC'), root, log);
-		await create_fact_store_root(failing('EDQUOT'), root, log);
-		assert.include(await refusal(root, failing('EROFS')), 'EROFS');
+		await create_fact_store_root(failing(constants.errno.ENOSPC), root, log);
+		await create_fact_store_root(failing(constants.errno.EDQUOT), root, log);
+		assert.include(await refusal(root, failing(constants.errno.EROFS)), 'EROFS');
 		assert.deepEqual(await readdir(join(root, '.tmp')), []);
 	});
 });

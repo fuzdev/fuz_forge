@@ -6,6 +6,7 @@
  * @module
  */
 
+import { constants } from 'node:os';
 import { to_error_message } from '@fuzdev/fuz_util/error.ts';
 import { Logger } from '@fuzdev/fuz_util/log.ts';
 import { AsyncSemaphore } from '@fuzdev/fuz_util/async.ts';
@@ -265,8 +266,12 @@ export const create_fact_store_root = async (
 };
 
 /** Whether `error` is the filesystem's for a volume, or a quota on it, with no room. */
-const is_full_disk_error = (error: unknown): boolean =>
-	error instanceof Error && 'code' in error && (error.code === 'ENOSPC' || error.code === 'EDQUOT');
+const is_full_disk_error = (error: unknown): boolean => {
+	if (!(error instanceof Error)) return false;
+	const { code, errno } = error as NodeJS.ErrnoException;
+	// Node has no name for `EDQUOT`: its `code` is `Unknown system error -122`
+	return code === 'ENOSPC' || errno === -constants.errno.EDQUOT;
+};
 
 export interface FactStoreBundle {
 	fact_store: PgFactStore;
