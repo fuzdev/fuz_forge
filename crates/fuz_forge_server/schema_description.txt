@@ -174,7 +174,6 @@ constraint auth_session.auth_session_account_id_fkey type=f validated=t deferrab
 constraint auth_session.auth_session_pkey type=p validated=t deferrable=f deferred=f PRIMARY KEY (id)
 constraint bootstrap_lock.bootstrap_lock_id_check type=c validated=t deferrable=f deferred=f CHECK ((id = 1))
 constraint bootstrap_lock.bootstrap_lock_pkey type=p validated=t deferrable=f deferred=f PRIMARY KEY (id)
-constraint cell.cell_created_by_fkey type=f validated=t deferrable=f deferred=f FOREIGN KEY (created_by) REFERENCES actor(id) ON DELETE SET NULL
 constraint cell.cell_parent_id_fkey type=f validated=t deferrable=f deferred=f FOREIGN KEY (parent_id) REFERENCES cell(id) ON DELETE SET NULL
 constraint cell.cell_pkey type=p validated=t deferrable=f deferred=f PRIMARY KEY (id)
 constraint cell.cell_revision_nonnegative type=c validated=t deferrable=f deferred=f CHECK ((revision >= 0))
@@ -200,8 +199,6 @@ constraint fact_ref.fact_ref_pkey type=p validated=t deferrable=f deferred=f PRI
 constraint fact_ref.fact_ref_source_hash_fkey type=f validated=t deferrable=f deferred=f FOREIGN KEY (source_hash) REFERENCES fact(hash) ON DELETE CASCADE
 constraint fuz_forge_api_token_policy.fuz_forge_api_token_policy_api_token_id_fkey type=f validated=t deferrable=f deferred=f FOREIGN KEY (api_token_id) REFERENCES api_token(id) ON DELETE CASCADE
 constraint fuz_forge_api_token_policy.fuz_forge_api_token_policy_pkey type=p validated=t deferrable=f deferred=f PRIMARY KEY (api_token_id)
-constraint invite.invite_claimed_by_fkey type=f validated=t deferrable=f deferred=f FOREIGN KEY (claimed_by) REFERENCES account(id) ON DELETE SET NULL
-constraint invite.invite_created_by_fkey type=f validated=t deferrable=f deferred=f FOREIGN KEY (created_by) REFERENCES actor(id) ON DELETE SET NULL
 constraint invite.invite_has_identifier type=c validated=t deferrable=f deferred=f CHECK (((email IS NOT NULL) OR (username IS NOT NULL)))
 constraint invite.invite_pkey type=p validated=t deferrable=f deferred=f PRIMARY KEY (id)
 constraint memo.memo_pkey type=p validated=t deferrable=f deferred=f PRIMARY KEY (fn_id, input_hash)
@@ -211,7 +208,6 @@ constraint role_grant.role_grant_scope_kind_paired type=c validated=t deferrable
 constraint role_grant_offer.role_grant_offer_from_actor_id_fkey type=f validated=t deferrable=f deferred=f FOREIGN KEY (from_actor_id) REFERENCES actor(id) ON DELETE CASCADE
 constraint role_grant_offer.role_grant_offer_pkey type=p validated=t deferrable=f deferred=f PRIMARY KEY (id)
 constraint role_grant_offer.role_grant_offer_reason_iff_declined type=c validated=t deferrable=f deferred=f CHECK (((decline_reason IS NULL) OR (declined_at IS NOT NULL)))
-constraint role_grant_offer.role_grant_offer_resulting_role_grant_id_fkey type=f validated=t deferrable=f deferred=f FOREIGN KEY (resulting_role_grant_id) REFERENCES role_grant(id) ON DELETE SET NULL
 constraint role_grant_offer.role_grant_offer_role_grant_iff_accepted type=c validated=t deferrable=f deferred=f CHECK (((accepted_at IS NOT NULL) = (resulting_role_grant_id IS NOT NULL)))
 constraint role_grant_offer.role_grant_offer_scope_kind_paired type=c validated=t deferrable=f deferred=f CHECK (((scope_kind IS NULL) = (scope_id IS NULL)))
 constraint role_grant_offer.role_grant_offer_single_terminal type=c validated=t deferrable=f deferred=f CHECK (((((((accepted_at IS NOT NULL))::integer + ((declined_at IS NOT NULL))::integer) + ((retracted_at IS NOT NULL))::integer) + ((superseded_at IS NOT NULL))::integer) <= 1))
@@ -327,7 +323,7 @@ index cell.idx_cell_created_by valid=t ready=t CREATE INDEX idx_cell_created_by 
 index cell.idx_cell_kind valid=t ready=t CREATE INDEX idx_cell_kind ON public.cell USING btree (kind) WHERE (deleted_at IS NULL)
 index cell.idx_cell_parent valid=t ready=t CREATE INDEX idx_cell_parent ON public.cell USING btree (parent_id, created_at, id) WHERE (deleted_at IS NULL)
 index cell.idx_cell_path_unique valid=t ready=t CREATE UNIQUE INDEX idx_cell_path_unique ON public.cell USING btree (path) WHERE ((path IS NOT NULL) AND (deleted_at IS NULL))
-index cell.idx_cell_refs valid=t ready=t CREATE INDEX idx_cell_refs ON public.cell USING gin (refs) WHERE ((refs IS NOT NULL) AND (deleted_at IS NULL))
+index cell.idx_cell_refs valid=t ready=t CREATE INDEX idx_cell_refs ON public.cell USING gin (refs) WHERE (refs IS NOT NULL)
 index cell.idx_cell_root valid=t ready=t CREATE INDEX idx_cell_root ON public.cell USING btree (root_id) WHERE (deleted_at IS NULL)
 index cell_field.cell_field_pkey valid=t ready=t CREATE UNIQUE INDEX cell_field_pkey ON public.cell_field USING btree (source_id, name)
 index cell_field.idx_cell_field_target valid=t ready=t CREATE INDEX idx_cell_field_target ON public.cell_field USING btree (target_id)
@@ -371,6 +367,7 @@ migration fuz_auth 6 role_grant_offer_expire_audited_at
 migration fuz_auth 7 account_username_lowercase
 migration fuz_auth 8 drop_provenance_stamp_foreign_keys
 migration fuz_auth 9 audit_log_retention_index
+migration fuz_auth 10 drop_invite_and_offer_stamp_foreign_keys
 migration fuz_cell 0 full_cell_schema
 migration fuz_facts 0 full_fact_schema
 migration fuz_facts 1 fact_holder
