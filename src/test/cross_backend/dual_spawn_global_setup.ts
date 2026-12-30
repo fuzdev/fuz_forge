@@ -21,9 +21,8 @@
  * leg gets a PostgreSQL database of its own, fresh each run, on the server
  * `FUZ_TEST_POSTGRES_URL` names (fuz_app's `open_test_database`, with no
  * pglet server to fall back to), which keeps the two legs on one server
- * version. With the variable unset the setup fails naming it — the gates
- * never skip. The Rust test binary is built before the spawn
- * (`prepare_cargo_binary`).
+ * version. With the variable unset the setup fails naming it, before the Rust
+ * test binary is built: the gates never skip.
  *
  * The single-backend `global_setup.ts` derives one backend from the
  * project name; these gates need both alive at once.
@@ -31,10 +30,7 @@
  * @module
  */
 
-import type { TestProject } from 'vitest/node';
-import { prepare_cargo_binary } from '@fuzdev/fuz_app/testing/cross_backend/cargo_binary.ts';
 import { create_dual_spawn_global_setup } from '@fuzdev/fuz_app/testing/cross_backend/create_dual_spawn_global_setup.ts';
-import { FUZ_TEST_POSTGRES_URL_ENV } from '@fuzdev/fuz_app/testing/db.ts';
 
 import {
 	FORGE_CARGO_BINARY,
@@ -42,27 +38,15 @@ import {
 	rust_backend_config
 } from './fuz_forge_backend_config.ts';
 
-const setup = (project: TestProject): Promise<() => Promise<void>> => {
-	// fail before the cargo build: both sides run only on PostgreSQL
-	if (!process.env[FUZ_TEST_POSTGRES_URL_ENV]) {
-		throw new Error(
-			`cross_backend_parity runs only on PostgreSQL: set ${FUZ_TEST_POSTGRES_URL_ENV} ` +
-				'to a server and a role with CREATEDB (e.g. postgres://localhost/postgres)'
-		);
-	}
-	prepare_cargo_binary(FORGE_CARGO_BINARY);
-	const dual_spawn = create_dual_spawn_global_setup({
-		configs: {
-			a: (database_url) => node_backend_config({ database_url }),
-			b: rust_backend_config
-		},
-		// PostgreSQL-only: no pglet server to fall back to
-		databases: {
-			a: { name: 'parity_node', pglet_server: null },
-			b: { name: 'parity_rust', pglet_server: null }
-		}
-	});
-	return dual_spawn(project);
-};
-
-export default setup;
+export default create_dual_spawn_global_setup({
+	configs: {
+		a: (database_url) => node_backend_config({ database_url }),
+		b: rust_backend_config
+	},
+	// PostgreSQL-only: no pglet server to fall back to
+	databases: {
+		a: { name: 'parity_node', pglet_server: null },
+		b: { name: 'parity_rust', pglet_server: null }
+	},
+	cargo_binaries: { b: FORGE_CARGO_BINARY }
+});
