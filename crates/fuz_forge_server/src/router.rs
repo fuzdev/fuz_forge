@@ -200,9 +200,10 @@ pub enum BuiltRouter {
 /// valid until process exit, and the cross-process harness reads it once.
 ///
 /// Creates the fact store's disk root ([`FuzForgeEnv::fact_store_root`]) and
-/// its parents when they aren't there, so that a root that can't be fails the
+/// its parents when they aren't there, and checks that the root can be written
+/// ([`fuz_fact::create_facts_dir`]), so that one the store can't use fails the
 /// boot and the upload's free-space check has a volume to probe from the first
-/// upload. A root that exists but isn't writable still boots.
+/// upload.
 ///
 /// Falls back to a minimal "boot mode" router (`/health` and `/`) when
 /// `DATABASE_URL` is absent — operators can still smoke-test the binary
@@ -211,7 +212,7 @@ pub enum BuiltRouter {
 /// # Errors
 ///
 /// [`StartupError`] when the spine core can't boot, the action registry refuses
-/// its specs, or the fact store's root can't be created. That last is a
+/// its specs, or the fact store's root can't be created or written. That last is a
 /// [`StartupError::Config`]: the operator fixes the path, or what is at it.
 pub async fn build_router(
     env: &FuzForgeEnv,
@@ -234,11 +235,12 @@ pub async fn build_router(
         )?));
     }
 
+    // before the migrations, so a root the store can't use changes no database
+    create_fact_store_root(&env.fact_store_root()).await?;
     let BootedAppBackend { backend, ready } =
         create_app_backend(&env.base, &FUZ_FORGE_BACKEND_SPEC, backend).await?;
     // the spec embeds a fixture, so the boot built `/ready`
     let ready = ready.unwrap_or_default();
-    create_fact_store_root(&env.fact_store_root()).await?;
     let app = FuzForgeApp::new(backend, env);
 
     // The router takes its own handle on the app (every field is an `Arc` or
@@ -255,12 +257,15 @@ pub async fn build_router(
     Ok(BuiltRouter::Live { router, app })
 }
 
-/// Create the fact store's disk root as `fuz_fact` creates the directories in
-/// it: parents included, at the process umask, through a link to a directory.
+/// Create the fact store's disk root, at the process umask as `fuz_fact`
+/// creates the directories in it, and check that it can be written.
 async fn create_fact_store_root(root: &std::path::Path) -> Result<(), StartupError> {
-    tokio::fs::create_dir_all(root)
-        .await
-        .map_err(|e| StartupError::Config(format!("the facts directory {}: {e}", root.display())))
+    fuz_fact::create_facts_dir(root, 0o777).await.map_err(|e| {
+        StartupError::Config(format!(
+            "the facts directory {} (FUZ_FORGE_FACT_STORE_PATH): {e}",
+            root.display()
+        ))
+    })
 }
 
 #[cfg(test)]

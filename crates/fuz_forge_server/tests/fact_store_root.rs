@@ -1,7 +1,7 @@
 //! The fact store's root is there from the boot, so the free-space check can
 //! probe its volume for the first upload.
 
-use std::os::unix::fs::symlink;
+use std::os::unix::fs::{PermissionsExt as _, symlink};
 
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
@@ -10,7 +10,7 @@ use fuz_forge_server::router::{BuildRouterOptions, BuiltRouter, build_router};
 use fuz_testing::{TestDir, response_json, testing_boot_options, testing_server_vars};
 use serde_json::json;
 
-use crate::common::{bare_db, boot_forge, forge_env, seed_admin_token};
+use crate::common::{assert_bare, bare_db, boot_forge, forge_env, seed_admin_token};
 
 /// The options `boot_forge` boots with.
 fn boot_options() -> BuildRouterOptions {
@@ -56,23 +56,29 @@ async fn the_first_upload_is_checked_for_free_space() {
 }
 
 /// What is at the root's path decides the boot: a directory or a link to one
-/// is used as it is, and anything else fails it.
+/// is used as it is when the store can write in it, and anything else fails it
+/// before the database is migrated.
 #[tokio::test]
-async fn a_root_that_cannot_be_created_fails_the_boot() {
+async fn a_root_that_cannot_be_used_fails_the_boot() {
     let scratch = TestDir::new("fuz_forge_fact_store_root");
     let at = |name: &str| scratch.path().join(name);
     std::fs::create_dir(at("directory")).expect("mkdir");
     std::fs::write(at("file"), "").expect("write");
     symlink(at("directory"), at("link")).expect("symlink");
     symlink(at("absent"), at("dangling")).expect("symlink");
-    let pool = bare_db().await;
+    std::fs::create_dir(at("read-only")).expect("mkdir");
+    std::fs::set_permissions(at("read-only"), std::fs::Permissions::from_mode(0o555))
+        .expect("chmod");
+    let mut pool = bare_db().await;
 
+    // the refused ones first, over a database none of them may migrate
     for (name, boots) in [
-        ("directory", true),
-        ("link", true),
         ("file", false),
         ("file/facts", false),
         ("dangling", false),
+        ("read-only", false),
+        ("directory", true),
+        ("link", true),
     ] {
         let mut env = forge_env(&pool, scratch.path());
         env.fact_store_path = Some(at(name));
@@ -85,10 +91,11 @@ async fn a_root_that_cannot_be_created_fails_the_boot() {
                 assert_eq!(error.exit_code(), 2, "{name}: {error}");
                 let message = error.to_string();
                 let expected = format!(
-                    "invalid configuration: the facts directory {}: ",
+                    "invalid configuration: the facts directory {} (FUZ_FORGE_FACT_STORE_PATH): ",
                     at(name).display()
                 );
                 assert!(message.starts_with(&expected), "{message}");
+                pool = assert_bare(pool).await;
             }
         }
     }

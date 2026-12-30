@@ -6,6 +6,7 @@
  * @module
  */
 
+import { to_error_message } from '@fuzdev/fuz_util/error.ts';
 import { Logger } from '@fuzdev/fuz_util/log.ts';
 import { AsyncSemaphore } from '@fuzdev/fuz_util/async.ts';
 import { parse } from '@fuzdev/fuz_schema/schema.ts';
@@ -26,9 +27,15 @@ import type { DaemonTokenFile } from '@fuzdev/fuz_app/testing/daemon_token_file.
 import type { AppDeps } from '@fuzdev/fuz_app/auth/deps.ts';
 import type { RpcAction } from '@fuzdev/fuz_app/actions/action_types.ts';
 import { ConnectionRegistry } from '@fuzdev/fuz_app/actions/connection_registry.ts';
-import type { EnvDeps, RuntimeDeps } from '@fuzdev/fuz_app/runtime/deps.ts';
+import { generate_random_base64url } from '@fuzdev/fuz_app/crypto.ts';
+import type {
+	EnvDeps,
+	FsRemoveDeps,
+	FsWriteDeps,
+	RuntimeDeps
+} from '@fuzdev/fuz_app/runtime/deps.ts';
 import { PgFactStore } from '@fuzdev/fuz_app/db/fact_store.ts';
-import { sweep_orphan_temps } from '@fuzdev/fuz_app/db/fact_disk_storage.ts';
+import { FACT_TMP_DIRNAME, sweep_orphan_temps } from '@fuzdev/fuz_app/db/fact_disk_storage.ts';
 import { start_periodic } from '@fuzdev/fuz_app/periodic.ts';
 import { create_body_limit_middleware } from '@fuzdev/fuz_app/http/body_limit.ts';
 import {
@@ -211,9 +218,58 @@ export const fact_store_root = (
 		? resolve_env_path(deps, 'FUZ_FORGE_FACT_STORE_PATH', env.FUZ_FORGE_FACT_STORE_PATH)
 		: `${fuz_forge_home(deps)}/facts`;
 
+/**
+ * Create the fact store's disk root when it isn't there, parents included, and check that the
+ * store can write in it, by writing and removing a one-byte file where every write starts.
+ * Twin of the Rust `fuz_fact::create_facts_dir`.
+ *
+ * A disk with no room, or a quota that is used up, passes the check, logged as an error: the
+ * store still serves what it holds, and an upload that needs the disk fails until there is room.
+ *
+ * @throws Error naming `FUZ_FORGE_FACT_STORE_PATH` and the path when the root can't be made or
+ * written, with the filesystem's error as its `cause`
+ */
+export const create_fact_store_root = async (
+	fs: Pick<FsWriteDeps, 'mkdir' | 'write_text_file'> & FsRemoveDeps,
+	root: string,
+	log: Logger
+): Promise<void> => {
+	const fail = (error: unknown): never => {
+		throw new Error(
+			`the facts directory ${root} (FUZ_FORGE_FACT_STORE_PATH): ${to_error_message(error)}`,
+			{ cause: error }
+		);
+	};
+	try {
+		await fs.mkdir(root, { recursive: true });
+	} catch (error) {
+		fail(error);
+	}
+	const tmp_dir = `${root}/${FACT_TMP_DIRNAME}`;
+	// named as the store's own temps are, so the orphan-temp sweep removes one a crash leaves
+	const probe_path = `${tmp_dir}/${generate_random_base64url(16)}.tmp`;
+	try {
+		await fs.mkdir(tmp_dir, { recursive: true });
+		try {
+			// a full disk still makes an empty file, so the probe holds a byte
+			await fs.write_text_file(probe_path, '\n', { exclusive: true });
+		} catch (error) {
+			await fs.remove(probe_path).catch(() => undefined);
+			throw error;
+		}
+		await fs.remove(probe_path);
+	} catch (error) {
+		if (!is_full_disk_error(error)) fail(error);
+		log.error('fact storage is full', error);
+	}
+};
+
+/** Whether `error` is the filesystem's for a volume, or a quota on it, with no room. */
+const is_full_disk_error = (error: unknown): boolean =>
+	error instanceof Error && 'code' in error && (error.code === 'ENOSPC' || error.code === 'EDQUOT');
+
 export interface FactStoreBundle {
 	fact_store: PgFactStore;
-	fact_store_path: string;
 	upload_semaphore: AsyncSemaphore;
 	/**
 	 * Ends the orphan-temp sweep schedule and resolves once a pass in progress
@@ -223,20 +279,18 @@ export interface FactStoreBundle {
 }
 
 /**
- * Create the fact store and its disk root, the upload semaphore, and the orphan-temp sweep,
- * whose first pass starts here.
+ * Create the fact store, the upload semaphore, and the orphan-temp sweep, whose first pass
+ * starts here.
  *
- * The root is created here so that one that can't be fails the boot, not the first upload
- * that needs the disk. A root that exists but isn't writable still boots.
+ * @param fact_store_path - the disk root, created and checked (`create_fact_store_root`)
  */
 export const create_fact_store = async (
 	runtime: RuntimeDeps,
 	env: ServerEnv,
+	fact_store_path: string,
 	deps: AppDeps,
 	log: Logger
 ): Promise<FactStoreBundle> => {
-	const fact_store_path = fact_store_root(runtime, env);
-	await runtime.mkdir(fact_store_path, { recursive: true });
 	const fact_store = new PgFactStore({ deps, disk_root: fact_store_path, fs: runtime, log });
 	console.log(`[server] Fact store disk root: ${fact_store_path}`);
 
@@ -254,7 +308,6 @@ export const create_fact_store = async (
 
 	return {
 		fact_store,
-		fact_store_path,
 		upload_semaphore,
 		stop_sweep: orphan_sweep.stop
 	};

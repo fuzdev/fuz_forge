@@ -43,6 +43,8 @@ import {
 	resolve_server_config,
 	create_ws_messaging,
 	create_fact_store,
+	create_fact_store_root,
+	fact_store_root,
 	create_testing_wiring,
 	generic_body_cap_middleware,
 	FUZ_FORGE_ORIGIN_CARVE_OUTS,
@@ -129,7 +131,7 @@ export interface ServerApp {
 }
 
 /**
- * Create the server's app: connect and migrate the database, prepare the fact store, and
+ * Create the server's app: check the fact store's root, connect and migrate the database, and
  * mount every route. The caller serves the app and handles signals.
  *
  * The env is validated first (`resolve_server_config`), so an invalid one throws or exits
@@ -155,6 +157,10 @@ export const create_app = async (deps: ServerDeps): Promise<ServerApp> => {
 
 	const { connection_registry, broadcast_api } = create_ws_messaging(server_log);
 
+	// before the migrations, so a root the store can't use changes no database
+	const fact_store_path = fact_store_root(runtime, env);
+	await create_fact_store_root(runtime, fact_store_path, server_log);
+
 	// Pre-init backend: runs the whole migration chain, returns deps with db.
 	const backend = await create_app_backend({
 		database_url: env.DATABASE_URL,
@@ -177,9 +183,10 @@ export const create_app = async (deps: ServerDeps): Promise<ServerApp> => {
 			})
 	});
 
-	const { fact_store, fact_store_path, upload_semaphore, stop_sweep } = await create_fact_store(
+	const { fact_store, upload_semaphore, stop_sweep } = await create_fact_store(
 		runtime,
 		env,
+		fact_store_path,
 		backend.deps,
 		server_log
 	);

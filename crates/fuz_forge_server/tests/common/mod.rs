@@ -52,7 +52,7 @@ pub async fn bare_postgres_db() -> TestDb {
 /// `db`, checked to hold no migration tracker: the bare form is what makes
 /// these suites the in-crate guard that `build_router` migrates, so nothing
 /// may exist for it to build on.
-async fn assert_bare(db: TestDb) -> TestDb {
+pub async fn assert_bare(db: TestDb) -> TestDb {
     let tracker: Option<String> = query_scalar(
         &db,
         "SELECT to_regclass('public.schema_version')::text",
