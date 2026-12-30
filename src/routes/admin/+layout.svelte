@@ -144,7 +144,8 @@
 					<span>(<code>gro dev</code>, in the checkout)</span>
 				</li>
 			</ul>
-			<BootstrapForm />
+			<!-- stay on the admin page that asked for it -->
+			<BootstrapForm redirect_on_bootstrap={page.url.pathname} />
 		{:else if auth_state.account}
 			<h1 class="mt_0">admin</h1>
 			<p>
