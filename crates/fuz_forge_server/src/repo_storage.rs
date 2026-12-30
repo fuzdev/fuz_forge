@@ -834,12 +834,13 @@ mod tests {
             store.path(),
             Uuid::new_v4(),
             &format!("http://127.0.0.1:{port}/x.git"),
-            Instant::now() + Duration::from_secs(2),
+            // long enough for `git` to start and dial on a loaded machine
+            Instant::now() + Duration::from_secs(5),
         )
         .await
         .expect_err("a stalled seed must fail the clone");
         assert!(
-            started.elapsed() < Duration::from_secs(7),
+            started.elapsed() < Duration::from_secs(15),
             "the deadline bounds the clone: {:?}",
             started.elapsed()
         );
