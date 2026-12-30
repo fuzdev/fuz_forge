@@ -37,7 +37,7 @@ use fuz_auth::parse_acting_query;
 use fuz_auth::route_helpers::reconfirm_route_role_snapshot;
 use fuz_http::{
     ERROR_PAYLOAD_TOO_LARGE, Json, RouteParams, db_unavailable_response_with_source,
-    internal_error_response_with_source, invalid_query_params_response,
+    internal_error_response, internal_error_response_with_source, invalid_query_params_response,
     invalid_route_params_response, query_first, read_content_length, read_query_pairs,
     reject_unknown_query_keys,
 };
@@ -429,7 +429,10 @@ pub(super) async fn handle_upload(
     // Stream the body into the fact store: bounded memory, content-addressed,
     // cap enforced mid-stream. `into_data_stream` → an `AsyncRead` the fact
     // store reads in chunks (no whole-artifact buffer).
-    let reader = StreamReader::new(body.into_data_stream().map_err(std::io::Error::other));
+    let reader = StreamReader::new(
+        body.into_data_stream()
+            .map_err(|e| std::io::Error::other(BodyReadFailed(e))),
+    );
     let outcome = state
         .fact_store
         .put_stream(
@@ -451,6 +454,15 @@ pub(super) async fn handle_upload(
             // Mid-stream disk-full (ENOSPC) — the backstop for what the
             // free-space preflight can't catch (chunked uploads, TOCTOU races).
             FactError::StorageFull => storage_full_response(),
+            // The client or its connection ended the upload, not a fault here:
+            // a warning, where the arm below logs an error.
+            broken if is_body_read_failure(&broken) => {
+                tracing::warn!(
+                    error = %fuz_sys::cli::format_error_chain(&broken),
+                    "forge: upload body broke off"
+                );
+                internal_error_response()
+            }
             other => internal_error_response_with_source("files.upload put_stream", &other),
         })?;
 
@@ -500,6 +512,21 @@ pub(super) async fn handle_upload(
         content_type,
         status,
     ))
+}
+
+/// A failure reading the request's body, marked so that
+/// [`is_body_read_failure`] can tell it from the fact store's own I/O.
+#[derive(Debug, thiserror::Error)]
+#[error("the request body broke off")]
+struct BodyReadFailed(#[source] axum::Error);
+
+/// Whether `error` is the request's body breaking off: the fact store returns
+/// a failed read of its source as the [`FactError::Io`] a disk fault gets.
+fn is_body_read_failure(error: &FactError) -> bool {
+    matches!(
+        error,
+        FactError::Io(io) if io.get_ref().is_some_and(<dyn std::error::Error + Send + Sync>::is::<BodyReadFailed>)
+    )
 }
 
 /// The `POST` success body — [`FileUploadOutput`], the shape the `fuzf` client
@@ -819,6 +846,20 @@ mod tests {
         let response =
             internal_error_response_with_source("test", &FactError::Internal("x".to_owned()));
         assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    }
+
+    /// Only a failed read of the body is the client's. The disk faults of the
+    /// same write stay errors.
+    #[test]
+    fn a_disk_fault_is_not_a_broken_off_body() {
+        let broken = std::io::Error::other(BodyReadFailed(axum::Error::new("cut")));
+        assert!(is_body_read_failure(&FactError::Io(broken)));
+        for disk in [
+            std::io::Error::from(std::io::ErrorKind::PermissionDenied),
+            std::io::Error::other("a disk fault"),
+        ] {
+            assert!(!is_body_read_failure(&FactError::Io(disk)));
+        }
     }
 
     #[test]
