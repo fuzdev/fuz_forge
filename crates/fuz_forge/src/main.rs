@@ -76,11 +76,7 @@ fn main() -> ExitCode {
     if let Some(code) = e.silent_exit_code() {
         return ExitCode::from(code);
     }
-    eprintln!("error: {}", fuz_sys::cli::format_error_chain(&e));
-    if let Some(hint) = e.hint() {
-        eprintln!("hint: {hint}");
-    }
-    ExitCode::from(e.exit_code())
+    fuz_sys::cli::report_failure(&e, e.hint().as_deref(), e.exit_code())
 }
 
 // Async because every command does network and/or file I/O on tokio.

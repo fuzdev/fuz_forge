@@ -835,12 +835,12 @@ mod tests {
             panic!("{err:?}");
         };
         assert!(body.len() <= MAX_ERROR_BODY_LEN, "{}", body.len());
-        let shown = fuz_sys::cli::format_error_chain(&err);
+        let shown = fuz_sys::cli::format_error_chain_lines(&err);
         // the one line break is the error's own, before the excerpt
         let (head, excerpt) = shown.split_once('\n').expect("an excerpt line");
         assert_eq!(head, "failed to list files: 500 Internal Server Error");
         assert!(!excerpt.chars().any(char::is_control), "{shown:?}");
-        assert!(excerpt.starts_with("\\u{1b}[2J"), "{shown}");
+        assert!(excerpt.starts_with("  \\u{1b}[2J"), "{shown}");
         assert!(shown.contains("fake\\nerror: line"), "{shown}");
         // the cut excerpt, its ellipsis, and the fixed text around it
         assert!(
@@ -867,7 +867,7 @@ mod tests {
             .unwrap_err();
         joined(served).await;
         assert!(matches!(err, ClientError::Rpc { .. }), "{err:?}");
-        let shown = fuz_sys::cli::format_error_chain(&err);
+        let shown = fuz_sys::cli::format_error_chain_lines(&err);
         assert!(!shown.chars().any(char::is_control), "{shown:?}");
         assert!(
             shown.starts_with("RPC fuz_forge_repo_find: \\u{1b}[31mred\\r\\nerror: forged"),
@@ -1051,7 +1051,7 @@ mod tests {
             .unwrap_err();
         joined(served).await;
         assert!(matches!(err, ClientError::Decode(_)), "{err:?}");
-        let shown = fuz_sys::cli::format_error_chain(&err);
+        let shown = fuz_sys::cli::format_error_chain_lines(&err);
         assert!(!shown.chars().any(char::is_control), "{shown:?}");
         assert!(shown.contains("\\u{1b}[2Jx"), "{shown}");
     }
