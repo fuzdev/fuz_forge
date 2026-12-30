@@ -57,12 +57,12 @@
 //! [`crate::route_auth::require_acting_admin`] — `acting` omitted uses the
 //! account's sole actor (multi-actor ⇒ 400 `actor_required`); a supplied id
 //! must belong to the account (foreign ⇒ 400 `actor_not_on_account`). The
-//! resolved actor is stamped as `created_by` / `updated_by` / `deleted_by`
-//! on the cell mutation, matching the TS routes' `query: {acting:
-//! ActingActor}`, and the `admin` gate reads that actor's own grants (the TS
-//! routes' `auth: {actor: 'required', roles: ['admin']}`): a persona without
+//! `admin` gate reads the resolved actor's own grants: a persona without
 //! `admin` is refused 403 `insufficient_permissions` even when a sibling actor
-//! on the account holds it.
+//! on the account holds it. Both match the TS routes' `query: {acting:
+//! ActingActor}` and `auth: {actor: 'required', roles: ['admin']}`. An upload
+//! stamps the actor on the cell it writes, as `created_by` or `updated_by`. A
+//! delete records no actor, on the cell or in the audit log.
 //!
 //! **Role snapshot reconfirm.** The mutation routes write their cell in a
 //! transaction of their own — the upload after its bytes have streamed into

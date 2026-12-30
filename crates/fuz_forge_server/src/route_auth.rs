@@ -44,9 +44,9 @@ fn auth_required() -> Response {
 /// serves the resolution and the grant read, as the spine's
 /// `apply_authorization_phase` shares one client.
 ///
-/// The returned context is the request's role snapshot: its actor is stamped
-/// on the mutation (`created_by` / `updated_by` / `deleted_by`), and its
-/// grants — every grant of every role the actor holds, not only `admin` — are
+/// The returned context is the request's role snapshot: its actor is the one an
+/// upload stamps on its cell (`created_by` / `updated_by`), and its grants —
+/// every grant of every role the actor holds, not only `admin` — are
 /// reconfirmed under lock last before the mutation commits
 /// ([`fuz_auth::route_helpers::reconfirm_route_role_snapshot`]).
 ///

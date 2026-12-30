@@ -14,7 +14,8 @@ use futures::future::BoxFuture;
 use fuz_actions::ActionContext;
 use fuz_cell::CellRow;
 use fuz_cell::cell_queries::{
-    query_cell_create, query_cell_get_by_path, query_cell_lock_for_write, query_cell_update,
+    CellCreateQueryInput, query_cell_create, query_cell_get_by_path, query_cell_lock_for_write,
+    query_cell_update,
 };
 use fuz_db::ActionDb;
 use fuz_forge_wire::output::{OkResponse, RepoEnvelope, RepoOutput, RepoResyncOutput};
@@ -208,13 +209,12 @@ pub fn fuz_forge_repo_create(
         // `query_cell_create` does.
         let cell = fuz_db::action_db_dispatch!(ctx.db, client => query_cell_create(
             client,
-            &cell_data,
-            Some("repo"),
-            None,
-            Some(&cell_path),
-            None,
-            None,
-            Some(actor_id),
+            CellCreateQueryInput {
+                kind: Some("repo"),
+                path: Some(&cell_path),
+                created_by: Some(actor_id),
+                ..CellCreateQueryInput::new(&cell_data)
+            },
         )
         .await)
         .map_err(|e| internal_error_with_source("fuz_forge_repo_create: insert", &e))?;

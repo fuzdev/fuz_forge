@@ -16,7 +16,8 @@ use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use futures::TryStreamExt;
 use fuz_cell::cell_queries::{
-    query_cell_create, query_cell_delete, query_cell_get_by_path, query_cell_update,
+    CellCreateQueryInput, query_cell_create, query_cell_delete, query_cell_get_by_path,
+    query_cell_update,
 };
 use serde_json::json;
 use tokio_util::io::StreamReader;
@@ -272,15 +273,15 @@ impl UploadCellWrite<'_> {
             None => {
                 match query_cell_create(
                     &tx,
-                    self.cell_data,
                     // `kind` is the write-once top-level `cell.kind` column — not
-                    // a `data` field (a `kind` inside `data` is rejected upstream).
-                    Some("file"),
-                    None,
-                    Some(self.cell_path),
-                    None, // parent_id — files are unparented (no containment tree)
-                    None, // root_id
-                    Some(actor_id),
+                    // a `data` field (a `kind` inside `data` is rejected
+                    // upstream). Files are unparented (no containment tree).
+                    CellCreateQueryInput {
+                        kind: Some("file"),
+                        path: Some(self.cell_path),
+                        created_by: Some(actor_id),
+                        ..CellCreateQueryInput::new(self.cell_data)
+                    },
                 )
                 .await
                 {
@@ -741,11 +742,11 @@ pub(super) async fn handle_delete(
     // `fuz_http::compose_stack` mounts) — the Rust analog of TS `get_client_ip`.
     let client_ip = ClientIp::as_str_or_unresolved(client_ip.as_ref());
     let auth = state.require_auth(&headers, client_ip).await?;
-    // The acting actor's authority, gated on its own global `admin` grant:
-    // the actor is stamped as `deleted_by` on the cell tombstone, and its
-    // whole snapshot is reconfirmed before the soft-delete commits.
+    // The acting actor's authority, gated on its own global `admin` grant: its
+    // whole snapshot is reconfirmed before the soft-delete commits. Nothing
+    // records the actor: the tombstone doesn't say who deleted the file, and no
+    // audit row is written.
     let actor_ctx = state.require_acting_admin(&auth, acting).await?;
-    let actor_id = actor_ctx.actor.id;
 
     validate_file_key(&filename)?;
     let policy = state.request_policy(&auth).await?;
@@ -778,7 +779,7 @@ pub(super) async fn handle_delete(
         .await
         .map_err(|e| internal_error_response_with_source("files.delete cell_get", &e))?
     {
-        Some(cell) => query_cell_delete(&tx, cell.id, Some(actor_id))
+        Some(cell) => query_cell_delete(&tx, cell.id)
             .await
             .map_err(|e| internal_error_response_with_source("files.delete cell_delete", &e))?,
         None => false,

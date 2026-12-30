@@ -37,7 +37,7 @@ use serde_json::{Value, json};
 
 /// Soft-delete the live cell at `files/<filename>`, as a delete writes it.
 const DELETE_SQL: &str =
-    "UPDATE cell SET deleted_at = NOW(), updated_at = NOW() WHERE path = $1 AND deleted_at IS NULL";
+    "UPDATE cell SET deleted_at = NOW() WHERE path = $1 AND deleted_at IS NULL";
 
 /// Create a live file cell at `files/<filename>` holding `$2` as its hash, as
 /// a concurrent upload's create writes it.
