@@ -42,15 +42,12 @@
  * `peer/ping` socket half is the shared `peer_ping_ws` suite
  * (`spine_suites.cross.test.ts`).
  *
- * Gated on `capabilities.ws` for the socket cases.
- *
  * @module
  */
 
 import { assert, describe, test } from 'vitest';
 import { inject_backend_handle } from '@fuzdev/fuz_app/testing/cross_backend/provided_context.ts';
 import { default_cross_process_setup } from '@fuzdev/fuz_app/testing/cross_backend/setup.ts';
-import { test_if } from '@fuzdev/fuz_app/testing/cross_backend/capabilities.ts';
 import { create_ws_transport } from '@fuzdev/fuz_app/testing/transports/ws_transport.ts';
 import { is_response_for, type WsClient } from '@fuzdev/fuz_app/testing/transports/ws_client.ts';
 import { JSONRPC_VERSION } from '@fuzdev/fuz_app/http/jsonrpc.ts';
@@ -65,7 +62,7 @@ const handle = inject_backend_handle();
 // keeper holds: `_testing_reset` seeds it `[ROLE_KEEPER, ROLE_ADMIN]`.
 // `extra_keeper_roles` is for roles *beyond* that default, so nothing is wired.
 const setup_test = default_cross_process_setup(handle);
-const { base_url, ws_path, capabilities } = handle.config;
+const { base_url, ws_path } = handle.config;
 
 const CANCEL = cancel_action_spec.method;
 const HEARTBEAT = heartbeat_action_spec.method;
@@ -105,7 +102,7 @@ const frames_after = async (
 };
 
 describe('cancel protocol method (cross-process, both backends)', () => {
-	test_if(capabilities.ws, 'a cancel notification aborts the named request signal', async () => {
+	test('a cancel notification aborts the named request signal', async () => {
 		const fixture = await setup_test();
 		const client = await open_socket(fixture.transport.cookies());
 		try {
@@ -137,7 +134,7 @@ describe('cancel protocol method (cross-process, both backends)', () => {
 		}
 	});
 
-	test_if(capabilities.ws, 'without a cancel the signal never fires', async () => {
+	test('without a cancel the signal never fires', async () => {
 		const fixture = await setup_test();
 		const client = await open_socket(fixture.transport.cookies());
 		try {
@@ -163,40 +160,36 @@ describe('cancel protocol method (cross-process, both backends)', () => {
 		}
 	});
 
-	test_if(
-		capabilities.ws,
-		'a cancel notification with malformed params answers no frame',
-		async () => {
-			const fixture = await setup_test();
-			const client = await open_socket(fixture.transport.cookies());
-			try {
-				// No `request_id`; an extra key beside a valid one (the params
-				// schema is a strict `object`, so this names nothing); a
-				// non-object `params`; `params` omitted entirely. Each fails the
-				// twin's `CancelNotificationParams` parse, and none may become an
-				// error envelope — a notification carries no id to answer on.
-				const frames = await frames_after(client, [
-					{ jsonrpc: JSONRPC_VERSION, method: CANCEL, params: { bogus: 1 } },
-					{
-						jsonrpc: JSONRPC_VERSION,
-						method: CANCEL,
-						params: { request_id: 'never-existed', bogus: 1 }
-					},
-					{ jsonrpc: JSONRPC_VERSION, method: CANCEL, params: [] },
-					{ jsonrpc: JSONRPC_VERSION, method: CANCEL }
-				]);
-				assert.lengthOf(
-					frames,
-					1,
-					`expected only the heartbeat response, got ${JSON.stringify(frames)}`
-				);
-			} finally {
-				await client.close();
-			}
+	test('a cancel notification with malformed params answers no frame', async () => {
+		const fixture = await setup_test();
+		const client = await open_socket(fixture.transport.cookies());
+		try {
+			// No `request_id`; an extra key beside a valid one (the params
+			// schema is a strict `object`, so this names nothing); a
+			// non-object `params`; `params` omitted entirely. Each fails the
+			// twin's `CancelNotificationParams` parse, and none may become an
+			// error envelope — a notification carries no id to answer on.
+			const frames = await frames_after(client, [
+				{ jsonrpc: JSONRPC_VERSION, method: CANCEL, params: { bogus: 1 } },
+				{
+					jsonrpc: JSONRPC_VERSION,
+					method: CANCEL,
+					params: { request_id: 'never-existed', bogus: 1 }
+				},
+				{ jsonrpc: JSONRPC_VERSION, method: CANCEL, params: [] },
+				{ jsonrpc: JSONRPC_VERSION, method: CANCEL }
+			]);
+			assert.lengthOf(
+				frames,
+				1,
+				`expected only the heartbeat response, got ${JSON.stringify(frames)}`
+			);
+		} finally {
+			await client.close();
 		}
-	);
+	});
 
-	test_if(capabilities.ws, 'an unrecognized notification answers no frame', async () => {
+	test('an unrecognized notification answers no frame', async () => {
 		const fixture = await setup_test();
 		const client = await open_socket(fixture.transport.cookies());
 		try {
@@ -213,7 +206,7 @@ describe('cancel protocol method (cross-process, both backends)', () => {
 		}
 	});
 
-	test_if(capabilities.ws, 'cancel sent as a request answers method_not_found', async () => {
+	test('cancel sent as a request answers method_not_found', async () => {
 		const fixture = await setup_test();
 		const client = await open_socket(fixture.transport.cookies());
 		try {

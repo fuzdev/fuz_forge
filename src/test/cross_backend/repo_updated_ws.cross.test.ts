@@ -20,19 +20,18 @@
  *
  * Both backends broadcast `{repo_id, head_sha, last_pushed_at, last_pushed_by}`
  * (`broadcasts.rs` / `repo_internal.ts`) to every admin WS, so this is green on
- * both. Gated on `capabilities.ws`. Requires `git` + `python3` on the host.
+ * both. Requires `git` + `python3` on the host.
  *
  * @module
  */
 
 import { rm } from 'node:fs/promises';
 
-import { assert, describe, afterEach } from 'vitest';
+import { assert, describe, afterEach, test } from 'vitest';
 import { parse_or_throw } from '@fuzdev/fuz_schema/schema.ts';
 import { inject_backend_handle } from '@fuzdev/fuz_app/testing/cross_backend/provided_context.ts';
 import { default_cross_process_setup } from '@fuzdev/fuz_app/testing/cross_backend/setup.ts';
 import { rpc_call } from '@fuzdev/fuz_app/testing/rpc_helpers.ts';
-import { test_if } from '@fuzdev/fuz_app/testing/cross_backend/capabilities.ts';
 import { create_admitted_ws_transport } from '@fuzdev/fuz_app/testing/transports/ws_transport.ts';
 import { is_notification_with } from '@fuzdev/fuz_app/testing/transports/ws_client.ts';
 import { SPINE_RPC_PATH } from '@fuzdev/fuz_app/testing/cross_backend/spine_surface_constants.ts';
@@ -46,7 +45,7 @@ const handle = inject_backend_handle();
 // `_testing_reset` seeds it `[ROLE_KEEPER, ROLE_ADMIN]`. `extra_keeper_roles`
 // is for roles *beyond* that default, so nothing is wired.
 const setup_test = default_cross_process_setup(handle);
-const { base_url, ws_path, capabilities } = handle.config;
+const { base_url, ws_path } = handle.config;
 
 /** Wire shape echoed by the broadcast (one field per the action spec). */
 interface RepoUpdatedParams {
@@ -64,7 +63,7 @@ describe('fuz_forge_repo_updated WS broadcast (cross-process, both backends)', (
 		}
 	});
 
-	test_if(capabilities.ws, 'a push broadcasts fuz_forge_repo_updated to an admin WS', async () => {
+	test('a push broadcasts fuz_forge_repo_updated to an admin WS', async () => {
 		const fixture = await setup_test();
 		const slug = 'ttt/broadcast';
 

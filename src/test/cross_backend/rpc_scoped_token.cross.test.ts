@@ -40,7 +40,6 @@ import { parse_or_throw } from '@fuzdev/fuz_schema/schema.ts';
 import { inject_backend_handle } from '@fuzdev/fuz_app/testing/cross_backend/provided_context.ts';
 import { default_cross_process_setup } from '@fuzdev/fuz_app/testing/cross_backend/setup.ts';
 import { rpc_call } from '@fuzdev/fuz_app/testing/rpc_helpers.ts';
-import { test_if } from '@fuzdev/fuz_app/testing/cross_backend/capabilities.ts';
 import { create_admitted_ws_transport } from '@fuzdev/fuz_app/testing/transports/ws_transport.ts';
 import {
 	WS_CLOSE_SESSION_REVOKED,
@@ -63,7 +62,7 @@ const handle = inject_backend_handle();
 // already: `_testing_reset` seeds it `[ROLE_KEEPER, ROLE_ADMIN]`, and
 // `extra_keeper_roles` is for roles beyond that default.
 const setup_test = default_cross_process_setup(handle);
-const { base_url, ws_path, capabilities } = handle.config;
+const { base_url, ws_path } = handle.config;
 
 /** The method the scoped token does not grant, and the capability it names. */
 const DENIED_METHOD = 'fuz_forge_repo_refs';
@@ -291,36 +290,32 @@ describe('rpc_subset scoped-token method gate (cross-process, both backends)', (
 
 	// Only an `admin` template mints an unnarrowed token, the one a socket
 	// admits (`ws_scoped_token`), so the watched token is one.
-	test_if(
-		capabilities.ws,
-		'a forge-minted token the cap evicts has its bearer socket closed',
-		async () => {
-			const fixture = await setup_test();
-			const { token } = await mint_scoped_token(fixture, { kind: 'admin' }, 'ws cap victim');
-			const client = await create_admitted_ws_transport({
-				base_url,
-				ws_path,
-				cookies: [],
-				origin: null,
-				headers: { Authorization: `Bearer ${token}` }
-			});
-			try {
-				for (let i = 0; i < DEFAULT_MAX_TOKENS; i++) {
-					await mint_scoped_token(
-						fixture,
-						{ kind: 'files_read', filenames: '*' },
-						`ws cap filler ${i}`
-					);
-				}
-				assert.ok(
-					await client.wait_for_close(2000),
-					`the evicted token's socket did not close within 2s`
+	test('a forge-minted token the cap evicts has its bearer socket closed', async () => {
+		const fixture = await setup_test();
+		const { token } = await mint_scoped_token(fixture, { kind: 'admin' }, 'ws cap victim');
+		const client = await create_admitted_ws_transport({
+			base_url,
+			ws_path,
+			cookies: [],
+			origin: null,
+			headers: { Authorization: `Bearer ${token}` }
+		});
+		try {
+			for (let i = 0; i < DEFAULT_MAX_TOKENS; i++) {
+				await mint_scoped_token(
+					fixture,
+					{ kind: 'files_read', filenames: '*' },
+					`ws cap filler ${i}`
 				);
-				assert.strictEqual(client.close_code, WS_CLOSE_SESSION_REVOKED);
-				assert.strictEqual(client.close_reason, WS_CLOSE_SESSION_REVOKED_REASON);
-			} finally {
-				await client.close();
 			}
+			assert.ok(
+				await client.wait_for_close(2000),
+				`the evicted token's socket did not close within 2s`
+			);
+			assert.strictEqual(client.close_code, WS_CLOSE_SESSION_REVOKED);
+			assert.strictEqual(client.close_reason, WS_CLOSE_SESSION_REVOKED_REASON);
+		} finally {
+			await client.close();
 		}
-	);
+	});
 });

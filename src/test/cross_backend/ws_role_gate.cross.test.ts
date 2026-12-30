@@ -45,16 +45,12 @@
  * the case pins the status, the JSON content type, and that empty body instead, so the rungs are told apart by status
  * alone there.
  *
- * Gated on `capabilities.ws` (skipped on a backend that doesn't mount the
- * socket).
- *
  * @module
  */
 
-import { assert, describe } from 'vitest';
+import { assert, describe, test } from 'vitest';
 import { inject_backend_handle } from '@fuzdev/fuz_app/testing/cross_backend/provided_context.ts';
 import { default_cross_process_setup } from '@fuzdev/fuz_app/testing/cross_backend/setup.ts';
-import { test_if } from '@fuzdev/fuz_app/testing/cross_backend/capabilities.ts';
 import { ROLE_ADMIN } from '@fuzdev/fuz_app/auth/role_schema.ts';
 
 import { probe_ws_upgrade, to_refusal } from './ws_helpers.ts';
@@ -70,45 +66,34 @@ const handle = inject_backend_handle();
 // runtime, and "no roles at all" is the one shape signup already produces.
 const setup_test = default_cross_process_setup(handle);
 const { config } = handle;
-const { base_url, capabilities } = config;
+const { base_url } = config;
 
 describe('admin role gate on the WS upgrade (cross-process, both backends)', () => {
-	test_if(
-		capabilities.ws,
-		'an anonymous upgrade is refused with 401 + the exact body',
-		async () => {
-			// The fixture is awaited for the DB reset even though the request
-			// carries no credential — a stale account from a prior test must not
-			// be what makes this 401.
-			await setup_test();
+	test('an anonymous upgrade is refused with 401 + the exact body', async () => {
+		// The fixture is awaited for the DB reset even though the request
+		// carries no credential — a stale account from a prior test must not
+		// be what makes this 401.
+		await setup_test();
 
-			const outcome = await probe_ws_upgrade(config, { auth_headers: {}, origin: base_url });
+		const outcome = await probe_ws_upgrade(config, { auth_headers: {}, origin: base_url });
 
-			assert.deepStrictEqual(
-				outcome,
-				to_refusal(config, 401, { error: 'authentication_required' })
-			);
-		}
-	);
+		assert.deepStrictEqual(outcome, to_refusal(config, 401, { error: 'authentication_required' }));
+	});
 
-	test_if(
-		capabilities.ws,
-		'a non-admin account is refused at the WS upgrade with 403 + the exact body',
-		async () => {
-			const fixture = await setup_test();
-			const non_admin = await fixture.create_account();
+	test('a non-admin account is refused at the WS upgrade with 403 + the exact body', async () => {
+		const fixture = await setup_test();
+		const non_admin = await fixture.create_account();
 
-			const outcome = await probe_ws_upgrade(config, {
-				auth_headers: non_admin.create_session_headers(),
-				origin: base_url
-			});
+		const outcome = await probe_ws_upgrade(config, {
+			auth_headers: non_admin.create_session_headers(),
+			origin: base_url
+		});
 
-			assert.deepStrictEqual(
-				outcome,
-				to_refusal(config, 403, { error: 'insufficient_permissions', required_roles: [ROLE_ADMIN] })
-			);
-		}
-	);
+		assert.deepStrictEqual(
+			outcome,
+			to_refusal(config, 403, { error: 'insufficient_permissions', required_roles: [ROLE_ADMIN] })
+		);
+	});
 
 	// The same principal over the other credential channel. It is a distinct
 	// path, not a restatement: the minted account's token is **full-scope**, so
@@ -116,7 +101,7 @@ describe('admin role gate on the WS upgrade (cross-process, both backends)', () 
 	// is the only thing left to refuse it — and the bearer channel is the one a
 	// CLI or script uses, where a socket-shaped privilege escalation would
 	// actually be reached for.
-	test_if(capabilities.ws, 'a non-admin full-scope bearer is refused the same way', async () => {
+	test('a non-admin full-scope bearer is refused the same way', async () => {
 		const fixture = await setup_test();
 		const non_admin = await fixture.create_account();
 
@@ -134,7 +119,7 @@ describe('admin role gate on the WS upgrade (cross-process, both backends)', () 
 	// The control that keeps the negatives honest: the identical request over an
 	// admin's cookie must reach `101`, so the refusals above are attributable to
 	// the gates rather than to anything else in the upgrade stack.
-	test_if(capabilities.ws, 'an admin account upgrades over the same request shape', async () => {
+	test('an admin account upgrades over the same request shape', async () => {
 		const fixture = await setup_test();
 
 		// `FetchTransport.cookies()` yields bare `name=value` heads, so joining

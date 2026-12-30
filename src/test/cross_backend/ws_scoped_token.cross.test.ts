@@ -40,16 +40,12 @@
  * list. Both templates are asserted to 403 identically, pinning that the gate
  * never inspects the grant body before rejecting.
  *
- * Gated on `capabilities.ws` (skipped on a backend that doesn't mount the
- * socket).
- *
  * @module
  */
 
-import { assert, describe } from 'vitest';
+import { assert, describe, test } from 'vitest';
 import { inject_backend_handle } from '@fuzdev/fuz_app/testing/cross_backend/provided_context.ts';
 import { default_cross_process_setup } from '@fuzdev/fuz_app/testing/cross_backend/setup.ts';
-import { test_if } from '@fuzdev/fuz_app/testing/cross_backend/capabilities.ts';
 
 import { mint_scoped_token, SCOPED_TOKEN_WS_DENIAL_BODY } from './scoped_token_mint.ts';
 import { probe_ws_upgrade, to_refusal } from './ws_helpers.ts';
@@ -65,7 +61,6 @@ const handle = inject_backend_handle();
 // so a keeper lacking admin answers `token_scope_required` on both.
 const setup_test = default_cross_process_setup(handle);
 const { config } = handle;
-const { capabilities } = config;
 
 /** Assert an upgrade over `token` is refused with the scoped-token denial. */
 const assert_upgrade_denied = async (token: string, message: string): Promise<void> => {
@@ -77,40 +72,32 @@ const assert_upgrade_denied = async (token: string, message: string): Promise<vo
 };
 
 describe('scoped-token WS upgrade reject (cross-process, both backends)', () => {
-	test_if(
-		capabilities.ws,
-		'a permissive rpc_subset scoped token is rejected at the WS upgrade with 403 + the exact body',
-		async () => {
-			const fixture = await setup_test();
-			const { token } = await mint_scoped_token(
-				fixture,
-				{ kind: 'rpc_subset', methods: ['fuz_forge_repo_find'] },
-				'ws upgrade reject probe'
-			);
+	test('a permissive rpc_subset scoped token is rejected at the WS upgrade with 403 + the exact body', async () => {
+		const fixture = await setup_test();
+		const { token } = await mint_scoped_token(
+			fixture,
+			{ kind: 'rpc_subset', methods: ['fuz_forge_repo_find'] },
+			'ws upgrade reject probe'
+		);
 
-			await assert_upgrade_denied(token, 'scoped token must be refused at WS upgrade');
-		}
-	);
+		await assert_upgrade_denied(token, 'scoped token must be refused at WS upgrade');
+	});
 
-	test_if(
-		capabilities.ws,
-		'a restrictive (single-filename files_read) scoped policy is also rejected — the gate keys on narrowness',
-		async () => {
-			const fixture = await setup_test();
-			// A narrow `files_read` granting one filename derives the empty method
-			// set and confers no WS or broadcast reach. Rule 3 inspects only
-			// *whether* the scope is narrowed, not which methods it names, so this
-			// must 403 identically to the permissive token above — proving any
-			// scoped token rejects. (`filenames` must be non-empty per the template
-			// grammar, so a single-entry allowlist is the minimal
-			// present-but-restrictive policy.)
-			const { token } = await mint_scoped_token(
-				fixture,
-				{ kind: 'files_read', filenames: ['unreachable_from_ws.bin'] },
-				'ws upgrade reject probe (narrow files_read policy)'
-			);
+	test('a restrictive (single-filename files_read) scoped policy is also rejected — the gate keys on narrowness', async () => {
+		const fixture = await setup_test();
+		// A narrow `files_read` granting one filename derives the empty method
+		// set and confers no WS or broadcast reach. Rule 3 inspects only
+		// *whether* the scope is narrowed, not which methods it names, so this
+		// must 403 identically to the permissive token above — proving any
+		// scoped token rejects. (`filenames` must be non-empty per the template
+		// grammar, so a single-entry allowlist is the minimal
+		// present-but-restrictive policy.)
+		const { token } = await mint_scoped_token(
+			fixture,
+			{ kind: 'files_read', filenames: ['unreachable_from_ws.bin'] },
+			'ws upgrade reject probe (narrow files_read policy)'
+		);
 
-			await assert_upgrade_denied(token, 'a narrow scoped token must also be refused');
-		}
-	);
+		await assert_upgrade_denied(token, 'a narrow scoped token must also be refused');
+	});
 });
