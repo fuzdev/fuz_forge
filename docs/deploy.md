@@ -138,6 +138,11 @@ target rather than reusing the other's binaries.
 - **First account** — after the first deploy, read
   `/home/fuz_forge/.fuz_forge/secret_bootstrap_token` on the host and submit it
   at `https://<domain>/admin`.
+- **That account's password lost or stolen** — nothing in the app resets it.
+  fuz_app's [recovery.md](https://github.com/fuzdev/fuz_app/blob/main/docs/recovery.md)
+  has the steps, by hand on the host with the server stopped. Its `myapp` is
+  `fuz_forge` throughout; on forge2 the service commands are OpenRC's
+  (`rc-service fuz_forge stop`).
 - **Logs** — forge: `journalctl -u fuz_forge`; forge2:
   `/var/log/fuz_forge/server.log`.
 - **Migration status** — `fuzfd db-status` with the env loaded: `set -a; .
