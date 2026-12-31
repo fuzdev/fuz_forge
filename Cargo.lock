@@ -994,6 +994,7 @@ dependencies = [
  "axum",
  "fuz_db",
  "fuz_sys",
+ "http-body-util",
  "hyper",
  "hyper-util",
  "serde",
