@@ -289,13 +289,13 @@ export interface FactStoreBundle {
  *
  * @param fact_store_path - the disk root, created and checked (`create_fact_store_root`)
  */
-export const create_fact_store = async (
+export const create_fact_store = (
 	runtime: RuntimeDeps,
 	env: ServerEnv,
 	fact_store_path: string,
 	deps: AppDeps,
 	log: Logger
-): Promise<FactStoreBundle> => {
+): FactStoreBundle => {
 	const fact_store = new PgFactStore({ deps, disk_root: fact_store_path, fs: runtime, log });
 	console.log(`[server] Fact store disk root: ${fact_store_path}`);
 

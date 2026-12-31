@@ -6,11 +6,11 @@
  * @module
  */
 
-import { type Context, type Hono } from 'hono';
+import type { Context, Hono } from 'hono';
 import type { UpgradeWebSocket } from 'hono/ws';
 import { Logger } from '@fuzdev/fuz_util/log.ts';
 import { Db } from '@fuzdev/fuz_app/db/db.ts';
-import { type ServeStaticFactory } from '@fuzdev/fuz_app/server/static.ts';
+import type { ServeStaticFactory } from '@fuzdev/fuz_app/server/static.ts';
 import type { AppSurface } from '@fuzdev/fuz_app/http/surface.ts';
 import { argon2_password_deps } from '@fuzdev/fuz_app/auth/password_argon2.ts';
 import type { PasswordHashDeps } from '@fuzdev/fuz_app/auth/password.ts';
@@ -183,7 +183,7 @@ export const create_app = async (deps: ServerDeps): Promise<ServerApp> => {
 			})
 	});
 
-	const { fact_store, upload_semaphore, stop_sweep } = await create_fact_store(
+	const { fact_store, upload_semaphore, stop_sweep } = create_fact_store(
 		runtime,
 		env,
 		fact_store_path,
