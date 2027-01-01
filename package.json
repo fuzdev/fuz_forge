@@ -40,7 +40,7 @@
     "#routes/*": "./src/routes/*"
   },
   "engines": {
-    "node": ">=24.14"
+    "node": ">=26.15"
   },
   "peerDependencies": {
     "@sveltejs/kit": "^3",
@@ -58,8 +58,8 @@
     "@fuzdev/mdz": "^0.15.0",
     "@fuzdev/pglet-wasm": "^0.4.0",
     "@fuzdev/zap": "0.6.0",
-    "@hono/bun": "^1.0.1",
-    "@hono/node-server": "^2.1.9",
+    "@hono/bun": "^1.0.3",
+    "@hono/node-server": "^2.2.0",
     "@node-rs/argon2": "^2.2.1",
     "@ryanatkn/eslint-config": "^0.13.2",
     "@sveltejs/adapter-static": "^4.0.1",
@@ -71,8 +71,8 @@
     "@types/ws": "^8.18.2",
     "eslint": "^9.39.5",
     "eslint-plugin-svelte": "^3.23.0",
-    "hono": "^4.13.19",
-    "pg": "^8.23.0",
+    "hono": "^5.0.7",
+    "pg": "^8.23.1",
     "svelte": "^5.58.0",
     "svelte-check": "^4.7.8",
     "svelte-docinfo": "^0.24.0",
@@ -82,7 +82,7 @@
     "typescript-eslint": "^8.71.1",
     "vite": "^8.3.8",
     "vitest": "^5.0.5",
-    "ws": "^8.22.0"
+    "ws": "^8.23.4"
   },
   "sideEffects": [
     "**/*.css"
