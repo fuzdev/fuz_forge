@@ -116,7 +116,6 @@ export default defineConfig(({ mode }) => ({
 		sveltekit({
 			preprocess: [svelte_preprocess_mdz(), svelte_preprocess_fuz_code(), vitePreprocess()],
 			compilerOptions: { runes: true },
-			inspector: true,
 			adapter: adapter({
 				// fallback page for the prerendered SPA — nginx serves it for any path
 				// without a prerendered file (`spa_try_files: '$uri /200.html'` in `zap.ts`),
